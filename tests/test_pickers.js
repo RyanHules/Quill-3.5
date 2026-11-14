@@ -3650,6 +3650,10 @@ test('companion: every relevant class feature has metadata or explicit exclusion
     // construct companion no companion kind models yet (DB TODO).
     'Horned Harbinger/Bonus Feat',
     'Techsmith/Gondsman (Ex)',
+    // Player's Guide to Faerun (2026-11-14): a bonus-feat LIST naming Leadership, and the
+    // standard non-grant spellcasting clause. Mirrors _companion_metadata None entries.
+    'Shadow Thief of Amn/Bonus Feat',
+    'Yathrinshee/Spells per Day/Spells Known',
     // 2026-05-22 Dscape Dungeon Lord re-extraction (corpus-first
     // audit fix): "Dungeon Dependency" describes the PrC's
     // requirement to remain in a specific dungeon — "you can be
@@ -10390,6 +10394,28 @@ test('save: StaffUse round-trips by name + source and is wired into app.js', () 
   assert(app.indexOf('Equipment.loadData(data)') < iLoad, 'StaffUse loads after Equipment, whose gear rows it reads');
   const html = readSource('index.html');
   assert(html.includes("'staff-use.js'") && html.includes('id="staff-use"'), 'index.html loads the module and hosts the panel');
+});
+
+// Character regions are STRUCTURED in the DB (2026-11-14, Ryan; Player's Guide to Faerun
+// + Unapproachable East). Before renderRegionExtra, `region` had no renderer and showed
+// only its paragraph: PGtF's 135 rows were invisible, and UE's seven LOST the lines they
+// had shown while folded into description. Checked over every character region.
+test('lookup: every character region renders its languages and regional feats', (db) => {
+  const L = loadLookupReqRenderer(db);
+  assert(typeof L.renderRegionExtra === 'function', 'Lookup.renderRegionExtra is not exposed');
+  const rows = execAll(db,
+    "SELECT id, name, source, data FROM entry WHERE type = 'region' " +
+    "AND json_extract(data, '$.region_type') = 'character region' " +
+    "AND json_extract(data, '$.languages') IS NOT NULL");
+  assert(rows.length >= 140, `only ${rows.length} character regions with a row`);
+  const bad = [];
+  for (const r of rows) {
+    const html = L.renderRegionExtra(JSON.parse(r.data));
+    if (!/<b>Languages:<\/b>/.test(html) || !/<b>Regional feats:<\/b>/.test(html)
+        || !/<b>Bonus equipment:<\/b> \(A\)/.test(html))
+      bad.push(`${r.name} (${r.source})`);
+  }
+  assert(!bad.length, `character regions missing rendered rows: ${bad.slice(0, 5).join('; ')}`);
 });
 
 // A deity's own-name see_also is its game-statistics npc (Faiths and Pantheons,

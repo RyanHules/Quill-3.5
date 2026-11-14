@@ -1530,6 +1530,7 @@
       return `<div class="lookup-detail-extra"><b>Augment:</b> ${escapeHtml(d.augment)}</div>`;
     if (type === 'class' || type === 'prc') return renderClassExtra(d);
     if (type === 'race')        return renderRaceExtra(d);
+    if (type === 'region')      return renderRegionExtra(d);
     if (type === 'template')    return renderTemplateExtra(d);
     // `npc` shares the creature stat block; the identity fields it adds
     // (gender / age_category / gender_race / class_levels) fall through to the
@@ -2054,6 +2055,43 @@
       ).join('<br>');
       lines.push(`<b>Granted:</b><br>${list}`);
     }
+    return lines.length
+      ? `<div class="lookup-detail-extra">${lines.join('<br>')}</div>` : '';
+  }
+
+  // Region: the CHARACTER-REGION fields (DB 2026-11-14, Ryan: "let's make them structured";
+  // Player's Guide to Faerun's Tables 1-2..1-10 and Unapproachable East's region blocks),
+  // plus Eberron's `languages_spoken`. Before this, `region` had no renderer, so these
+  // regions showed only their paragraph - and UE's seven lost the lines they had shown
+  // while folded into description. `source_marks` {item: book} is the book's printed
+  // source code for an item, shown beside it.
+  function renderRegionExtra(d) {
+    const lines = [];
+    const marks = (d.source_marks && typeof d.source_marks === 'object') ? d.source_marks : {};
+    const withMark = (x) => marks[x] ? `${x} (${marks[x]})` : x;
+    const list = (label, v) => {
+      if (Array.isArray(v) && v.length)
+        lines.push(`<b>${label}:</b> ${escapeHtml(v.map(withMark).join(', '))}`);
+    };
+    if (d.race_group) lines.push(`<b>Race:</b> ${escapeHtml(d.race_group)}`);
+    list('Recommended subraces', d.recommended_subraces);
+    list('Preferred classes', d.preferred_classes);
+    if (Array.isArray(d.languages) && d.languages.length) {
+      const auto = d.languages.filter(l => l && l.is_automatic).map(l => l.language);
+      const bonus = d.languages.filter(l => l && !l.is_automatic).map(l => l.language);
+      const parts = [];
+      if (auto.length)  parts.push(`automatic: ${auto.join(', ')}`);
+      if (bonus.length) parts.push(`bonus: ${bonus.join(', ')}`);
+      lines.push(`<b>Languages:</b> ${escapeHtml(parts.join('; '))}`);
+    }
+    if (d.languages_spoken) lines.push(`<b>Languages spoken:</b> ${escapeHtml(formatValue(d.languages_spoken))}`);
+    list('Favored deities', d.favored_deities);
+    list('Regional feats', d.regional_feats);
+    if (Array.isArray(d.bonus_equipment) && d.bonus_equipment.length) {
+      const opts = d.bonus_equipment.map((o, i) => `(${String.fromCharCode(65 + i)}) ${withMark(o)}`);
+      lines.push(`<b>Bonus equipment:</b> ${escapeHtml(opts.join('; or '))}`);
+    }
+    if (d.knowledge_local) lines.push(`<b>Knowledge (local):</b> ${escapeHtml(d.knowledge_local)}`);
     return lines.length
       ? `<div class="lookup-detail-extra">${lines.join('<br>')}</div>` : '';
   }
@@ -4858,6 +4896,7 @@
     // A deity's see_also rows (Statistics + See also), for the deity picker's
     // info panel and for tests; resolveSeeAlsoEntry with its optional context.
     renderDeityExtra,
+    renderRegionExtra,
     resolveSeeAlsoEntry,
     // The "As X, except…" base-entry reference, exposed so a picker's info
     // panel can offer the same inline base text the lookup does — the whole
