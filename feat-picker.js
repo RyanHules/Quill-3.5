@@ -458,7 +458,8 @@
         // chips from FeatPrereqs (with ✓/✗ status) stay; pills are
         // for navigation, atoms are for status.
         const pillText = (window.Lookup && Lookup.renderPrereqWithPills)
-          ? Lookup.renderPrereqWithPills(full.prerequisites)
+          ? Lookup.renderPrereqWithPills(full.prerequisites,
+              { selfId: full.feat_id, source: full.source })
           : escapeHtml(full.prerequisites);
         if (typeof FeatPrereqs !== 'undefined') {
           const ev = FeatPrereqs.evaluate(full.prerequisites);
@@ -522,7 +523,8 @@
       if (window.Lookup && Lookup.findFeatsRequiring && Lookup.renderSeeAlsoRow) {
         const deps = Lookup.findFeatsRequiring(full.name);
         if (deps.length) {
-          bits.push(Lookup.renderSeeAlsoRow('Required by', deps));
+          bits.push(Lookup.renderSeeAlsoRow('Required by', deps,
+            { id: full.feat_id, source: full.source, preferTypes: ['feat'] }));
         }
       }
       // "This feat works like Cleave, except…" — the base feat, inline. The

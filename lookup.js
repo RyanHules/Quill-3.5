@@ -485,6 +485,8 @@
     // Structured data tables for every non-rule type (rules render
     // theirs inside renderRuleExtra, ordered before See-also).
     if (type !== 'rule') bits.push(renderEntryTables(d));
+    // Cross-links: rule and deity render theirs inside their own renderer.
+    if (type !== 'rule' && type !== 'deity') bits.push(renderEntrySeeAlso(d, type));
     bits.push(renderTags(d));
     bits.push(renderFlagRow({ name: d.name || '', source: d.source || '', type }));
     return bits.filter(Boolean).join('');
@@ -1708,7 +1710,7 @@
       // can locate the sibling .lookup-see-also-expansions div).
       parts.push(
         `<div class="lookup-feat-prereq lookup-rule-see-also">` +
-        `<b>Prereq:</b> ${renderPrereqWithPills(prereqText)}` +
+        `<b>Prereq:</b> ${renderPrereqWithPills(prereqText, { selfId: d.id, source: d.source })}` +
         `</div>`
       );
     }
@@ -1727,13 +1729,14 @@
     if (!nested) {
       const dependents = findFeatsRequiring(d.name);
       if (dependents.length) {
-        const pills = dependents.map(name =>
-          `<button type="button" class="lookup-see-also-pill" ` +
-          `data-see-also-name="${escapeHtml(name)}" ` +
-          `aria-expanded="false">` +
-          `<span class="lookup-see-also-caret">▸</span> ` +
-          `${escapeHtml(name)}</button>`
-        ).join(' ');
+        // Every name here is a feat, so resolve it as one: by name alone the
+        // Trample feat, listed under Mounted Combat, opened the Monster
+        // Manual's Trample rule.
+        const pills = dependents.map(name => {
+          const hit = resolveSeeAlsoEntry(name,
+            { id: d.id, source: d.source, preferTypes: ['feat'] });
+          return renderSeeAlsoPill(name, hit ? hit.id : null);
+        }).join(' ');
         parts.push(
           `<div class="lookup-rule-see-also lookup-feat-required-by">` +
           `<b>Required by:</b> ${pills}` +
@@ -1763,9 +1766,17 @@
   // trailing .lookup-see-also-expansions div so we don't end up
   // with two of them inside the same .lookup-rule-see-also (the
   // pill-click handler's querySelector would pick the wrong one).
+  //
+  // `opts.selfId` / `opts.source` (optional): the entry the prereq is printed
+  // on, so a chunk never resolves to it and a same-book match wins a tie.
+  // `allowedTypes` also RANK first: SEE_ALSO_TYPE_PRIORITY puts rule ahead of
+  // feat, so "Two-Weapon Fighting" used to resolve to the PHB combat rule and
+  // render as plain text in 46 feats' prerequisites (and "fear" / "web" /
+  // "heal" in ~380 item prereq chunks, to a rule or the Heal skill).
   function renderPrereqWithPills(text, opts) {
     const allowed = opts?.allowedTypes || ['feat'];
     const skipExpansions = !!(opts && opts.skipExpansionsContainer);
+    const ctx = { id: opts && opts.selfId, source: opts && opts.source, preferTypes: allowed };
     const chunks = String(text).split(/,\s*/);
     const rendered = chunks.map(chunk => {
       const trimmed = chunk.replace(/[.;]+\s*$/, '').trim();
@@ -1780,13 +1791,9 @@
       // a pill. Spell-case (item prereqs): D&D book convention writes
       // spell names in italics or lowercase, so resolveSeeAlsoEntry's
       // case-insensitive match works for "haste" → Haste spell.
-      const resolved = resolveSeeAlsoEntry(trimmed);
+      const resolved = resolveSeeAlsoEntry(trimmed, ctx);
       if (resolved && allowed.includes(resolved.type)) {
-        return `<button type="button" class="lookup-see-also-pill" ` +
-          `data-see-also-name="${escapeHtml(trimmed)}" ` +
-          `aria-expanded="false">` +
-          `<span class="lookup-see-also-caret">▸</span> ` +
-          `${escapeHtml(trimmed)}</button>`;
+        return renderSeeAlsoPill(trimmed, resolved.id);
       }
       return escapeHtml(chunk);
     });
@@ -1818,7 +1825,8 @@
   // that weren't clickable — the bug the walked-book PrCs surfaced.
   // renderRequirementsWithPills now normalizes all of them: `req` may
   // be a dict (1/2) OR a labeled string (3/4).
-  function renderRequirementsWithPills(req) {
+  // `ctx` (optional): {selfId, source} of the entry, passed on to the pills.
+  function renderRequirementsWithPills(req, ctx) {
     let rows;
     if (req && typeof req === 'object' && !Array.isArray(req)) {
       rows = reqRowsFromDict(req);
@@ -1827,7 +1835,7 @@
     } else {
       return '';
     }
-    return emitRequirementsBlock(rows);
+    return emitRequirementsBlock(rows, ctx);
   }
 
   // Field-fallback dispatcher: requirements → prerequisites →
@@ -1836,12 +1844,13 @@
   // panel resolve the same way. Accepts the parsed entry `data` object.
   function renderEntryRequirements(d) {
     if (!d) return '';
+    const ctx = { selfId: d.id, source: d.source };
     if (d.requirements != null && d.requirements !== '')
-      return renderRequirementsWithPills(d.requirements);
+      return renderRequirementsWithPills(d.requirements, ctx);
     if (typeof d.prerequisites === 'string' && d.prerequisites.trim())
-      return renderRequirementsWithPills(d.prerequisites);
+      return renderRequirementsWithPills(d.prerequisites, ctx);
     if (typeof d.prerequisite === 'string' && d.prerequisite.trim())
-      return renderRequirementsWithPills(d.prerequisite);
+      return renderRequirementsWithPills(d.prerequisite, ctx);
     return '';
   }
 
@@ -1957,16 +1966,17 @@
   // else is plain escaped text. One .lookup-see-also-expansions sink
   // serves every pill in the block (the click handler walks up to the
   // enclosing .lookup-rule-see-also to find it).
-  function emitRequirementsBlock(rows) {
+  function emitRequirementsBlock(rows, ctx) {
     if (!rows || !rows.length) return '';
+    const selfId = ctx && ctx.selfId, source = ctx && ctx.source;
     const body = rows.map(r => {
       let valueHtml;
       if (isFeatReqKey(r.key)) {
         valueHtml = renderPrereqWithPills(r.value,
-          { allowedTypes: ['feat'], skipExpansionsContainer: true });
+          { allowedTypes: ['feat'], skipExpansionsContainer: true, selfId, source });
       } else if (r.key === '_lead') {
         valueHtml = renderPrereqWithPills(r.value,
-          { allowedTypes: ['feat', 'spell'], skipExpansionsContainer: true });
+          { allowedTypes: ['feat', 'spell'], skipExpansionsContainer: true, selfId, source });
       } else {
         valueHtml = escapeHtml(r.value);
       }
@@ -2700,7 +2710,7 @@
     const prereqText = d.prerequisites || d.prerequisite || '';
     if (!prereqText) return '';
     const pillText = renderPrereqWithPills(prereqText, {
-      allowedTypes: ['feat', 'spell'],
+      allowedTypes: ['feat', 'spell'], selfId: d.id, source: d.source,
     });
     return `<div class="lookup-detail-extra">` +
       `<div class="lookup-rule-see-also">` +
@@ -2984,6 +2994,8 @@
       'extraction_notes',
       // Rendered for every type by renderPrintedNotes (2026-10-22).
       'notes',
+      // Clickable pills for every type by renderEntrySeeAlso (2026-11-13).
+      'see_also',
     ]);
     for (const k of Object.keys(d)) {
       if (shown.has(k) || skip.has(k)) continue;
@@ -3148,14 +3160,17 @@
     // Suppressed when `nested` is true so a nested expansion's own
     // see_also can't open further levels (would lose the user in a
     // rabbit hole).
+    //
+    // Resolved here, never this rule itself, same book first, and stamped:
+    // three rules list their own name meaning the same-named FEAT (PHB
+    // Mounted Combat cites "the Mounted Combat feat, page 98"; Two-Weapon
+    // Fighting; BoVD Dark Speech), and by name alone the rule opened itself.
     if (!nested && Array.isArray(d.see_also) && d.see_also.length) {
-      const pills = d.see_also.map(n =>
-        `<button type="button" class="lookup-see-also-pill" ` +
-        `data-see-also-name="${escapeHtml(String(n))}" ` +
-        `aria-expanded="false">` +
-        `<span class="lookup-see-also-caret">▸</span> ` +
-        `${escapeHtml(String(n))}</button>`
-      ).join(' ');
+      const pills = d.see_also.map(n => {
+        const hit = resolveSeeAlsoEntry(String(n), { id: d.id, source: d.source,
+          preferTypes: seeAlsoCueTypes(d, n), bookFirst: true });
+        return renderSeeAlsoPill(n, hit ? hit.id : null);
+      }).join(' ');
       parts.push(
         `<div class="lookup-rule-see-also"><b>See also:</b> ${pills}` +
         `<div class="lookup-see-also-expansions"></div>` +
@@ -3264,10 +3279,95 @@
   // a Pinned feat. Order: condition > rule > feat > skill > spell >
   // class > prc > everything else. Case-insensitive exact match on
   // name; first hit at the best-priority tier wins.
+  //
+  // Every type is listed (2026-11-13). The list used to stop at `item`, so
+  // two of the other ~30 types tied and the DB's row order decided: Races of
+  // the Wild's "Elf" opened an FRCS DOMAIN rather than the race, Complete
+  // Champion's "Chaos" a Complete Psionic MANTLE rather than the domain.
+  // `creature` sits above `class` so a monster's name opens the monster, not
+  // Savage Species' monster class of the same name ("Treant", "green hag",
+  // both cited to the Monster Manual by the page that links them).
   const SEE_ALSO_TYPE_PRIORITY = [
     'condition', 'rule', 'feat', 'skill', 'skill_use',
-    'spell', 'class', 'prc', 'maneuver', 'power', 'item',
+    'spell', 'creature', 'class', 'prc', 'maneuver', 'power', 'item',
+    'race', 'deity', 'npc', 'organization', 'domain', 'template', 'plane',
+    'region', 'magical_location', 'touchstone_site', 'weapon', 'armor', 'gear',
+    'legacy_item', 'invocation', 'mystery', 'utterance', 'soulmeld', 'vestige',
+    'acf', 'subst_level', 'skill_trick', 'trait', 'flaw', 'poison', 'disease',
+    'ravage_affliction', 'trap', 'mantle', 'bloodline',
   ];
+  // A book and its web extras are one family for a see_also tie: the Masters
+  // of the Wild FAQ's "Foe Hunter" is the book's prestige class, which the
+  // FAQ's text names ("the foe hunter prestige class"), not an FRCS feat. The
+  // suffixes are the products' own names; a bare prefix test would make the
+  // Monster Manual family with Monster Manual III.
+  function bookFamily(source) {
+    return String(source || '').replace(/(: .*| Web Enhancement| FAQ)$/, '');
+  }
+  // Types the entry's OWN text gives a linked name, strongest first. The see_also
+  // list is a bare name; the page usually says what it is. Measured over the 792
+  // links whose name matches more than one type (2026-11-13), the type order
+  // alone overrode the page: Asmodeus's "Feats: ... Dark Speech" opened the Dark
+  // Speech rule, an npc's "2nd- ... sadism" spell list the BoVD rule Sadism,
+  // "an unhallow spell spreads" and "see the fire trap spell" Stronghold
+  // Builder's Guidebook's stronghold notes on those spells. Structured fields
+  // are matched by whole list element, so a feat line's "Empower Spell-Like
+  // Ability (hellfire storm)" is not a feat cue for "hellfire". The extractor's
+  // `extraction_notes` are not the book and are not read.
+  const SEE_ALSO_CUE_WORDS = {
+    spell: 'spell', feat: 'feat', domain: 'domain', 'prestige class': 'prc',
+    skill: 'skill', power: 'power', template: 'template', maneuver: 'maneuver',
+  };
+  const SEE_ALSO_CUE_SKIP = new Set(['see_also', 'tags', 'extraction_notes',
+    'source', 'type', 'slug', 'id', 'errata', 'inherited_fields', 'corpus_lines',
+    'corpus_file']);
+  function seeAlsoCueTypes(d, linkName) {
+    const n = String(linkName || '').trim().toLowerCase();
+    if (!n || !d) return [];
+    const out = [];
+    const add = t => { if (!out.includes(t)) out.push(t); };
+    // Whole elements of a feat line or a spell list: "Dark Speech*",
+    // "2nd—bull's strength, invisibility, sadism", [{spell_name: 'hellfire'}].
+    const elements = v => {
+      const strs = [];
+      const walk = x => {
+        if (typeof x === 'string') strs.push(x);
+        else if (Array.isArray(x)) x.forEach(walk);
+        else if (x && typeof x === 'object') {
+          for (const k of ['spell_name', 'name', 'spell']) if (typeof x[k] === 'string') strs.push(x[k]);
+        }
+      };
+      walk(v);
+      return strs.flatMap(s => s.split(/[,;]|[—–]|\s-\s/))
+        .map(s => s.replace(/\([^)]*\)/g, '').replace(/^\s*(\d+(st|nd|rd|th)|0)\b[^a-z]*/i, '')
+          .replace(/[*†‡§]+/g, '').replace(/\s+/g, ' ').trim().toLowerCase())
+        .filter(Boolean);
+    };
+    for (const [k, v] of Object.entries(d)) {
+      if (SEE_ALSO_CUE_SKIP.has(k) || v == null) continue;
+      if (/^(feats|bonus_feats|epic_feats)$/.test(k) && elements(v).includes(n)) add('feat');
+      if (/^(spells(_(known|prepared|per_day))?|spell_like_abilities|spell_likes|domain_spells)$/.test(k)
+          && elements(v).includes(n)) add('spell');
+    }
+    const esc = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const typeWord = new RegExp('\\b' + esc + '\\s+(spell|feat|domain|prestige class|skill|power|template|maneuver)s?\\b', 'i');
+    const idiom = new RegExp('(?:^|[.;:!?]\\s+|\\n)(?:as|unlike)\\s+' + esc + '\\s*,|functions like (?:the )?' + esc + '\\b', 'i');
+    const monster = new RegExp('\\b' + esc + '\\b[^.\\n]{0,25}\\(\\s*(?:see\\s+(?:the\\s+)?)?monster manual', 'i');
+    const prose = [];
+    const collect = x => {
+      if (typeof x === 'string') prose.push(x);
+      else if (Array.isArray(x)) x.forEach(collect);
+      else if (x && typeof x === 'object') Object.values(x).forEach(collect);
+    };
+    for (const [k, v] of Object.entries(d)) if (!SEE_ALSO_CUE_SKIP.has(k)) collect(v);
+    for (const s of prose) {
+      const m = s.match(typeWord);
+      if (m) add(SEE_ALSO_CUE_WORDS[m[1].toLowerCase()]);
+    }
+    if (prose.some(s => idiom.test(s))) add('spell');
+    if (prose.some(s => monster.test(s))) add('creature');
+    return out;
+  }
   // `ctx` (optional) is the entry the link is printed ON: {id, source,
   // preferTypes}. Without it the behaviour is unchanged for every existing
   // caller. With it, three things a bare name cannot express:
@@ -3278,12 +3378,35 @@
   //   * `preferTypes` rank ahead of SEE_ALSO_TYPE_PRIORITY (which has neither
   //     deity nor npc in it, so the two tied);
   //   * among equals, the same book wins: FRCS and F&P both print Tyr.
+  // `ctx.bookFirst` puts the same book ahead of type rank altogether. The
+  // see_also rows use it (renderRuleExtra, renderEntrySeeAlso): a book's
+  // cross-references point into the book. For rules, measured 2026-11-13, it
+  // changed 88 of 9,946 picks, nearly all to the book's own entry (FCI's layer
+  // sections to FCI's planes, PHB Overrun's "Trample" to the PHB feat over the
+  // Monster Manual rule, BoED's domain list to its domains); "Pinned" from
+  // Grapple, the case the type order exists for, does not move.
+  //
+  // A pill should not be resolved by bare name on click: the producer knows
+  // what the pill means and the click handler does not. Producers resolve here
+  // with their context and stamp the id on the pill (renderSeeAlsoPill).
+  // Until 2026-11-13 most did not, and by name alone (measured that day):
+  // rule *Mounted Combat*'s link to the Mounted Combat feat opened the rule
+  // itself (also *Two-Weapon Fighting*, *Dark Speech*); "Two-Weapon
+  // Fighting" in 46 feat prerequisites and ~380 item/armor prereq chunks
+  // ("fear", "web", "heal") resolved to a rule or skill and so rendered as
+  // plain text; and "Probe Thoughts" among the telepathy powers opened the
+  // SPELL Probe Thoughts (82 same-type sibling / Required-by names).
   function resolveSeeAlsoEntry(name, ctx) {
     if (!name || !DB.isLoaded()) return null;
+    // `COLLATE NOCASE` (not LOWER(name) = LOWER(?)): both fold ASCII only, so
+    // they match the same rows, but this one uses idx_entry_name. The LOWER
+    // form scanned all ~27k rows, ~19 ms a call, which was tolerable on a
+    // click and not once pills resolve as they render (74 links: 3.2 s).
     let rows = DB.query(
-      "SELECT id, type, name, source FROM entry " +
-      "WHERE LOWER(name) = LOWER(?)",
-      [name]
+      "SELECT e.id, e.type, e.name, e.source, e.version, b.publication_date AS pub " +
+      "FROM entry e LEFT JOIN book b ON b.name = e.source " +
+      "WHERE e.name = ? COLLATE NOCASE",
+      [String(name)]
     );
     if (ctx && ctx.id != null && rows) rows = rows.filter(r => r.id !== ctx.id);
     if (!rows || !rows.length) return null;
@@ -3294,13 +3417,33 @@
       const i = SEE_ALSO_TYPE_PRIORITY.indexOf(r.type);
       return prefer.length + (i === -1 ? 99 : i);
     };
-    // Sort by type priority, then by source-recency proxy (3.5
-    // before 3.0 — we don't have version here so prefer rows that
-    // look like the primary book entry).
+    // Last, the reprint tiebreak every picker applies (3.5 before 3.0, then the
+    // newest printing): when two books print the same name as the same type and
+    // nothing above prefers one, the link opens the current printing. Until
+    // 2026-11-13 this comment promised it and the code fell back to DB row
+    // order, so "Chaos" from Complete Champion opened the 2001 FRCS domain.
+    const recency = (a, b) => {
+      const v = (a.version === '3.5' ? 0 : 1) - (b.version === '3.5' ? 0 : 1);
+      if (v) return v;
+      const pa = String(a.pub || ''), pb = String(b.pub || '');   // ISO dates
+      return pa === pb ? 0 : (pa > pb ? -1 : 1);
+    };
+    const fam = ctx && ctx.source ? bookFamily(ctx.source) : null;
+    const book = r => !(ctx && ctx.source) ? 2
+      : r.source === ctx.source ? 0 : bookFamily(r.source) === fam ? 1 : 2;
+    const bookFirst = !!(ctx && ctx.bookFirst);
     const ranked = rows.slice().sort((a, b) => {
+      if (bookFirst) {
+        const s = book(a) - book(b);
+        if (s) return s;
+      }
       const d = rankOf(a) - rankOf(b);
-      if (d || !(ctx && ctx.source)) return d;
-      return (a.source === ctx.source ? 0 : 1) - (b.source === ctx.source ? 0 : 1);
+      if (d) return d;
+      if (!bookFirst) {
+        const s = book(a) - book(b);
+        if (s) return s;
+      }
+      return recency(a, b);
     });
     return ranked[0];
   }
@@ -4729,7 +4872,13 @@
   // `id` (optional): the entry this pill was resolved to at render time, for a
   // link a bare name cannot address (a deity's own-name link to its stat
   // block). The click handlers open it by id; without it they resolve by name.
-  function renderSeeAlsoPill(name, id) {
+  // Called as an Array.map callback (`names.map(renderSeeAlsoPill)`), the
+  // second argument is the array INDEX, and stamping it sent every pill of a
+  // row to entry #0, #1, #2... (2026-11-12 to 11-13). A third argument that is
+  // an array means exactly that call shape, so the index is dropped and the
+  // pill resolves by name like an unstamped one.
+  function renderSeeAlsoPill(name, id, mapArray) {
+    if (Array.isArray(mapArray)) id = null;
     const idAttr = id != null ? `data-see-also-id="${escapeHtml(String(id))}" ` : '';
     return `<button type="button" class="lookup-see-also-pill" ` +
       `data-see-also-name="${escapeHtml(String(name))}" ` + idAttr +
@@ -4785,15 +4934,67 @@
     return row('Statistics', stats) + row('See also', others);
   }
 
+  // The `see_also` of every type without its own renderer for it (rule and
+  // deity have one). Until 2026-11-13 the lookup showed see_also for those two
+  // only, so ~5,700 links on 25 other types never appeared (templates showed
+  // theirs as unclickable text in the catch-all), among them feat
+  // *Tashalatora*'s link to the Tashalatora monastery and npc *Volodni*'s to
+  // the Volodni race.
+  //
+  // Resolution: never the entry itself; then the SAME BOOK; then the entry's
+  // own type; then the rule-oriented SEE_ALSO_TYPE_PRIORITY. Measured over the
+  // 350 of these links whose name matches more than one type: the type order
+  // alone sent a spell's "Gust of Wind" and "Alarm" to Stronghold Builder's
+  // rules and FRCS Chessenta's "Mulhorand" to an Unapproachable East rule; own
+  // type alone sent Frostburn Ice Rift's "Hypothermia" to a Spell Compendium
+  // spell instead of Frostburn's own cold rule. Same book first, own type
+  // second gets all of those. For creatures and npcs a god's name means the
+  // god: the deity page comes first, and it links on to its stat-block npc.
+  function seeAlsoPreferTypes(type) {
+    if (type === 'creature' || type === 'npc') return ['deity', 'npc', 'creature'];
+    return [type];
+  }
+  function renderEntrySeeAlso(d, type) {
+    const seen = new Set();
+    const names = (Array.isArray(d.see_also) ? d.see_also : []).filter(n => {
+      if (typeof n !== 'string' || !n.trim()) return false;
+      const k = n.trim().toLowerCase();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+    if (!names.length) return '';
+    const own = seeAlsoPreferTypes(type);
+    const items = names.map(n => {
+      const prefer = [...new Set([...seeAlsoCueTypes(d, n), ...own])];
+      const hit = resolveSeeAlsoEntry(n,
+        { id: d.id, source: d.source, preferTypes: prefer, bookFirst: true });
+      return { name: n, id: hit ? hit.id : null };
+    });
+    return `<div class="lookup-detail-extra">` + renderSeeAlsoRow('See also', items) + `</div>`;
+  }
+
   // Render a complete see-also row: label + space-separated pills +
   // empty expansion container. Use as a one-liner from any picker
   // info panel that wants pill behavior. The wrapping div carries
   // .lookup-rule-see-also so the existing click handler's
   // closest('.lookup-rule-see-also').querySelector(
   // '.lookup-see-also-expansions') chain works.
-  function renderSeeAlsoRow(label, names) {
+  //
+  // `names`: strings, or {name, id} when the caller already knows the entry.
+  // A string is resolved HERE with `ctx` (resolveSeeAlsoEntry's context) and
+  // the pill stamped with the result, so the click opens what was meant.
+  // ⚠ Never `names.map(renderSeeAlsoPill)`: map passes the array INDEX as the
+  // pill's id, and from 2026-11-12 (when the id parameter was added) to
+  // 2026-11-13 every pill in this row opened entry #0, #1, #2... ("Great
+  // Cleave" under Required by opened a 3.5 Accessory Update rule).
+  function renderSeeAlsoRow(label, names, ctx) {
     if (!Array.isArray(names) || !names.length) return '';
-    const pills = names.map(renderSeeAlsoPill).join(' ');
+    const pills = names.map(n => {
+      if (n && typeof n === 'object') return renderSeeAlsoPill(n.name, n.id);
+      const hit = resolveSeeAlsoEntry(n, ctx);
+      return renderSeeAlsoPill(n, hit ? hit.id : null);
+    }).join(' ');
     return `<div class="lookup-rule-see-also">` +
       `<b>${escapeHtml(label)}:</b> ${pills}` +
       `<div class="lookup-see-also-expansions"></div>` +
@@ -4812,17 +5013,25 @@
                               currentName, limit) {
     if (!groupValue || !DB.isLoaded()) return '';
     const cap = limit || 30;
+    // Within one name, the current printing first (3.5, then newest), as the
+    // pickers order it; the dedupe below keeps that first row.
     const rows = DB.query(
-      "SELECT name FROM entry " +
-      "WHERE type = ? " +
-      "  AND json_extract(data, '$.' || ?) = ? " +
-      "  AND name != ? " +
-      "ORDER BY name LIMIT ?",
+      "SELECT e.id, e.name FROM entry e LEFT JOIN book b ON b.name = e.source " +
+      "WHERE e.type = ? " +
+      "  AND json_extract(e.data, '$.' || ?) = ? " +
+      "  AND e.name != ? " +
+      "ORDER BY e.name, CASE e.version WHEN '3.5' THEN 0 ELSE 1 END, " +
+      "         b.publication_date DESC, e.id LIMIT ?",
       [type, groupField, String(groupValue), currentName || '', cap]
     );
     if (!rows || !rows.length) return '';
-    const names = Array.from(new Set(rows.map(r => r.name)));
-    return renderSeeAlsoRow(label, names);
+    // The query already knows each sibling's id; carry it. Resolving the name
+    // again found other types first (the power "Probe Thoughts" opened the
+    // Complete Divine SPELL; 60 such names across these four picker types).
+    const seen = new Set();
+    const items = rows.filter(r => !seen.has(r.name) && seen.add(r.name))
+      .map(r => ({ name: r.name, id: r.id }));
+    return renderSeeAlsoRow(label, items);
   }
 
   // Wire the pill-click handler onto an arbitrary container element
@@ -4898,6 +5107,10 @@
     renderDeityExtra,
     renderRegionExtra,
     resolveSeeAlsoEntry,
+    // The full detail panel and the generic see_also row, for tests.
+    renderDetailHtml,
+    renderEntrySeeAlso,
+    bookFamily,
     // The "As X, except…" base-entry reference, exposed so a picker's info
     // panel can offer the same inline base text the lookup does — the whole
     // point of the feature is that nothing in a picker is a page-turn away.

@@ -10468,6 +10468,319 @@ test('lookup: a deity\'s link to ANOTHER god opens that god\'s deity entry', (db
   assertGE(checked, 10, 'F&P god-to-god links that could resolve to either deity or npc');
 });
 
+// ---- see-also pills open what they mean (2026-11-13) ----------------------
+// A pill used to be resolved by bare name when CLICKED, against one global type
+// order, though the code that rendered it knew what it meant. Measured that
+// day: three rules whose own-name link means the same-named feat opened
+// themselves; ~5,700 see_also links on 25 types never rendered (only rule and
+// deity had a renderer); "Two-Weapon Fighting" in 46 feat prerequisites
+// resolved to the PHB rule and so rendered as plain text; and from 2026-11-12,
+// `names.map(renderSeeAlsoPill)` stamped each row pill with its array INDEX as
+// the entry id, so "Great Cleave" under Required by opened a 3.5 Accessory
+// Update rule. Each test below checks a pill the way the click resolves it.
+
+// The entry the lookup builds for a row (fetchDetail: data merged with the row).
+function lookupEntry(db, where, params) {
+  const r = execOne(db, 'SELECT * FROM entry WHERE ' + where, params);
+  if (!r) return null;
+  const d = Object.assign(JSON.parse(r.data || '{}'), r);
+  delete d.data;
+  return d;
+}
+
+// Every pill in `html` as {name, id, target}: a stamped pill opens its id, an
+// unstamped one opens resolveSeeAlsoEntry(name) (renderNestedExpansion).
+function pillTargets(db, L, html) {
+  const un = s => s.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  const out = [];
+  for (const m of html.matchAll(/data-see-also-name="([^"]*)"(?: data-see-also-id="([^"]*)")?/g)) {
+    const name = un(m[1]);
+    let id = m[2] != null ? Number(m[2]) : null;
+    if (id == null) { const hit = L.resolveSeeAlsoEntry(name); id = hit ? hit.id : null; }
+    const target = id != null ? execOne(db, 'SELECT id, type, name, source FROM entry WHERE id = ?', [id]) : null;
+    out.push({ name, id, target });
+  }
+  return out;
+}
+
+// pillTargets restricted to the See also / Statistics rows of a panel. A panel
+// can hold the same name twice: Ring of the White Wyrm's prerequisites name
+// solid fog too, and the first pill found was that prereq pill (a spell either
+// way), so a see_also check passed the OLD code for the wrong reason.
+function seeAlsoRowTargets(db, L, html) {
+  const rows = [];
+  const re = /<b>(?:See also|Statistics):<\/b>([\s\S]*?)<div class="lookup-see-also-expansions">/g;
+  let m;
+  while ((m = re.exec(html))) rows.push(m[1]);
+  return pillTargets(db, L, rows.join(' '));
+}
+
+test('lookup: own-name see_also links open their corpus-decided targets', (db) => {
+  const L = loadLookupReqRenderer(db);
+  assert(typeof L.renderDetailHtml === 'function', 'Lookup.renderDetailHtml is not exposed');
+  // Each target read off the corpus (_corpus_cache), not inferred from the DB:
+  const CASES = [
+    // BoVD L3457: "Most characters must take the Dark Speech feat"
+    ['rule', 'Dark Speech', 'Book of Vile Darkness', 'feat', 'Book of Vile Darkness'],
+    // PHB (oef) L19210: "the Mounted Combat feat, page 98"
+    ['rule', 'Mounted Combat', "Player's Handbook (Premium Edition)", 'feat', "Player's Handbook (Premium Edition)"],
+    // PHB (oef) L19610: "The Two-Weapon Fighting feat lessens the primary hand penalty"
+    ['rule', 'Two-Weapon Fighting', "Player's Handbook (Premium Edition)", 'feat', "Player's Handbook (Premium Edition)"],
+    // SoS L12128: "under the tutelage of Tashalatora masters" (the monastery, L3564)
+    ['feat', 'Tashalatora', 'Secrets of Sarlona', 'region', 'Secrets of Sarlona'],
+    // UE L7722: the Monsters chapter's War1 stat block, whose "Volodni
+    // Characters" (L7827) restates the PC race of Chapter 1 (L1434, the race)
+    ['npc', 'Volodni', 'Unapproachable East', 'race', 'Unapproachable East'],
+  ];
+  // Every case is checked and reported, not just the first that fails.
+  const bad = [];
+  for (const [type, name, source, tType, tSource] of CASES) {
+    const d = lookupEntry(db, 'type = ? AND name = ? AND source = ?', [type, name, source]);
+    if (!d) { bad.push(`${type} ${name} (${source}) is missing from the DB`); continue; }
+    const own = seeAlsoRowTargets(db, L, L.renderDetailHtml(d, type))
+      .filter(p => p.name.toLowerCase() === name.toLowerCase());
+    if (!own.length) { bad.push(`${type} ${name}: its own-name see_also link is not rendered`); continue; }
+    for (const p of own) {
+      const t = p.target;
+      if (!(t && t.type === tType && t.source === tSource)) {
+        bad.push(`${type} ${name}: "${p.name}" opens ${t ? `${t.type} / ${t.source}` : 'nothing'}, want ${tType} / ${tSource}`);
+      }
+    }
+  }
+  assert(!bad.length, bad.join('; '));
+});
+
+test('lookup: every see_also link is shown, and none opens its own entry', (db) => {
+  const L = loadLookupReqRenderer(db);
+  assert(typeof L.renderDetailHtml === 'function', 'Lookup.renderDetailHtml is not exposed');
+  const rows = execAll(db, "SELECT id FROM entry WHERE json_type(data, '$.see_also') = 'array'");
+  let links = 0;
+  const bad = [];
+  for (const { id } of rows) {
+    const d = lookupEntry(db, 'id = ?', [id]);
+    const pills = seeAlsoRowTargets(db, L, L.renderDetailHtml(d, d.type));
+    const shown = new Set(pills.map(p => p.name.toLowerCase()));
+    for (const n of d.see_also) {
+      if (typeof n !== 'string' || !n.trim()) continue;
+      links++;
+      if (!shown.has(n.toLowerCase())) bad.push(`${d.type} ${d.name} (${d.source}): "${n}" not shown`);
+    }
+    for (const p of pills) {
+      if (p.target && p.target.id === d.id) bad.push(`${d.type} ${d.name} (${d.source}): "${p.name}" opens itself`);
+    }
+  }
+  assertGE(links, 15000, 'see_also links checked (15,891 on 2026-11-13)');
+  assert(!bad.length, `${bad.length} bad: ${bad.slice(0, 5).join('; ')}`);
+});
+
+// A see_also name that matches entries of several TYPES opens what the linking
+// page calls it. (2026-11-13: 792 such links; the type order alone overrode the
+// page, e.g. an archdevil's "Feats: ... Dark Speech" opened the Dark Speech rule
+// and Stronghold Builder's Guidebook's notes on spells captured spell links.)
+// Each target read off the corpus; the last two are the cases the type order
+// exists for, and must not move.
+test('lookup: a type-ambiguous see_also link opens what its page calls it', (db) => {
+  const L = loadLookupReqRenderer(db);
+  const PHB = "Player's Handbook (Premium Edition)";
+  const CASES = [
+    // BoVD L19334: "Feats: Combat Reflexes, Craft Rod, Dark Speech, Expertise"
+    ['creature', 'Asmodeus, Lord of the Ninth', 'Book of Vile Darkness', 'Dark Speech', 'feat', 'Book of Vile Darkness'],
+    // BoVD L18258: "2nd—bull's strength, invisibility, sadism"
+    ['npc', 'Erridon Alaka', 'Book of Vile Darkness', 'Sadism', 'spell', 'Book of Vile Darkness'],
+    // FCII L16888: "Quicken Spell-Like Ability (hellfire)"; its feat line's
+    // "Empower Spell-Like Ability (hellfire storm)" must not read as a feat cue
+    ['creature', 'Aspect of Asmodeus', 'Fiendish Codex II', 'Hellfire', 'spell', 'Fiendish Codex II'],
+    // BoVD L3926: "An unhallow spell spreads throughout the area"
+    ['rule', 'Darkness Like the World Has Never Seen Before', 'Book of Vile Darkness', 'unhallow', 'spell', PHB],
+    // BoVD L4323: "(see the fire trap spell in the Player's Handbook)"
+    ['trap', 'Fire Trap on Potion Vial', 'Book of Vile Darkness', 'fire trap', 'spell', PHB],
+    // Frostburn L13045: "Freezing fog (2/day): As solid fog, but"
+    ['item', 'Ring of the White Wyrm', 'Frostburn', 'Solid Fog', 'spell', PHB],
+    // Races of the Wild L736: "governs an elf's behavior"
+    ['rule', 'Elf Psychology', 'Races of the Wild', 'Elf', 'race', PHB],
+    // Complete Champion L3306: the "CHAOS DOMAIN" write-up links its domain
+    ['organization', 'Chaos Domain', 'Complete Champion', 'Chaos', 'domain', null],
+    // Heroes of Horror L1343: "a green hag (Monster Manual, page 143)"
+    ['rule', "Sample Encounter: To Grandmother's House", 'Heroes of Horror', 'green hag', 'creature', 'Monster Manual'],
+    // Masters of the Wild FAQ L10904: "the foe hunter prestige class's rancor"
+    ['rule', 'Masters of the Wild FAQ: Foe Hunter Rancor with Ranged Attacks', 'Masters of the Wild FAQ',
+     'Foe Hunter', 'prc', 'Masters of the Wild'],
+    // Unmoved: "Pinned" from Grapple is the condition; PHB Concealment's
+    // "characters with low-light vision" (L18749) is the ability, not a spell.
+    ['rule', 'Grapple', PHB, 'Pinned', 'condition', PHB],
+    ['rule', 'Concealment', PHB, 'Low-Light Vision', 'rule', "Dungeon Master's Guide"],
+  ];
+  const bad = [];
+  for (const [type, name, source, link, tType, tSource] of CASES) {
+    const d = lookupEntry(db, 'type = ? AND name = ? AND source = ?', [type, name, source]);
+    if (!d) { bad.push(`${type} ${name} (${source}) is missing`); continue; }
+    const p = seeAlsoRowTargets(db, L, L.renderDetailHtml(d, type))
+      .find(x => x.name.toLowerCase() === link.toLowerCase());
+    const t = p && p.target;
+    if (!t || t.type !== tType || (tSource && t.source !== tSource)) {
+      bad.push(`${name}: "${link}" opens ${t ? `${t.type} / ${t.source}` : 'nothing'}, want ${tType}${tSource ? ' / ' + tSource : ''}`);
+    }
+  }
+  assert(!bad.length, bad.join('; '));
+});
+
+// The book-family rule groups a book with its web extras for see_also ties
+// (the Masters of the Wild FAQ with Masters of the Wild). A bare prefix test
+// would group the Monster Manual with Monster Manual III, so the rule strips
+// named suffixes; this holds it to the book table: every grouped source that
+// is not the base itself must be a web product.
+test('lookup: bookFamily groups a book only with its own web products', (db) => {
+  const L = loadLookupReqRenderer(db);
+  assert(typeof L.bookFamily === 'function', 'Lookup.bookFamily is not exposed');
+  const books = execAll(db, 'SELECT name, book_type FROM book');
+  const kind = new Map(books.map(b => [b.name, b.book_type]));
+  const groups = new Map();
+  for (const { source } of execAll(db, 'SELECT DISTINCT source FROM entry')) {
+    const base = L.bookFamily(source);
+    if (!groups.has(base)) groups.set(base, []);
+    groups.get(base).push(source);
+  }
+  const bad = [];
+  let grouped = 0;
+  for (const [base, members] of groups) {
+    if (members.length < 2) continue;
+    grouped++;
+    for (const m of members) {
+      if (m !== base && kind.get(m) !== 'web') bad.push(`${m} grouped under ${base} but is ${kind.get(m)}`);
+    }
+  }
+  assert(L.bookFamily('Monster Manual III') !== L.bookFamily('Monster Manual'), 'Monster Manual III joined the Monster Manual');
+  assertGE(grouped, 5, 'book families (5 on 2026-11-13: FC I, FC II, MotW, RotD, Savage Species)');
+  assert(!bad.length, bad.join('; '));
+});
+
+// When several books print the same name as the same type and the link's own
+// book does not decide, the pill opens the current printing: 3.5 before 3.0,
+// then the newest publication date, the tiebreak every picker applies.
+// (Ryan, 2026-11-14: "yeah, do it here".) Before, DB row order decided, and 18
+// magic items' "eagle's splendor" prerequisite opened the 3.0 FRCS spell.
+test('lookup: a link to a reprinted name opens its current printing (3.5, then newest)', (db) => {
+  const L = loadLookupReqRenderer(db);
+  const all = execAll(db, 'SELECT e.id, e.type, e.name, e.source, e.version, ' +
+    'b.publication_date AS pub FROM entry e LEFT JOIN book b ON b.name = e.source');
+  const byKey = new Map();
+  for (const r of all) {
+    const k = r.name.toLowerCase() + '|' + r.type;
+    if (!byKey.has(k)) byKey.set(k, []);
+    byKey.get(k).push(r);
+  }
+  const current = rows => rows.slice().sort((a, b) =>
+    ((a.version === '3.5' ? 0 : 1) - (b.version === '3.5' ? 0 : 1))
+    || (String(b.pub || '') > String(a.pub || '') ? 1 : String(b.pub || '') < String(a.pub || '') ? -1 : 0))[0];
+  const multi = new Set([...byKey].filter(([, v]) => v.length > 1).map(([k]) => k.split('|')[0]));
+  let checked = 0;
+  const bad = [];
+  for (const { id } of execAll(db, "SELECT id FROM entry WHERE json_type(data, '$.see_also') = 'array'")) {
+    const d = lookupEntry(db, 'id = ?', [id]);
+    if (!d.see_also.some(n => typeof n === 'string' && multi.has(n.toLowerCase()))) continue;
+    const fam = L.bookFamily(d.source);
+    for (const p of seeAlsoRowTargets(db, L, L.renderDetailHtml(d, d.type))) {
+      if (!p.target) continue;
+      const peers = (byKey.get(p.name.toLowerCase() + '|' + p.target.type) || []).filter(r => r.id !== d.id);
+      // Two or more printings of the type it opened, none in the linking book's
+      // family (where the book decides, not recency).
+      if (peers.length < 2 || peers.some(r => L.bookFamily(r.source) === fam)) continue;
+      checked++;
+      const w = current(peers);
+      if (w.id !== p.target.id) {
+        bad.push(`${d.name} (${d.source}): "${p.name}" opens ${p.target.type} / ${p.target.source}, current printing is ${w.source}`);
+      }
+    }
+  }
+  assertGE(checked, 40, 'see_also links to a reprinted name (73 on 2026-11-14)');
+  // A prerequisite pill and a picker's sibling row take the same rule.
+  const cloak = lookupEntry(db, "type = 'item' AND name = 'Cloak of Charisma' AND source = ?", ["Dungeon Master's Guide"]);
+  const pre = pillTargets(db, L, L.renderPrereqWithPills(cloak.prerequisites,
+    { allowedTypes: ['feat', 'spell'], selfId: cloak.id, source: cloak.source }))
+    .find(p => p.name.toLowerCase() === "eagle's splendor");
+  if (!pre || !pre.target || pre.target.source !== "Player's Handbook (Premium Edition)") {
+    bad.push(`Cloak of Charisma: "eagle's splendor" opens ${pre && pre.target ? pre.target.source : 'nothing'}, want the PHB 3.5 spell`);
+  }
+  const sib = pillTargets(db, L, L.renderSiblingsRow('x', 'power', 'discipline', 'Psychometabolism', '', 500))
+    .find(p => p.name === 'Earth Walk');
+  if (!sib || !sib.target || sib.target.source !== 'Secrets of Sarlona') {
+    bad.push(`Psychometabolism siblings: "Earth Walk" opens ${sib && sib.target ? sib.target.source : 'nothing'}, want Secrets of Sarlona (2007) over Complete Psionic (2006)`);
+  }
+  assert(!bad.length, `${bad.length} bad: ${bad.slice(0, 5).join('; ')}`);
+});
+
+test('lookup: see-also row pills open the entry they name (sibling rows, Required by)', (db) => {
+  const L = loadLookupReqRenderer(db);
+  const bad = [];
+  let pills = 0;
+  // The maneuver / power / mystery / invocation pickers' "Other X" rows.
+  for (const [type, field] of [['maneuver', 'discipline'], ['power', 'discipline'],
+                               ['mystery', 'path'], ['invocation', 'grade']]) {
+    const groups = execAll(db,
+      `SELECT DISTINCT json_extract(data, '$.${field}') AS v FROM entry WHERE type = ?`, [type]);
+    for (const g of groups) {
+      if (g.v == null) continue;
+      for (const p of pillTargets(db, L, L.renderSiblingsRow('x', type, field, g.v, '', 500))) {
+        pills++;
+        const t = p.target;
+        if (!t || t.type !== type || t.name.toLowerCase() !== p.name.toLowerCase()) {
+          bad.push(`${type} ${g.v}: "${p.name}" opens ${t ? `${t.type} "${t.name}"` : 'nothing'}`);
+        }
+      }
+    }
+  }
+  assertGE(pills, 800, 'sibling-row pills checked (876 on 2026-11-13)');
+  // The call shape that shipped the bug: as a map callback, the pill must not
+  // take the array index for an entry id (a direct call still stamps one).
+  assert(!/data-see-also-id/.test(['Cleave', 'Great Cleave'].map(L.renderSeeAlsoPill).join(' ')),
+    'names.map(renderSeeAlsoPill) stamped the array index as an entry id');
+  assert(/data-see-also-id="42"/.test(L.renderSeeAlsoPill('Cleave', 42)),
+    'renderSeeAlsoPill(name, id) no longer stamps the id');
+  // The feat picker's Required by row; Trample is also a Monster Manual rule.
+  const deps = L.findFeatsRequiring('Mounted Combat');
+  assert(deps.includes('Trample'), 'Mounted Combat is required by Trample');
+  const html = L.renderSeeAlsoRow('Required by', deps,
+    { source: "Player's Handbook (Premium Edition)", preferTypes: ['feat'] });
+  for (const p of pillTargets(db, L, html)) {
+    pills++;
+    const t = p.target;
+    if (!t || t.type !== 'feat' || t.name.toLowerCase() !== p.name.toLowerCase()) {
+      bad.push(`Required by: "${p.name}" opens ${t ? `${t.type} "${t.name}"` : 'nothing'}`);
+    }
+  }
+  assert(!bad.length, `${bad.length} bad: ${bad.slice(0, 5).join('; ')}`);
+});
+
+test('lookup: a prereq naming a feat or spell is a pill to it, even when a rule shares the name', (db) => {
+  const L = loadLookupReqRenderer(db);
+  const rows = execAll(db,
+    "SELECT id, type, name, source, json_extract(data, '$.prerequisites') AS p FROM entry " +
+    "WHERE type IN ('feat', 'item', 'armor', 'gear') AND json_type(data, '$.prerequisites') = 'text'");
+  const typesOf = execAll(db, 'SELECT LOWER(name) AS k, type FROM entry').reduce((m, r) => {
+    (m[r.k] = m[r.k] || new Set()).add(r.type); return m;
+  }, {});
+  let checked = 0;
+  const bad = [];
+  for (const r of rows) {
+    const allowed = r.type === 'feat' ? ['feat'] : ['feat', 'spell'];
+    const pills = pillTargets(db, L, L.renderPrereqWithPills(r.p,
+      { allowedTypes: allowed, selfId: r.id, source: r.source }));
+    const byName = new Map(pills.map(p => [p.name.toLowerCase(), p]));
+    for (const c of r.p.split(/,\s*/).map(c => c.replace(/[.;]+\s*$/, '').trim()).filter(Boolean)) {
+      const kinds = typesOf[c.toLowerCase()];
+      if (!kinds || !allowed.some(t => kinds.has(t))) continue;
+      checked++;
+      const p = byName.get(c.toLowerCase());
+      if (!p) { bad.push(`${r.name} (${r.source}): "${c}" is plain text`); continue; }
+      if (!p.target || !allowed.includes(p.target.type)) {
+        bad.push(`${r.name} (${r.source}): "${c}" opens ${p.target ? p.target.type : 'nothing'}`);
+      }
+    }
+  }
+  assertGE(checked, 7500, 'prereq chunks that name a feat or spell (7,940 on 2026-11-13)');
+  assert(!bad.length, `${bad.length} bad: ${bad.slice(0, 5).join('; ')}`);
+});
+
 (async function main() {
   let db;
   try {

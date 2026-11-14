@@ -740,7 +740,7 @@
         // the expansions container we attach inside renderPrereqWithPills.
         const pillText = (window.Lookup && Lookup.renderPrereqWithPills)
           ? Lookup.renderPrereqWithPills(full.prerequisites,
-                                          { allowedTypes: ['feat', 'spell'] })
+              { allowedTypes: ['feat', 'spell'], selfId: full.item_id, source: full.source })
           : escapeHtml(full.prerequisites);
         bits.push(
           `<div class="lookup-rule-see-also" style="margin:0">` +
