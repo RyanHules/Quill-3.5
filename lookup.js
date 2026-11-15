@@ -88,6 +88,11 @@
     condition: 'Condition', legacy_item: 'Legacy item',
     bloodline: 'Bloodline', mantle: 'Mantle',
     trait: 'Trait', flaw: 'Flaw',
+    // Three types shipped with no label until 2026-11-15, so their badge read
+    // the raw key ("MAGICAL_LOCATION"). `test_pickers.js` now renders a header
+    // for every type in the DB, so a new type without a label fails there.
+    magical_location: 'Magical location', touchstone_site: 'Touchstone site',
+    trap: 'Trap',
     // `npc` (2026-09-06) — a NAMED INDIVIDUAL, statted: Elminster,
     // Draconomicon's per-age sample dragons, Libris Mortis' Thraesus. It
     // carries the full creature stat block plus an identity line, so it
@@ -302,8 +307,28 @@
     let parsed = {};
     try { parsed = JSON.parse(row.data || '{}'); }
     catch (e) { /* leave parsed empty */ }
-    const combined = Object.assign({}, parsed, row);
-    delete combined.data;
+    // The blob IS the entry; the index columns are a build-time copy of a few
+    // of its fields. Until 2026-11-15 the columns were laid OVER the blob, so a
+    // NULL column blanked the blob's own value (all 78 mystery schools, 747 npc
+    // alignments, 175 poison prices) and a degraded copy replaced a printed one
+    // (356 items' "Minor Artifact" / "Wondrous Item" read "item"). Now a column
+    // only fills a field the blob lacks.
+    //
+    // The entry type is `entry_type`. `type` is the blob's own printed type when
+    // it has one (a maneuver's "Stance", a poison's "Ingested", a creature's
+    // "Magical Beast (Swarm)"): the meta rows that read `type` always meant that,
+    // and showed "maneuver" on all 208 maneuvers instead.
+    const combined = Object.assign({}, parsed);
+    // A column that only restates the entry type ('item' on an item, 'Weapon'
+    // on 277 weapons) is a placeholder, and would shadow a printed `type`
+    // ("Wondrous Item (Figurine)") in the rows that read item_type first.
+    const restates = v => typeof v === 'string' && v.trim().toLowerCase() === String(row.type).toLowerCase();
+    for (const [k, v] of Object.entries(row)) {
+      if (k === 'data' || k === 'type') continue;
+      if (v == null || v === '' || (k !== 'id' && restates(v))) continue;
+      if (k === 'id' || combined[k] == null || combined[k] === '') combined[k] = v;
+    }
+    combined.entry_type = row.type;
     detailCache.set(entryId, combined);
     return combined;
   }
@@ -463,28 +488,203 @@
     return wrap;
   }
 
+  // ---- The every-type catch-all (Ryan, 2026-11-15) -------------------------
+  //
+  // A field the DB ships that no renderer shows was simply invisible, and the
+  // suites stayed green over it. A census on 2026-11-15 found 518 (type, field)
+  // pairs shown on under half the entries carrying them: deity favored weapon
+  // on 35 of 398, every touchstone site's base ability, every maneuver's
+  // prerequisite. So every field no renderer READ is rendered as a plain
+  // labelled row at the end of the panel, and the only way a shipped field
+  // stays off it is to be named in HIDDEN_FIELDS / HIDDEN_FIELDS_BY_TYPE with
+  // the reason.
+  //
+  // "Handled" is decided by what the renderers read, through a Proxy, not by
+  // searching the panel's text: a one-word value (a region's capital) turns up
+  // in description prose by accident, and a text match would then drop its row.
+  // Code that reads prose only to SEARCH it (the "As X, except" scanners, the
+  // see-also cue scan, the inherited stat block) runs inside `scanning()`, so
+  // its reads do not count. tests/test_pickers.js renders every (type, field)
+  // the DB ships and fails when one is neither visible nor on a hide list.
+  let readPause = 0;
+  function scanning(fn) {
+    readPause++;
+    try { return fn(); } finally { readPause--; }
+  }
+  function trackReads(d) {
+    const read = new Set();
+    const note = k => { if (!readPause && typeof k === 'string') read.add(k); };
+    const proxy = new Proxy(d, {
+      get(t, k, r) { note(k); return Reflect.get(t, k, r); },
+      has(t, k) { note(k); return Reflect.has(t, k); },
+    });
+    return { proxy, read };
+  }
+
+  // Never shown as a row, every type. Each says why.
+  const HIDDEN_FIELDS = new Map(Object.entries({
+    // Identity: the panel header shows it.
+    name: 'header', source: 'header', version: 'header', id: 'internal',
+    entry_type: 'header badge',
+    // Rendered elsewhere for every type, from the raw entry.
+    tags: 'tag chips', see_also: 'see-also pills', errata: 'errata badge',
+    // The extractor's commentary (OCR repairs, why a value is stored as it is):
+    // an audit trail, never book text (DB rule, 2026-10-21).
+    extraction_notes: 'extractor commentary',
+    // Provenance bookkeeping for the DB's own audits.
+    corpus_lines: 'DB provenance', corpus_file: 'DB provenance',
+    page: 'DB provenance (a page cite in the header would be its own change)',
+    // Inheritance machinery: shown as the italic "inherited from" marks.
+    inherited_fields: 'inheritance marks', inheritance_skipped: 'inheritance note',
+    inherited_from: 'inheritance marks', inherited_items: 'inheritance marks',
+    // The parent's book (DB 2026-11-15): shown as the "Base spell: X — <book>" block.
+    inherited_from_source: 'base-entry block',
+    parent_relation: 'template relation line', parent_alternatives: 'template relation line',
+    // Machine-readable parses the sheet APPLIES; the printed text they were
+    // parsed from is what a reader needs, and it is shown.
+    bonuses: 'parse of the printed text, for the sheet to apply',
+    // Derived from `types` at build time for the pickers' SQL.
+    types_csv: 'derived copy of types',
+    // A search classification the DB assigns ("overview", "environmental").
+    rule_type: 'DB classification, not printed',
+    // The shape of the table an entry was cut from, not its content.
+    table_caption: 'extraction structure', table_row_name: 'extraction structure',
+    table_footnote_markers: 'extraction structure',
+    // The spell-list key for a class ("AnKn"), coined for the DB.
+    abbrev: 'DB key, not printed with the class',
+    // Which of a spell's class levels are printed and which a class access
+    // rule derived. The Level row should mark derived levels itself; until it
+    // does, this audit dict is not a reader's row.
+    level_provenance: 'audit trail for derived spell levels',
+  }));
+  // `summary` was checked against the corpus per type (2026-11-15, first eight
+  // words, a sample of 12 each): the book's own line on skill uses (10/12) and
+  // vestiges (4/5), extractor prose on rules (10 of 12 not in the corpus),
+  // bloodlines (0/12 in it), deities (1/12) and organizations (1/4). Shown
+  // where it is the book's, hidden where it is ours.
+  const EXTRACTOR_SUMMARY = 'an extractor-written summary (corpus-checked), not the book\'s words';
+  const CREATURE_PARSES = {
+    movement: 'parse of Speed', space_ft: 'parse of Space/Reach', reach_ft: 'parse of Space/Reach',
+    advancement_steps: 'parse of Advancement', natural_armor: 'parse of the AC line',
+    damage_reduction: 'parse of Special Qualities', resistances: 'parse of Special Qualities',
+    immunities: 'parse of Special Qualities', spell_resistance: 'parse of Special Qualities',
+    fast_healing: 'parse of Special Qualities', regeneration: 'parse of Special Qualities',
+  };
+  const HIDDEN_FIELDS_BY_TYPE = Object.fromEntries(Object.entries({
+    rule: { summary: EXTRACTOR_SUMMARY },
+    bloodline: { summary: EXTRACTOR_SUMMARY },
+    deity: { summary: EXTRACTOR_SUMMARY },
+    organization: { summary: EXTRACTOR_SUMMARY },
+    spell: {
+      // The whole printed entry, stat block and all; all 767 spells that
+      // carry it also show its stat block and description separately.
+      raw_text: 'the full printed entry, shown as its stat block + description',
+      level_text: 'the printed level line the Level row is built from',
+    },
+    feat: {
+      metamagic: 'parse of the benefit, for the sheet',
+      // Three feats hold an errata instruction here ("Remove the superscript
+      // 2 in the Feats Table"), not a type: a DB defect, reported, not shown.
+      type: 'holds errata instructions on 3 feats (DB defect)',
+    },
+    prc: {
+      advancement: 'derived spellcasting spec; the class table shows it',
+      invocation_advancement: 'derived spec; the class table shows it',
+      maneuver_advancement: 'derived spec; the class table shows it',
+      mystery_advancement: 'derived spec; the class table shows it',
+      caster_level_rule: 'derived rule, for the sheet',
+      spell_access_rules: 'derived rule, for the sheet',
+      type: '"Prestige Class", the badge',
+    },
+    class: {
+      advancement: 'derived spellcasting spec; the class table shows it',
+      spell_access_rules: 'derived rule, for the sheet',
+    },
+    // Structured copies the DB derives from a printed creature line, for the
+    // sheet's companion and wild-shape code (DB `_creature_metadata`); the
+    // printed line itself shows (Speed, Space/Reach, AC, Advancement, the
+    // Type line, Special Qualities).
+    creature: CREATURE_PARSES,
+    // No npc carries `movement` or `advancement_steps` (test_pickers checks
+    // that every hidden field still exists, so a stale entry fails there).
+    npc: Object.fromEntries(Object.entries(CREATURE_PARSES)
+      .filter(([k]) => k !== 'movement' && k !== 'advancement_steps')),
+    // renderTemplateExtra has its own catch-all and skips these; declared here
+    // so the reason is on record where the rest are.
+    template: {
+      template_type: 'classification (acquired / inherited); the description states it',
+    },
+    race: {
+      subtypes: 'parse of the printed type line', racial_hd_type: 'parse of the racial HD line',
+      base_speed_ft: 'parse of the printed speed', swim_speed_ft: 'parse of the printed speed',
+      climb_speed_ft: 'parse of the printed speed', fly_speed_ft: 'parse of the printed speed',
+      fly_maneuverability: 'parse of the printed speed', movement: 'parse of the printed speed',
+    },
+    // Parses of the Base / Higher-Order Ability text, which renders in full.
+    touchstone_site: {
+      spell_likes: 'parse of the ability text', resistances: 'parse of the ability text',
+      damage_reduction: 'parse of the ability text', fast_healing: 'parse of the ability text',
+    },
+    invocation: { kind: 'DB category ("warlock_invocation")' },
+    subst_level: { kind: 'DB category ("racial_substitution_levels")' },
+    skill_use: { type: '"Skill Use", the badge' },
+  }).map(([t, m]) => [t, new Map(Object.entries(m))]));
+
+  // Labels where the humanized field name is not what the book prints.
+  const FIELD_LABELS = {
+    also_known_as: 'Also known as',
+    space_reach: 'Space/Reach',
+    face_reach: 'Face/Reach',
+    base_attack_grapple: 'Base Attack/Grapple',
+    xp_cost: 'XP cost',
+    raw_text: 'Book text',
+    hp: 'hp',
+    cr: 'CR',
+    gp_limit: 'gp limit',
+  };
+
+  function renderRemainingFields(d, type, read) {
+    // renderTemplateExtra has its own catch-all (it reads every key).
+    if (type === 'template') return '';
+    const own = HIDDEN_FIELDS_BY_TYPE[type];
+    const lines = [];
+    for (const k of Object.keys(d)) {
+      if (read.has(k) || HIDDEN_FIELDS.has(k) || (own && own.has(k))) continue;
+      const html = formatFieldValue(d[k]);
+      if (!html) continue;
+      lines.push(`<b>${escapeHtml(FIELD_LABELS[k] || humanizeField(k))}:</b> ${html}`);
+    }
+    return lines.length
+      ? `<div class="lookup-detail-extra lookup-detail-more">${lines.join('<br>')}</div>` : '';
+  }
+
   function renderDetailHtml(d, type) {
     const bits = [];
+    // Renderers get `t`, which records every field they read; whatever no one
+    // read renders in the catch-all below (renderRemainingFields).
+    const { proxy: t, read } = trackReads(d);
     bits.push(renderHeader(d, type));
-    bits.push(renderMeta(d, type));
+    bits.push(renderMeta(t, type));
     // A class's level table comes first: it is what a reader opens a class for.
-    if (type === 'class' || type === 'prc') bits.push(renderClassTableBlock(d));
+    if (type === 'class' || type === 'prc') bits.push(renderClassTableBlock(t));
     if (d.description) {
-      bits.push(renderDescription(d, type));
+      bits.push(renderDescription(t, type));
     }
     // "As X, except…" — the base entry this one is a delta against, inline.
     // OUTSIDE the description gate: a feat's rules prose lives in `benefit`,
     // so gating on description hid the reference on exactly the types that
     // do not use that field.
     bits.push(renderBaseReference(d, type));
-    bits.push(renderTypeSpecific(d, type));
+    bits.push(renderTypeSpecific(t, type));
     // Text the BOOK prints trailing the entry - a caveat, a table footnote, a
     // labelled Skills/Society paragraph, a PrC epigraph. Every type, once,
     // here; until 2026-10-22 only the template catch-all showed it.
-    bits.push(renderPrintedNotes(d));
+    bits.push(renderPrintedNotes(t));
     // Structured data tables for every non-rule type (rules render
     // theirs inside renderRuleExtra, ordered before See-also).
-    if (type !== 'rule') bits.push(renderEntryTables(d));
+    const tables = type !== 'rule' ? renderEntryTables(t) : '';
+    bits.push(renderRemainingFields(d, type, read));
+    bits.push(tables);
     // Cross-links: rule and deity render theirs inside their own renderer.
     if (type !== 'rule' && type !== 'deity') bits.push(renderEntrySeeAlso(d, type));
     bits.push(renderTags(d));
@@ -683,6 +883,9 @@
 
   // → [entry, …] when the prose names several alternatives, else null.
   function resolveAlternativeBases(d, type) {
+    return scanning(() => resolveAlternativeBasesScan(d, type));
+  }
+  function resolveAlternativeBasesScan(d, type) {
     if (!d) return null;
     if (!entries.length && DB.isLoaded()) buildIndex();
     if (!entriesByName.size) return null;
@@ -704,6 +907,9 @@
   }
 
   function resolveBaseReference(d, type) {
+    return scanning(() => resolveBaseReferenceScan(d, type));
+  }
+  function resolveBaseReferenceScan(d, type) {
     if (!d) return null;
     // Never pick one arm of an either/or.
     // Belt-and-braces TODAY: these strings also fail the main patterns, so
@@ -958,6 +1164,9 @@
   }
 
   function inheritedStatBlock(d, type) {
+    return scanning(() => inheritedStatBlockScan(d, type));
+  }
+  function inheritedStatBlockScan(d, type) {
     const shipped = shippedInheritance(d);
     const chain = resolveBaseChain(d, type);
     // A shipped answer stands on its own — the chain is only needed to COMPUTE
@@ -1158,21 +1367,41 @@
       return null;
     };
     for (const [label, key] of fields) {
+      // Every alternate key of a row is the same concept: read them all, so
+      // the catch-all does not show a fallback (a creature's `size` beside
+      // the `creature_size` the row used) as a second row.
+      for (const k of (Array.isArray(key) ? key : [key])) void d[k];
       // Spells: collapse School / Subschool / Descriptor into the
       // canonical book-print form "School (Subschool) [Descriptor]"
       // under a single "School:" label, and skip the bare Subschool
       // / Descriptor rows that would otherwise duplicate the info.
-      if (type === 'spell' && label === 'School') {
-        if (!d.school) continue;
-        let v = String(d.school);
-        if (d.subschool)  v += ` (${d.subschool})`;
-        if (d.descriptor) v += ` [${d.descriptor}]`;
+      // Powers print the same shape: "Discipline: Metacreativity
+      // (Creation) [Fire]" (XPH).
+      if ((type === 'spell' && label === 'School') ||
+          (type === 'power' && label === 'Discipline')) {
+        const head = type === 'spell' ? d.school : d.discipline;
+        const sub = type === 'spell' ? d.subschool : d.subdiscipline;
+        if (!head) continue;
+        let v = String(head);
+        if (sub) v += ` (${sub})`;
+        const desc = descriptorText(d);
+        if (desc) v += ` [${desc}]`;
         items.push(`<span class="lookup-meta-item">` +
-          `<b>School:</b> ${escapeHtml(v)}</span>`);
+          `<b>${escapeHtml(label)}:</b> ${escapeHtml(v)}</span>`);
         continue;
       }
       if (type === 'spell' && (label === 'Subschool' || label === 'Descriptor')) {
         continue; // folded into the School line above
+      }
+      // A maneuver prints its level per class: "Level: Swordsage 1,
+      // warblade 1" (ToB). `level` is the number, `classes` the list.
+      if (type === 'maneuver' && label === 'Level') {
+        const lvl = d.level;
+        const cls = Array.isArray(d.classes) ? d.classes.filter(Boolean) : [];
+        if (lvl == null || lvl === '') continue;
+        const v = cls.length ? cls.map(c => `${c} ${lvl}`).join(', ') : String(lvl);
+        items.push(`<span class="lookup-meta-item"><b>Level:</b> ${escapeHtml(v)}</span>`);
+        continue;
       }
       if (label === 'HD') {
         // hit_die is stored as an INT (the DB coerces "d8"->8); show the die
@@ -1235,6 +1464,18 @@
         `own text changes it; see the base entry below</div>`;
     }
     return `<div class="lookup-detail-meta">${items.join('')}${note}</div>`;
+  }
+
+  // A spell's or power's descriptor(s), as printed in brackets. The DB holds
+  // the concept under two names: `descriptor` (a string) on most spells and
+  // `descriptors` (a list) on 328 others, never both. The School line read
+  // only the first, so those 328 showed no descriptor at all until
+  // 2026-11-15. (Drift for the DB side to coerce; read both until it does.)
+  function descriptorText(d) {
+    if (d.descriptor) return String(d.descriptor);
+    const ds = d.descriptors;
+    if (Array.isArray(ds)) return ds.filter(Boolean).join(', ');
+    return ds ? String(ds) : '';
   }
 
   // First non-null field from a list. Handles dotted paths into the
@@ -1409,6 +1650,18 @@
       ['AC',         ['armor_class']],
       ['Alignment',  ['alignment']],
     ],
+    // A named individual carries the creature stat block (renderCreatureExtra),
+    // and until 2026-11-15 had no meta strip at all: 747 alignments, its size,
+    // CR and type showed nowhere.
+    npc: [
+      ['Size',       ['creature_size', 'size']],
+      ['Type',       ['creature_type', 'type']],
+      ['CR',         ['cr', 'challenge_rating']],
+      ['HD',         ['hit_dice']],
+      ['LA',         ['level_adjustment']],
+      ['AC',         ['armor_class']],
+      ['Alignment',  ['alignment']],
+    ],
     race: [
       ['Size',       ['creature_size', 'size']],
       ['Type',       ['creature_type', 'type']],
@@ -1431,17 +1684,27 @@
       ['Skill pts',  ['skill_points_per_level']],
       ['Alignment',  ['alignment_restriction', 'alignment']],
     ],
+    // ToB's stat-block order. Prerequisite, target, area and duration were
+    // read by nothing until 2026-11-15 (152 prerequisites shown on 0).
     maneuver: [
       ['Discipline', ['discipline']],
       ['Type',       ['type']],
-      ['Level',      ['level']],
+      ['Descriptor', ['descriptors']],
+      ['Level',      ['level', 'classes']],
+      ['Prereq',     ['prerequisites']],
       ['Action',     ['initiation_action']],
       ['Range',      ['range']],
+      ['Target',     ['target']],
+      ['Area',       ['area']],
+      ['Duration',   ['duration']],
       ['Save',       ['saving_throw']],
     ],
     power: [
       ['Discipline', ['discipline']],
       ['Level',      ['level']],
+      // "Display: Material and visual" (XPH): every power prints one, and
+      // no row read it until 2026-11-15.
+      ['Display',    ['display']],
       ['Time',       ['manifesting_time']],
       ['Range',      ['range']],
       ['Target',     ['target']],
@@ -1466,10 +1729,20 @@
       // was wrong and the change printed everything twice (Ryan spotted it
       // immediately). Inherited values are rendered by that same function.
     ],
+    // Tome of Magic's stat block; the Normal / Reverse effects render below
+    // (renderUtteranceExtra). None of this showed until 2026-11-15.
     utterance: [
       ['Lexicon',    ['lexicon']],
       ['Level',      ['level']],
+      ['Range',      ['range']],
+      ['Target',     ['target']],
+      ['Area',       ['area']],
+      ['Duration',   ['duration']],
+      ['Save',       ['saving_throw']],
+      ['SR',         ['spell_resistance']],
     ],
+    // "THE BLEAK TOWER (EL 13)": the heading prints it; the rest renders below.
+    touchstone_site: [['EL', ['encounter_level']]],
     vestige: [
       ['Level',      ['vestige_level']],
       ['DC',         ['binding_dc']],
@@ -1487,9 +1760,25 @@
       ['Deities',    ['deities']],
     ],
     deity: [
-      ['Alignment',  ['alignment']],
-      ['Domains',    ['domains']],
+      // A god's epithets, printed under its name ("The Uncaring, Lord of All
+      // Magics, Archmage of the Deities"). DB 2026-11-15 coerced `title` ->
+      // `titles` and restored PHB's full lists (Nerull had shipped 1 of 6);
+      // `title` is the fallback for an older blob, as in deity-picker.js.
+      ['Titles',     ['titles', 'title']],
+      // A god's stat block, in the PHB / Complete Divine order. Until
+      // 2026-11-15 only alignment, domains and symbol showed: favored weapon
+      // on 35 of 476 gods, and then only where the description repeats it.
+      ['Rank',       ['rank']],
+      ['Divine rank', ['divine_rank']],
       ['Symbol',     ['symbol']],
+      ['Home plane', ['home_plane']],
+      ['Alignment',  ['alignment']],
+      ['Portfolio',  ['portfolio']],
+      ['Worshipers', ['worshipers']],
+      ['Cleric alignments', ['cleric_alignments']],
+      ['Domains',    ['domains']],
+      ['Favored weapon', ['favored_weapon']],
+      ['Pantheon',   ['pantheon']],
     ],
     region: [],
     plane: [
@@ -1517,6 +1806,7 @@
     organization:[['Type', ['type']]],
     ravage_affliction: [['Type', ['type']]],
     condition:   [['Category', ['category']]],
+    mantle:      [['Classes', ['classes']]],
     _default:    [],
   };
 
@@ -1527,7 +1817,11 @@
     if (type === 'flaw')        return renderFlawExtra(d);
     if (type === 'vestige')     return renderVestigeExtra(d);
     if (type === 'domain')      return renderDomainExtra(d);
-    if (type === 'deity')       return renderDeityExtra(d);
+    if (type === 'mantle')      return renderMantleExtra(d);
+    if (type === 'deity')       return renderDeitySections(d) + renderDeityExtra(d);
+    if (type === 'utterance')   return renderUtteranceExtra(d);
+    if (type === 'touchstone_site') return renderTouchstoneExtra(d);
+    if (type === 'magical_location') return renderMagicalLocationExtra(d);
     if (type === 'power'        && d.augment)
       return `<div class="lookup-detail-extra"><b>Augment:</b> ${escapeHtml(d.augment)}</div>`;
     if (type === 'class' || type === 'prc') return renderClassExtra(d);
@@ -2054,8 +2348,111 @@
     return Array.from(matches).sort();
   }
 
+  // A labelled prose row, in the book's own label. Some walked values keep
+  // their printed label at the front ("Legend: Scholars know..."), which would
+  // read "Legend: Legend: ..." under a label, so a repeated one is dropped.
+  function printedRow(label, v) {
+    if (v == null) return '';
+    let s = typeof v === 'string' ? v.trim() : formatFieldValue(v);
+    if (!s) return '';
+    if (typeof v === 'string') {
+      const lead = new RegExp('^' + label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*:\\s*', 'i');
+      s = escapeHtml(s.replace(lead, '')).replace(/\n/g, '<br>');
+    }
+    return `<b>${escapeHtml(label)}:</b> ${s}`;
+  }
+  function printedBlock(rows) {
+    const lines = rows.filter(Boolean);
+    return lines.length ? `<div class="lookup-detail-extra">${lines.join('<br>')}</div>` : '';
+  }
+
+  // Tome of Magic prints each utterance's two effects as "Normal:" and
+  // "Reverse:"; they ARE the utterance's rules, and until 2026-11-15 no
+  // renderer read either one (65 of 65 hidden).
+  function renderUtteranceExtra(d) {
+    return printedBlock([printedRow('Normal', d.normal), printedRow('Reverse', d.reverse)]);
+  }
+
+  // A planar touchstone (Planar Handbook, More Planar Touchstones, Sandstorm),
+  // in the books' entry order and labels (More Planar Touchstones L160-200).
+  // The base and higher-order abilities are what the Planar Touchstone feat
+  // grants; until 2026-11-15 all 70 sites showed neither.
+  function renderTouchstoneExtra(d) {
+    return printedBlock([
+      printedRow('Location', d.location),
+      // Sandstorm prints the singular; Planar Handbook and More Planar
+      // Touchstones the plural (corpus counts, 2026-11-15).
+      printedRow(String(d.source || '').startsWith('Sandstorm') ? 'Initial Encounter' : 'Initial Encounters',
+        d.initial_encounter),
+      printedRow('Subsequent Encounters', d.subsequent_encounters),
+      printedRow('Base Ability', d.base_ability),
+      printedRow('Recharge Condition', d.recharge_condition),
+      printedRow('Higher-Order Ability', d.higher_order_ability),
+      printedRow('Higher-Order Uses', d.higher_order_uses),
+    ]);
+  }
+
+  // A holy site / magical location (Complete Champion's format, shared by
+  // Complete Scoundrel, Drow of the Underdark, Fiendish Codex II and Secrets of
+  // Sarlona), in the printed order: Lore (DC-graded), Description,
+  // Prerequisite, Activation, Recharge, Special Ability, Duration, Aura,
+  // Ability Value (CC L16846-16935). Until 2026-11-15 only the opening
+  // paragraph showed.
+  function renderMagicalLocationExtra(d) {
+    const rows = [];
+    const lore = Array.isArray(d.lore) ? d.lore : [];
+    if (d.lore_note || lore.length) {
+      const dcs = lore.map(l => (l && typeof l === 'object')
+        ? `<b>DC ${escapeHtml(String(l.dc ?? '?'))}:</b> ${escapeHtml(String(l.text || ''))}`
+        : escapeHtml(String(l)));
+      rows.push(`<b>Lore:</b> ${d.lore_note ? escapeHtml(d.lore_note) : ''}` +
+        (dcs.length ? '<br>' + dcs.join('<br>') : ''));
+    }
+    rows.push(printedRow('Description', d.location_description));
+    rows.push(printedRow('Prerequisite', d.prerequisites));
+    // Complete Champion prints "Site Activation"; Complete Scoundrel, Drow of
+    // the Underdark, Fiendish Codex II and Secrets of Sarlona print "Location
+    // Activation" (corpus counts, 2026-11-15).
+    rows.push(printedRow(d.source === 'Complete Champion' ? 'Site Activation' : 'Location Activation',
+      d.activation));
+    rows.push(printedRow('Recharge', d.recharge_condition));
+    const sa = formatSpecialAbilities(d.special_abilities);
+    if (sa.length) rows.push(sa.join('<br>'));
+    rows.push(printedRow('Duration', d.duration));
+    rows.push(printedRow('Aura', d.aura));
+    rows.push(printedRow('Ability Value', d.ability_value));
+    return printedBlock(rows);
+  }
+
+  // Complete Divine's per-god sections, labelled and ordered as its legend
+  // prints them (CD L10871-10895), plus the same blocks in Races of the Wild,
+  // Libris Mortis and Heroes of Horror. 45 gods carry them; none showed
+  // until 2026-11-15.
+  function renderDeitySections(d) {
+    return printedBlock([
+      printedRow('Cleric Training', d.cleric_training),
+      printedRow('Quests', d.quests),
+      printedRow('Prayers', d.prayers),
+      printedRow('Temples', d.temples),
+      printedRow('Rites', d.rites),
+      printedRow('Relics', d.relics),
+      printedRow('Herald and Allies', d.herald_and_allies),
+    ]);
+  }
+
   function renderVestigeExtra(d) {
     const lines = [];
+    // Tome of Magic's order: Legend, Special Requirement, Manifestation, then
+    // Sign / Influence / Granted Abilities. The first three were read by no
+    // renderer until 2026-11-15. Four vestiges hold the summary table's "Yes"
+    // in `special_requirement` and the text in `special_requirement_text`.
+    const req = d.special_requirement_text ||
+      (/^yes$/i.test(String(d.special_requirement || '').trim()) ? '' : d.special_requirement);
+    for (const row of [printedRow('Legend', d.legend),
+                       printedRow('Special Requirement', req),
+                       printedRow('Manifestation', d.manifestation)]) {
+      if (row) lines.push(row);
+    }
     if (d.sign)       lines.push(`<b>Sign:</b> ${escapeHtml(d.sign)}`);
     if (d.influence)  lines.push(`<b>Influence:</b> ${escapeHtml(d.influence)}`);
     if (Array.isArray(d.granted_abilities) && d.granted_abilities.length) {
@@ -2063,7 +2460,11 @@
         `${escapeHtml(a.name || '')}${a.type ? ` (${escapeHtml(a.type)})` : ''}` +
         (a.description ? `: ${escapeHtml(a.description)}` : '')
       ).join('<br>');
-      lines.push(`<b>Granted:</b><br>${list}`);
+      const intro = d.granted_abilities_intro
+        ? `${escapeHtml(d.granted_abilities_intro)}<br>` : '';
+      lines.push(`<b>Granted:</b><br>${intro}${list}`);
+    } else if (d.granted_abilities_intro) {
+      lines.push(`<b>Granted:</b> ${escapeHtml(d.granted_abilities_intro)}`);
     }
     return lines.length
       ? `<div class="lookup-detail-extra">${lines.join('<br>')}</div>` : '';
@@ -2120,6 +2521,103 @@
       ? `<div class="lookup-detail-extra">${lines.join('<br>')}</div>` : '';
   }
 
+  // Which of a mantle's `deities` a LATER book granted. Complete Psionic's
+  // Table 1-4 is the divine mind's gate (a divine mind "chooses from among that
+  // deity's assigned mantles", CPsi L997-999), and Secrets of Sarlona grants
+  // two more faiths in prose. The DB appends those names to the CPsi entry's
+  // `deities` and stamps ONE `extraction_notes` line per name, of the form
+  // "deities: 'The Dreaming Dark' appended from Secrets of Sarlona (L4992-4994),
+  // ..." (DB `_mantle_deities_overlay_data.note_for`, 2026-11-15). That line is
+  // the only marker it ships; a machine-readable per-item provenance field is
+  // Ryan's call (DB TODO). It is read here so the CPsi entry does not claim a
+  // grant its table never printed, and is never shown. The quote is Python's
+  // repr, so a name with an apostrophe arrives in double quotes.
+  // `test_pickers.js` fails if a "deities:" note stops parsing, so a change to
+  // the wording cannot drop the marks silently.
+  const MANTLE_GRANT_NOTE = /^deities:\s*(['"])(.+?)\1\s+appended from\s+(.+?)\s+\(/;
+  function mantleDeityGrants(d) {
+    const out = new Map();
+    const notes = d && Array.isArray(d.extraction_notes) ? d.extraction_notes : [];
+    for (const n of notes) {
+      const m = typeof n === 'string' ? n.match(MANTLE_GRANT_NOTE) : null;
+      if (m) out.set(m[2].trim().toLowerCase(), m[3].trim());
+    }
+    return out;
+  }
+
+  // A mantle (Complete Psionic ch. 4) is the ardent's and the divine mind's
+  // counterpart of a cleric domain: a granted ability, powers by level, the
+  // divine mind's specialized aura (printed in that class, CPsi p.12, not under
+  // the mantle), and the deities whose divine minds may take it. Until
+  // 2026-11-15 the type had no renderer, so all 30 showed a header and a tag.
+  //
+  // Powers and deities are pills, as the domain's deities are elsewhere:
+  // measured over all 30, 229 of 229 powers resolve to a power and 275 of 291
+  // deity names to a deity. The 16 that do not are four names CPsi's table
+  // spells differently from the deity entries ("Selune", "Silver Flame", "The
+  // Dragon Below", and the OCR's "Olidarnmara"); they stay pills with no id, as
+  // an unresolved deity see_also does. Nested, both are plain names.
+  function renderMantleExtra(d, opts) {
+    const nested = !!(opts && opts.nested);
+    const lines = [];
+    // The book's label is "Granted Ability"; the DB field is `granted_power`.
+    if (d.granted_power) lines.push(`<b>Granted ability:</b> ${escapeHtml(d.granted_power)}`);
+    if (d.divine_mind_aura) lines.push(`<b>Divine mind aura:</b> ${escapeHtml(d.divine_mind_aura)}`);
+    const rows = [];
+
+    const byLvl = new Map();
+    for (const p of (Array.isArray(d.powers) ? d.powers : [])) {
+      if (!p || !p.name) continue;
+      const l = p.level != null ? String(p.level) : '?';
+      if (!byLvl.has(l)) byLvl.set(l, []);
+      byLvl.get(l).push(String(p.name));
+    }
+    if (byLvl.size) {
+      const ctx = { id: d.id, source: d.source, preferTypes: ['power'] };
+      const groups = [...byLvl.keys()]
+        .sort((a, b) => (parseInt(a, 10) || 99) - (parseInt(b, 10) || 99))
+        .map(l => {
+          const names = byLvl.get(l);
+          const shown = nested ? escapeHtml(names.join(', ')) : names.map(n => {
+            const hit = resolveSeeAlsoEntry(n, ctx);
+            return renderSeeAlsoPill(n, hit ? hit.id : null);
+          }).join(' ');
+          return `<b>${escapeHtml(l)}:</b> ${shown}`;
+        });
+      rows.push(['Powers', groups.join(' · ')]);
+    }
+
+    const deities = (Array.isArray(d.deities) ? d.deities : [])
+      .filter(n => typeof n === 'string' && n.trim());
+    if (deities.length) {
+      const grants = mantleDeityGrants(d);
+      const ctx = { id: d.id, source: d.source, preferTypes: ['deity'] };
+      const items = deities.map(n => {
+        const from = grants.get(n.trim().toLowerCase());
+        const mark = from
+          ? ` <span class="lookup-mantle-xbook" style="opacity:.75" title="` +
+            escapeHtml(`Granted in ${from}; ${d.source || 'this book'} does not print it`) +
+            `">(${escapeHtml(from)})</span>`
+          : '';
+        if (nested) return escapeHtml(n) + mark;
+        const hit = resolveSeeAlsoEntry(n, ctx);
+        return renderSeeAlsoPill(n, hit ? hit.id : null) + mark;
+      });
+      rows.push(['Deities', items.join(nested ? ', ' : ' ')]);
+    }
+
+    let html = lines.length
+      ? `<div class="lookup-detail-extra">${lines.join('<br>')}</div>` : '';
+    for (const [label, body] of rows) {
+      html += nested
+        ? `<div class="lookup-detail-extra"><b>${escapeHtml(label)}:</b> ${body}</div>`
+        : `<div class="lookup-detail-extra"><div class="lookup-rule-see-also">` +
+          `<b>${escapeHtml(label)}:</b> ${body}` +
+          `<div class="lookup-see-also-expansions"></div></div></div>`;
+    }
+    return html;
+  }
+
   // Class / PrC: spellcasting metadata, class skills, hit die / BAB / save
   // progressions (from data.bab_progression etc.), and a compact list of
   // class features. The full class_table is too long for the modal — we
@@ -2133,6 +2631,12 @@
     // and the `prerequisites` string fallback) via the dispatcher.
     const reqHtml = renderEntryRequirements(d);
     if (reqHtml) lines.push(reqHtml);
+    // Five prestige classes print their spellcasting as a sentence ("At every
+    // even-numbered level, gains +1 level of existing divine spellcasting"),
+    // which the object form below skipped (2026-11-15).
+    if (typeof d.spellcasting === 'string' && d.spellcasting.trim()) {
+      lines.push(`<b>Spellcasting:</b> ${escapeHtml(d.spellcasting.trim())}`);
+    }
     if (d.spellcasting && typeof d.spellcasting === 'object') {
       const sc = d.spellcasting;
       const parts = [];
@@ -2795,8 +3299,14 @@
       }
       lines.push(`<b>Saves:</b> ${escapeHtml(formatValue(sv))}`);
     }
+    // The DB ships these lines as printed, "Base Attack/Grapple: +5/+12" and
+    // "Space/Reach: 5 ft./0 ft." (1,702 and 1,987 creatures); the split
+    // fields read first exist on almost none, so until 2026-11-15 both lines
+    // showed on almost no creature.
     if (d.base_attack || d.grapple)
       lines.push(`<b>Atk/Grp:</b> ${escapeHtml((d.base_attack || '') + ' / ' + (d.grapple || ''))}`);
+    else if (d.base_attack_grapple)
+      lines.push(`<b>Base Attack/Grapple:</b> ${escapeHtml(formatValue(d.base_attack_grapple))}`);
     if (d.attack)         lines.push(`<b>Attack:</b> ${escapeHtml(formatValue(d.attack))}`);
     if (d.full_attack)    lines.push(`<b>Full attack:</b> ${escapeHtml(formatValue(d.full_attack))}`);
     if (d.space || d.reach) {
@@ -2804,6 +3314,10 @@
       if (d.space) parts.push(`Space: ${d.space}`);
       if (d.reach) parts.push(`Reach: ${d.reach}`);
       lines.push(parts.map(escapeHtml).join(' · '));
+    } else if (d.space_reach || d.face_reach) {
+      // 3.0 books print "Face/Reach: 5 ft. by 5 ft./5 ft." in its place.
+      const label = d.space_reach ? 'Space/Reach' : 'Face/Reach';
+      lines.push(`<b>${label}:</b> ${escapeHtml(formatValue(d.space_reach || d.face_reach))}`);
     }
     if (d.special_attacks)    lines.push(`<b>Special attacks:</b> ${escapeHtml(formatValue(d.special_attacks))}`);
     if (d.special_qualities)  lines.push(`<b>Special qualities:</b> ${escapeHtml(formatValue(d.special_qualities))}`);
@@ -2830,6 +3344,89 @@
       ? `<div class="lookup-detail-extra">${lines.join('<br>')}</div>` : '';
   }
 
+  // A field name as a row label: "higher_order_uses" -> "Higher order uses",
+  // with the game's abbreviations as the books print them ("Section AC",
+  // "Rigging hp", "XP cost"; hp and gp stay lower case even first).
+  const FIELD_ABBREVIATIONS = { ac: 'AC', dc: 'DC', xp: 'XP', cr: 'CR', el: 'EL', hd: 'HD',
+    sr: 'SR', pr: 'PR', bab: 'BAB', hp: 'hp', gp: 'gp', ecl: 'ECL', la: 'LA' };
+  function humanizeField(k) {
+    const words = String(k).split('_').filter(Boolean);
+    return words.map((w, i) => {
+      const abbr = FIELD_ABBREVIATIONS[w.toLowerCase()];
+      if (abbr) return abbr;
+      return i === 0 ? w.charAt(0).toUpperCase() + w.slice(1) : w;
+    }).join(' ');
+  }
+
+  // One value → ESCAPED HTML across the shapes the data uses: string
+  // (newlines → <br>), array<string>, array<object> ({name,description} or
+  // DR {amount,bypass}), and dict (ability_changes {"Str":"+4"}). Recurses
+  // into nested objects (e.g. a sample_creature stat block) so nothing
+  // renders as "[object Object]". Shared by the template renderer and the
+  // every-type catch-all (renderRemainingFields).
+  function formatFieldValue(v) {
+    if (v == null) return '';
+    if (typeof v === 'string') {
+      const s = v.trim();
+      return (!s || s === '—') ? '' : escapeHtml(s).replace(/\n/g, '<br>');
+    }
+    if (Array.isArray(v)) {
+      const items = v.map(formatFieldValue).filter(Boolean);
+      if (!items.length) return '';
+      return items.some(i => /<b>|<br>/.test(i)) ? items.join('<br>') : items.join(', ');
+    }
+    if (typeof v === 'object') {
+      if ('amount' in v && 'bypass' in v) return escapeHtml(`${v.amount}/${v.bypass}`);
+      // The DB's structured senses / energy resistance / movement rows, in the
+      // form the books print them: "darkvision 60 ft.", "cold 10", "fly 40 ft. (good)".
+      if (typeof v.sense === 'string') {
+        return escapeHtml(v.sense.replace(/_/g, '-') + (v.range_ft != null ? ` ${v.range_ft} ft.` : ''));
+      }
+      if (typeof v.damage_type === 'string' && v.amount != null) {
+        return escapeHtml(`${v.damage_type} ${v.amount}`);
+      }
+      if (typeof v.mode === 'string' && v.speed_ft != null) {
+        return escapeHtml(`${v.mode} ${v.speed_ft} ft.` + (v.maneuverability ? ` (${v.maneuverability})` : ''));
+      }
+      const nmKey = v.name ? 'name' : (v.ability ? 'ability' : null);
+      const nm = nmKey ? v[nmKey] : '';
+      const descKey = ['description', 'text', 'effect'].find(k => v[k]);
+      const desc = descKey ? v[descKey] : '';
+      const keyCount = Object.keys(v).length;
+      // Small named item (a special-attack / quality entry): "name (rest): desc".
+      // Every other key shows too. Until 2026-11-15 this printed the name and
+      // text only, so a {name, cost, description} variant lost its "150 gp", a
+      // sample stat block its "sword archon fighter 1; CR 12", an ally its
+      // alignment.
+      if (nm && desc && keyCount <= 4) {
+        const rest = Object.entries(v)
+          .filter(([k, vv]) => k !== nmKey && k !== descKey && vv != null && vv !== '' && vv !== '—')
+          .map(([k, vv]) => {
+            if (typeof vv === 'object') {
+              const inner = formatFieldValue(vv);
+              return inner ? `${escapeHtml(humanizeField(k).toLowerCase())} ${inner}` : '';
+            }
+            return (k === 'kind' || k === 'type') ? escapeHtml(String(vv))
+              : `${escapeHtml(humanizeField(k).toLowerCase())} ${escapeHtml(String(vv))}`;
+          }).filter(Boolean);
+        return `<b>${escapeHtml(String(nm))}</b>` + (rest.length ? ` (${rest.join('; ')})` : '') +
+          `: ${escapeHtml(String(desc))}`;
+      }
+      if (nm && keyCount === 1) return escapeHtml(String(nm));
+      // Generic (possibly nested) dict — recurse each non-empty entry. A
+      // snake_case key reads as words ("cargo speed penalty"); a key the book
+      // capitalizes itself (Str, S / M / L) is kept as it is.
+      const e = Object.entries(v).filter(([, vv]) => vv != null && vv !== '' && vv !== '—');
+      const keyText = k => /^[A-Z]/.test(k) ? k
+        : humanizeField(k).replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase());
+      return e.map(([k, vv]) => {
+        const inner = (typeof vv === 'object') ? formatFieldValue(vv) : escapeHtml(String(vv));
+        return inner ? `${escapeHtml(keyText(k))} ${inner}` : '';
+      }).filter(Boolean).join(', ');
+    }
+    return escapeHtml(String(v));
+  }
+
   // Templates carry a large, drift-prone field set (~90 distinct keys, many
   // variant-named). Rather than hand-list a subset (the old behaviour: only
   // the 4 meta-strip fields showed, everything else was hidden), render the
@@ -2839,43 +3436,8 @@
   function renderTemplateExtra(d) {
     const lines = [];
     const shown = new Set();
-    const humanize = (k) => String(k).replace(/_/g, ' ').replace(/^\w/, c => c.toUpperCase());
-
-    // One value → ESCAPED HTML across the shapes the data uses: string
-    // (newlines → <br>), array<string>, array<object> ({name,description} or
-    // DR {amount,bypass}), and dict (ability_changes {"Str":"+4"}). Recurses
-    // into nested objects (e.g. a sample_creature stat block) so nothing
-    // renders as "[object Object]".
-    const fmtVal = (v) => {
-      if (v == null) return '';
-      if (typeof v === 'string') {
-        const s = v.trim();
-        return (!s || s === '—') ? '' : escapeHtml(s).replace(/\n/g, '<br>');
-      }
-      if (Array.isArray(v)) {
-        const items = v.map(fmtVal).filter(Boolean);
-        if (!items.length) return '';
-        return items.some(i => /<b>|<br>/.test(i)) ? items.join('<br>') : items.join(', ');
-      }
-      if (typeof v === 'object') {
-        if ('amount' in v && 'bypass' in v) return escapeHtml(`${v.amount}/${v.bypass}`);
-        const nm = v.name || v.ability || '';
-        const desc = v.description || v.text || v.effect || '';
-        const keyCount = Object.keys(v).length;
-        // Small named item (a special-attack / quality entry): "name: desc".
-        if (nm && desc && keyCount <= 4) {
-          return `<b>${escapeHtml(String(nm))}</b>: ${escapeHtml(String(desc))}`;
-        }
-        if (nm && keyCount === 1) return escapeHtml(String(nm));
-        // Generic (possibly nested) dict — recurse each non-empty entry.
-        const e = Object.entries(v).filter(([, vv]) => vv != null && vv !== '' && vv !== '—');
-        return e.map(([k, vv]) => {
-          const inner = (typeof vv === 'object') ? fmtVal(vv) : escapeHtml(String(vv));
-          return inner ? `${escapeHtml(k)} ${inner}` : '';
-        }).filter(Boolean).join(', ');
-      }
-      return escapeHtml(String(v));
-    };
+    const humanize = humanizeField;
+    const fmtVal = formatFieldValue;
     // Values the pipeline filled from a parent template (Alhoon <- Lich) are
     // written into the entry, so the row has to SAY so: whole fields via
     // `inherited_fields`, single items of a merged list via `inherited_items`
@@ -2902,6 +3464,17 @@
         rendered = (fmt || fmtVal)(val);
         const from = shippedFrom(d, list);
         if (rendered && from) rendered += fromTag(from);
+      }
+      // The alternates are variant NAMES for one concept, but a template can
+      // carry two of them with different content: Lycanthrope's `ability_changes`
+      // dict and its printed `ability_changes_full` prose, Spectral Savant's
+      // `alignment_change` and `alignment_note`. Until 2026-11-15 the second
+      // never showed. Every distinct one does now.
+      for (const k of list) {
+        const other = d[k];
+        if (other == null || other === '' || other === val) continue;
+        const s = (fmt || fmtVal)(other);
+        if (s) rendered = rendered ? `${rendered}<br>${s}` : s;
       }
       if (rendered) lines.push(`<b>${escapeHtml(label)}:</b> ${rendered}`);
     };
@@ -2985,7 +3558,7 @@
       // Denormalized index columns fetchDetail() merges onto the data object
       // (not part of the template's own JSON) — skip so they never show as
       // noise or duplicate the real *_change fields.
-      'id', 'school', 'subschool', 'descriptor', 'types_csv', 'item_type',
+      'id', 'entry_type', 'school', 'subschool', 'descriptor', 'types_csv', 'item_type',
       'body_slot', 'aura', 'caster_level', 'price', 'weight',
       'creature_size', 'creature_type', 'cr', 'alignment', 'discipline',
       // The extractor's notes on the entry (OCR repairs, why a value is
@@ -3019,10 +3592,13 @@
     if (d.special) lines.push(`<b>Special:</b> ${escapeHtml(d.special)}`);
     // Damage by size, if structured.
     if (d.damage_by_size && typeof d.damage_by_size === 'object') {
-      const order = ['Tiny','Small','Medium','Large','Huge'];
-      const parts = order
-        .filter(s => d.damage_by_size[s])
-        .map(s => `${s} ${d.damage_by_size[s]}`);
+      // Keys are full size names on some weapons and the tables' column
+      // letters (S / M / L) on others; the latter rendered nothing until
+      // 2026-11-15 (3 of 4 weapons carrying the field). The nine initials are
+      // distinct, so a letter key is unambiguous.
+      const order = ['Fine','Diminutive','Tiny','Small','Medium','Large','Huge','Gargantuan','Colossal'];
+      const val = s => d.damage_by_size[s] ?? d.damage_by_size[s[0]];
+      const parts = order.filter(s => val(s)).map(s => `${s} ${val(s)}`);
       if (parts.length) lines.push(`<b>Damage by size:</b> ${escapeHtml(parts.join(' · '))}`);
     }
     return lines.length
@@ -3034,7 +3610,12 @@
   // expansion-book additions). Match by name on either side.
   function renderSkillExtra(d) {
     const lines = [];
-    if (d.untrained != null)
+    // Six skills print an "Untrained:" PARAGRAPH (Appraise: "For common items,
+    // failure on an untrained check means no estimate..."), which the yes/no
+    // reduction below threw away. A flag stays a flag; prose shows as printed.
+    if (typeof d.untrained === 'string' && d.untrained.trim().split(/\s+/).length > 3)
+      lines.push(`<b>Untrained:</b> ${escapeHtml(d.untrained.trim())}`);
+    else if (d.untrained != null)
       lines.push(`<b>Untrained:</b> ${d.untrained === false || /no/i.test(String(d.untrained)) ? 'no' : 'yes'}`);
     if (d.armor_check_penalty)
       lines.push(`<b>Armor check penalty:</b> applies`);
@@ -3322,6 +3903,9 @@
     'source', 'type', 'slug', 'id', 'errata', 'inherited_fields', 'corpus_lines',
     'corpus_file']);
   function seeAlsoCueTypes(d, linkName) {
+    return scanning(() => seeAlsoCueTypesScan(d, linkName));
+  }
+  function seeAlsoCueTypesScan(d, linkName) {
     const n = String(linkName || '').trim().toLowerCase();
     if (!n || !d) return [];
     const out = [];
@@ -3472,7 +4056,8 @@
       return `<div class="lookup-nested-expansion lookup-nested-notfound">` +
         `<b>${escapeHtml(name)}</b> — entry lookup failed.</div>`;
     }
-    const type = data.type;
+    // The ENTRY type; `data.type` is the entry's own printed type (fetchDetail).
+    const type = data.entry_type;
     const typeLabel = TYPE_LABELS[type] || type;
     const head =
       `<div class="lookup-nested-head">` +
@@ -3500,6 +4085,8 @@
       extras = renderClassExtra(data);
     } else if (type === 'deity') {
       extras = renderDeityExtra(data, { nested: true });
+    } else if (type === 'mantle') {
+      extras = renderMantleExtra(data, { nested: true });
     } else {
       extras = renderTypeSpecific(data, type);
     }
@@ -5106,6 +5693,17 @@
     // info panel and for tests; resolveSeeAlsoEntry with its optional context.
     renderDeityExtra,
     renderRegionExtra,
+    // A mantle's panel, and which of its deities a later book granted (the
+    // mantle picker marks those too, so it reads the same parser).
+    renderMantleExtra,
+    mantleDeityGrants,
+    // For tests/test_pickers.js: the detail row exactly as the modal builds it,
+    // and why a shipped field is kept off the panel (null when it is not).
+    fetchDetail,
+    hiddenFieldReason: (type, field) =>
+      HIDDEN_FIELDS.get(field) || (HIDDEN_FIELDS_BY_TYPE[type] && HIDDEN_FIELDS_BY_TYPE[type].get(field)) || null,
+    hiddenFieldLists: () => ({ all: [...HIDDEN_FIELDS.keys()],
+      byType: Object.fromEntries(Object.entries(HIDDEN_FIELDS_BY_TYPE).map(([t, m]) => [t, [...m.keys()]])) }),
     resolveSeeAlsoEntry,
     // The full detail panel and the generic see_also row, for tests.
     renderDetailHtml,

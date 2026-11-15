@@ -30,7 +30,9 @@
       + "json_extract(data, '$.granted_power')    AS granted_power, "
       + "json_extract(data, '$.powers')           AS powers_json, "
       + "json_extract(data, '$.divine_mind_aura') AS aura, "
-      + "json_extract(data, '$.deities')          AS deities_json "
+      + "json_extract(data, '$.deities')          AS deities_json, "
+      // Only to tell which deities a later book granted (see renderInfo).
+      + "json_extract(data, '$.extraction_notes') AS notes_json "
       + "FROM entry WHERE type = 'mantle' "
       + "ORDER BY name COLLATE NOCASE, "
       + "CASE version WHEN '3.5' THEN 0 ELSE 1 END"
@@ -40,9 +42,10 @@
       if (window.BookFilter && !window.BookFilter.allowsEntry({ ...r, type: 'mantle' })) continue;
       const key = (r.name || '').toLowerCase();
       if (mantleIndex.has(key)) continue;  // source-recency winner is first
-      let powers = null, deities = null;
+      let powers = null, deities = null, notes = null;
       try { powers = r.powers_json ? JSON.parse(r.powers_json) : null; } catch (e) { /* */ }
       try { deities = r.deities_json ? JSON.parse(r.deities_json) : null; } catch (e) { /* */ }
+      try { notes = r.notes_json ? JSON.parse(r.notes_json) : null; } catch (e) { /* */ }
       mantleIndex.set(key, {
         mantle_id: r.mantle_id,
         name: r.name,
@@ -52,6 +55,7 @@
         powers: powers,
         aura: r.aura || '',
         deities: deities,
+        extraction_notes: notes,
       });
     }
     console.log(`[mantle-picker] indexed ${mantleIndex.size} mantles`);
@@ -171,17 +175,35 @@
       const parts = lvls.map(l => `<b>${l}:</b> ${escapeHtml(byLvl[l].join(', '))}`);
       bits.push(`<b>Powers:</b> ${parts.join(' &nbsp;·&nbsp; ')}`);
     }
-    if (m.aura) {
-      const a = String(m.aura);
-      bits.push(`<b>Divine Mind aura:</b> ${escapeHtml(a.slice(0, 160))}${a.length > 160 ? '…' : ''}`);
-    }
+    // In full. It was cut at 160 characters, which is 22 of the 30 auras and
+    // usually the clause that scales it ("This bonus increases by 1 for every
+    // six class levels you have"): the mechanic, not a tail.
+    if (m.aura) bits.push(`<b>Divine Mind aura:</b> ${escapeHtml(m.aura)}`);
+    // Every deity. The list is the divine mind's access rule (it "chooses from
+    // among that deity's assigned mantles", CPsi L997-999), and it was cut to
+    // six then "+N more", which hid part of it on 17 of the 30 mantles, among
+    // them 4 of the 6 that the 2026-11-15 Secrets of Sarlona grants were
+    // appended to (measured). Those grants are marked with their book, as in
+    // the lookup's mantle panel; the
+    // parser is lookup.js's, so with no Lookup the names show unmarked.
     if (Array.isArray(m.deities) && m.deities.length) {
-      const fmt = m.deities.slice(0, 6).join(', ') +
-        (m.deities.length > 6 ? ` +${m.deities.length - 6} more` : '');
-      bits.push(`<b>Deities:</b> ${escapeHtml(fmt)}`);
+      const grants = (window.Lookup && typeof window.Lookup.mantleDeityGrants === 'function')
+        ? window.Lookup.mantleDeityGrants(m) : new Map();
+      const names = m.deities.map(n => {
+        const from = grants.get(String(n).trim().toLowerCase());
+        return escapeHtml(n) + (from ? ` <span style="opacity:.75">(${escapeHtml(from)})</span>` : '');
+      });
+      bits.push(`<b>Deities:</b> ${names.join(', ')}`);
     }
     return bits.join(' &nbsp;|&nbsp; ');
   }
+
+  // For tests/test_pickers.js: the picker's own query and info line.
+  window.MantlePicker = {
+    rebuildIndex,
+    index: () => mantleIndex,
+    renderInfo,
+  };
 
   function escapeHtml(s) {
     return String(s)

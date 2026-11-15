@@ -10396,6 +10396,491 @@ test('save: StaffUse round-trips by name + source and is wired into app.js', () 
   assert(html.includes("'staff-use.js'") && html.includes('id="staff-use"'), 'index.html loads the module and hosts the panel');
 });
 
+// lookup.js's escapeHtml, so an assertion can name the exact text the panel prints.
+function lookupEsc(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+// A detail row as fetchDetail hands it to renderDetailHtml (the blob plus its id/name/source).
+function lookupDetailRow(r) {
+  return Object.assign(JSON.parse(r.data), { id: r.id, name: r.name, source: r.source });
+}
+
+// Until 2026-11-15 three types had no TYPE_LABELS entry, so their badge read the raw key
+// ("MAGICAL_LOCATION"): magical_location, trap and touchstone_site. A label depends only on
+// the type, so this renders one header per type IN THE DB (a type added later without a
+// label fails here), and every entry of the three that had none.
+test('lookup: every entry type in the DB renders a display label, not its raw key', (db) => {
+  const L = loadLookupReqRenderer(db);
+  const badge = html => {
+    const m = html.match(/<span class="lookup-detail-type">([^<]*)<\/span>/);
+    return m ? m[1] : null;
+  };
+  const types = execAll(db, 'SELECT DISTINCT type FROM entry ORDER BY type').map(r => r.type);
+  assertGE(types.length, 42, 'entry types in the DB');
+  const bad = [];
+  for (const t of types) {
+    const r = execOne(db, 'SELECT id, name, source, data FROM entry WHERE type = ? ORDER BY id LIMIT 1', [t]);
+    const got = badge(L.renderDetailHtml(lookupDetailRow(r), t));
+    if (!got || got === t) bad.push(`${t} -> ${got}`);
+  }
+  assert(!bad.length, `types with no display label: ${bad.join('; ')}`);
+  const want = { magical_location: 'Magical location', trap: 'Trap', touchstone_site: 'Touchstone site' };
+  for (const [t, label] of Object.entries(want)) {
+    const rows = execAll(db, 'SELECT id, name, source, data FROM entry WHERE type = ?', [t]);
+    assertGE(rows.length, 1, `no ${t} entries`);
+    const off = rows.filter(r => badge(L.renderDetailHtml(lookupDetailRow(r), t)) !== label);
+    assert(!off.length, `${off.length} of ${rows.length} ${t} entries not badged "${label}": ` +
+      off.slice(0, 3).map(r => r.name).join('; '));
+  }
+});
+
+// A deity's epithets are `titles` (DB 2026-11-15 coerced `title` -> `titles` and restored the
+// PHB's full lists). The deity picker showed them; the lookup's deity view had no row, so they
+// showed only where a book also repeats them in the description. Every deity that has them.
+test('lookup: every deity with titles shows them', (db) => {
+  const L = loadLookupReqRenderer(db);
+  const rows = execAll(db,
+    "SELECT id, name, source, data FROM entry WHERE type = 'deity' " +
+    "AND (json_extract(data, '$.titles') IS NOT NULL OR json_extract(data, '$.title') IS NOT NULL)");
+  assertGE(rows.length, 200, 'deities carrying titles');
+  const bad = [];
+  for (const r of rows) {
+    const d = lookupDetailRow(r);
+    const t = d.titles ?? d.title;
+    const text = Array.isArray(t) ? t.join(', ') : String(t);
+    if (!L.renderDetailHtml(d, 'deity').includes(`<b>Titles:</b> ${lookupEsc(text)}`)) {
+      bad.push(`${r.name} (${r.source})`);
+    }
+  }
+  assert(!bad.length, `${bad.length} deities do not show their titles: ${bad.slice(0, 5).join('; ')}`);
+});
+
+// Mantles (Complete Psionic ch. 4) had no renderer: the lookup showed all 30 as a header and a
+// tag. Every mantle must show its granted ability, its divine mind aura and its classes in full,
+// each power as a pill that opens a POWER, and each deity as a pill.
+test('lookup: every mantle renders its granted ability, aura, classes, powers and deities', (db) => {
+  const L = loadLookupReqRenderer(db);
+  const rows = execAll(db, "SELECT id, name, source, data FROM entry WHERE type = 'mantle'");
+  assertGE(rows.length, 30, 'Complete Psionic prints 30 mantles');
+  const bad = [];
+  let powers = 0, deities = 0;
+  for (const r of rows) {
+    const d = lookupDetailRow(r);
+    const html = L.renderDetailHtml(d, 'mantle');
+    const who = `${r.name} (${r.source})`;
+    if (!html.includes(`<b>Granted ability:</b> ${lookupEsc(d.granted_power)}`)) bad.push(`${who}: granted ability`);
+    if (!html.includes(`<b>Divine mind aura:</b> ${lookupEsc(d.divine_mind_aura)}`)) bad.push(`${who}: aura`);
+    if (!html.includes(`<b>Classes:</b> ${lookupEsc(d.classes.join(', '))}`)) bad.push(`${who}: classes`);
+    for (const p of d.powers) {
+      powers++;
+      if (!html.includes(`<b>${p.level}:</b>`)) bad.push(`${who}: no level ${p.level} group`);
+      const m = html.match(new RegExp(
+        `data-see-also-name="${lookupEsc(p.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}" data-see-also-id="(\\d+)"`));
+      const hit = m && execOne(db, 'SELECT type FROM entry WHERE id = ?', [Number(m[1])]);
+      if (!hit || hit.type !== 'power') bad.push(`${who}: power ${p.name} opens ${hit ? hit.type : 'nothing'}`);
+    }
+    for (const n of d.deities) {
+      deities++;
+      if (!html.includes(`data-see-also-name="${lookupEsc(n)}"`)) bad.push(`${who}: deity ${n}`);
+    }
+  }
+  assertGE(powers, 229, 'mantle powers checked');
+  assertGE(deities, 291, 'mantle deities checked');
+  assert(!bad.length, `${bad.length} mantle defects: ${bad.slice(0, 6).join('; ')}`);
+});
+
+// Six mantles carry deities Secrets of Sarlona grants, appended to Complete Psionic's list by the
+// DB with one "deities: 'X' appended from <book> (...)" extraction_notes line each. Shown as a
+// plain list, CPsi's entry would claim a grant its Table 1-4 never prints. Every such line must
+// parse (so a change of wording cannot drop the marks silently), every grant must render with
+// its book, full and nested, and no name CPsi itself prints may carry a mark.
+test('lookup: a mantle\'s cross-book deities carry the book that grants them, and only those', (db) => {
+  const L = loadLookupReqRenderer(db);
+  const rows = execAll(db, "SELECT id, name, source, data FROM entry WHERE type = 'mantle'");
+  const bad = [];
+  let grants = 0;
+  for (const r of rows) {
+    const d = lookupDetailRow(r);
+    const who = `${r.name} (${r.source})`;
+    const notes = (d.extraction_notes || []).filter(n => /^deities:/.test(n));
+    const g = L.mantleDeityGrants(d);
+    if (g.size !== notes.length) bad.push(`${who}: ${notes.length} "deities:" notes, ${g.size} parsed`);
+    grants += g.size;
+    const html = L.renderDetailHtml(d, 'mantle');
+    const marked = [...html.matchAll(
+      /data-see-also-name="([^"]*)"[^>]*>[^<]*<span class="lookup-see-also-caret">[^<]*<\/span>[^<]*<\/button> <span class="lookup-mantle-xbook"[^>]*>\(([^)]*)\)<\/span>/g)]
+      .map(m => [m[1].toLowerCase(), m[2]]);
+    const want = [...g.entries()].map(([n, from]) => [lookupEsc(n), lookupEsc(from)]);
+    if (JSON.stringify(marked.sort()) !== JSON.stringify(want.sort())) {
+      bad.push(`${who}: marked ${JSON.stringify(marked)}, granted ${JSON.stringify(want)}`);
+    }
+    const nested = L.renderMantleExtra(d, { nested: true });
+    for (const n of d.deities) {
+      const from = g.get(n.trim().toLowerCase());
+      if (from && !nested.includes(`${lookupEsc(n)} <span class="lookup-mantle-xbook"`)) {
+        bad.push(`${who}: nested view does not mark ${n}`);
+      }
+    }
+    if ((nested.match(/lookup-mantle-xbook/g) || []).length !== g.size) bad.push(`${who}: nested mark count`);
+  }
+  assertGE(grants, 7, 'cross-book mantle grants (SoS: Path of Inspiration x3, Dreaming Dark x4)');
+  assert(!bad.length, bad.slice(0, 6).join('; '));
+});
+
+// The mantle picker's info line cut the deities to six then "+N more" and the divine mind aura
+// to 160 characters. The deities are the divine mind's access rule (CPsi L997-999), so every
+// one shows, with cross-book grants marked as in the lookup; the aura shows whole. Runs the
+// picker's own query (rebuildIndex) and its own renderInfo over every mantle it indexes.
+test('mantle picker: the info line lists every deity, marks cross-book grants, keeps the whole aura', (db) => {
+  const L = loadLookupReqRenderer(db);
+  const dbStub = {
+    isLoaded: () => true,
+    query: (sql, params) => execAll(db, sql, params),
+    queryOne: (sql, params) => execOne(db, sql, params),
+    ready: Promise.resolve(null),       // null: the module's init() (DOM wiring) never runs
+  };
+  const win = { DB: dbStub, Lookup: L };
+  const src = fs.readFileSync(path.join(ROOT, 'mantle-picker.js'), 'utf8');
+  new Function('window', 'document', 'DB', src)(win, {}, dbStub);
+  const P = win.MantlePicker;
+  assert(P && typeof P.renderInfo === 'function', 'window.MantlePicker.renderInfo is not exposed');
+  const log = console.log; console.log = () => {};
+  try { P.rebuildIndex(); } finally { console.log = log; }
+  const idx = [...P.index().values()];
+  const names = execOne(db, "SELECT COUNT(DISTINCT name COLLATE NOCASE) AS n FROM entry WHERE type = 'mantle'").n;
+  assertEq(idx.length, names, 'mantles indexed by the picker');
+  const bad = [];
+  let grants = 0;
+  for (const m of idx) {
+    const html = P.renderInfo(m);
+    if (/\+\d+ more/.test(html)) bad.push(`${m.name}: still truncates deities`);
+    if (m.aura && !html.includes(`<b>Divine Mind aura:</b> ${lookupEsc(m.aura)}`)) bad.push(`${m.name}: aura cut`);
+    const g = L.mantleDeityGrants(m);
+    for (const n of m.deities || []) {
+      const from = g.get(n.trim().toLowerCase());
+      const want = lookupEsc(n) + (from ? ` <span style="opacity:.75">(${lookupEsc(from)})</span>` : '');
+      if (!html.includes(want)) bad.push(`${m.name}: deity ${n}${from ? ' (unmarked)' : ''}`);
+      if (from) grants++;
+    }
+  }
+  assertGE(grants, 7, 'cross-book grants the picker marks');
+  assert(!bad.length, `${bad.length} picker defects: ${bad.slice(0, 6).join('; ')}`);
+});
+
+// ---- Every shipped field is visible, or hidden for a stated reason (Ryan, 2026-11-15) ----
+//
+// A census on 2026-11-15 found 518 (type, field) pairs the DB ships that the lookup showed on
+// under half the entries carrying them: deity favored weapon on 35 of 476, every touchstone's
+// base ability, every utterance's Normal / Reverse effect. Nothing failed, because nothing asked.
+// The lookup now renders every field no renderer reads (renderRemainingFields), and a field stays
+// off the panel only by being named in HIDDEN_FIELDS / HIDDEN_FIELDS_BY_TYPE with its reason.
+//
+// What this checks that the catch-all alone cannot: a renderer that READS a field and then fails
+// to show it (the skill renderer reduced six printed Untrained paragraphs to "yes"; the creature
+// renderer looked for `space`/`reach` while 1,987 creatures ship `space_reach`). For every
+// (type, field, value shape) in the DB, the first three entries are rendered exactly as the modal
+// renders them (Lookup.fetchDetail, then renderDetailHtml), and the field's text must appear in
+// the panel, word for word. Per shape, because a field can be fine as an object and invisible as
+// a string (five PrCs' `spellcasting`).
+//
+// LOOKUP_PROBE_LIMITS are (type, field) pairs that ARE shown but which a text probe cannot see,
+// each with how it is shown. A pair goes there only after checking the panel by hand.
+const LOOKUP_PROBE_LIMITS = {
+};
+
+function lookupNorm(s) {
+  return ' ' + String(s).replace(/<[^>]*>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')
+    .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+}
+function lookupLeaf(v) {
+  if (v == null || typeof v === 'boolean') return null;
+  if (typeof v === 'string') return v.trim() && v.trim() !== '—' ? v : null;
+  if (typeof v === 'number') return String(v);
+  if (Array.isArray(v)) { for (const x of v) { const l = lookupLeaf(x); if (l) return l; } return null; }
+  for (const k of Object.keys(v)) { const l = lookupLeaf(v[k]); if (l) return l; }
+  return null;
+}
+function lookupShape(v) {
+  return Array.isArray(v) ? 'array' : (v === null ? 'null' : typeof v);
+}
+// A panel without its catch-all block. The catch-all labels a field by its humanized name, which
+// for many fields IS the curated label ("Favored weapon", "Normal"), so a curated-row test that
+// looked at the whole panel would pass with the curated row deleted.
+function lookupCurated(html) {
+  return html.replace(/<div class="lookup-detail-extra lookup-detail-more">[\s\S]*?<\/div>/, '');
+}
+
+// The lookup as the page loads it, with rich-text.js: tables render through RichText, and the
+// shared harness above leaves it out, so every table there renders as nothing.
+function loadLookupWithRichText(db) {
+  const dbStub = {
+    isLoaded: () => true,
+    query: (sql, params) => execAll(db, sql, params),
+    queryOne: (sql, params) => execOne(db, sql, params),
+    ready: Promise.resolve(),
+  };
+  const RT = loadRichText();
+  const win = { DB: dbStub, RichText: RT };
+  const doc = {
+    readyState: 'loading',
+    addEventListener: () => {}, removeEventListener: () => {},
+    querySelector: () => null, getElementById: () => null,
+    createElement: () => ({ style: {}, classList: { add() {}, toggle() {} },
+      setAttribute() {}, appendChild() {}, addEventListener() {} }),
+    body: { appendChild: () => {} },
+  };
+  const src = fs.readFileSync(path.join(ROOT, 'lookup.js'), 'utf8');
+  const log = console.log; console.log = () => {};
+  try {
+    return new Function('window', 'document', 'DB', 'RichText', src + '\n;return window.Lookup;')(win, doc, dbStub, RT);
+  } finally { console.log = log; }
+}
+
+test('lookup: every field the DB ships is visible in its panel, or hidden for a stated reason', (db) => {
+  const L = loadLookupWithRichText(db);
+  assert(typeof L.fetchDetail === 'function' && typeof L.hiddenFieldReason === 'function',
+    'Lookup.fetchDetail / hiddenFieldReason are not exposed');
+  // (type, field, shape) -> the first three entry ids carrying it.
+  const picks = new Map();
+  const rows = execAll(db, 'SELECT id, type, data FROM entry ORDER BY id');
+  for (const r of rows) {
+    const d = JSON.parse(r.data);
+    for (const [k, v] of Object.entries(d)) {
+      if (!lookupLeaf(v)) continue;
+      const key = `${r.type}\t${k}\t${lookupShape(v)}`;
+      const got = picks.get(key) || [];
+      if (got.length < 3) { got.push(r.id); picks.set(key, got); }
+    }
+  }
+  assertGE(picks.size, 1200, '(type, field, shape) triples in the DB');
+  const panels = new Map();
+  const panel = (id, type) => {
+    if (!panels.has(id)) panels.set(id, lookupNorm(L.renderDetailHtml(L.fetchDetail(id), type)));
+    return panels.get(id);
+  };
+  const bad = [];
+  let checked = 0;
+  for (const [key, ids] of picks) {
+    const [type, field] = key.split('\t');
+    if (L.hiddenFieldReason(type, field)) continue;
+    if (LOOKUP_PROBE_LIMITS[`${type}.${field}`]) continue;
+    for (const id of ids) {
+      const blob = JSON.parse(execOne(db, 'SELECT data FROM entry WHERE id = ?', [id]).data);
+      const probe = lookupNorm(lookupLeaf(blob[field])).trim().split(' ').slice(0, 6).join(' ');
+      checked++;
+      if (probe && !panel(id, type).includes(' ' + probe + ' ')) {
+        bad.push(`${key.replace(/\t/g, '.')} (#${id}: "${String(lookupLeaf(blob[field])).slice(0, 40)}")`);
+        break;
+      }
+    }
+  }
+  assertGE(checked, 2500, 'field renders checked');
+  assert(!bad.length, `${bad.length} shipped fields not visible and not hidden: ${bad.join('; ')}`);
+  // And the other direction: a field hidden because it is NOT the book's words must not leak
+  // into the panel by any route (DB rule 2026-10-21: extraction_notes is commentary).
+  const leaks = [];
+  for (const [key, ids] of picks) {
+    const [type, field] = key.split('\t');
+    if (field !== 'extraction_notes') continue;
+    for (const id of ids) {
+      const blob = JSON.parse(execOne(db, 'SELECT data FROM entry WHERE id = ?', [id]).data);
+      const probe = lookupNorm(lookupLeaf(blob[field])).trim().split(' ').slice(0, 8).join(' ');
+      // A note that opens by quoting the book (Epic Balance's starts with the printed
+      // footnote its description also carries) is matched by the book text, not leaked.
+      const { extraction_notes: _x, ...rest } = blob;
+      if (lookupNorm(JSON.stringify(rest)).includes(' ' + probe + ' ')) continue;
+      if (probe.split(' ').length >= 5 && panel(id, type).includes(' ' + probe + ' ')) {
+        leaks.push(`${type} #${id}`);
+      }
+    }
+  }
+  assert(!leaks.length, `extractor commentary shown in ${leaks.length} panels: ${leaks.slice(0, 5).join('; ')}`);
+});
+
+// fetchDetail laid the index columns OVER the blob until 2026-11-15, so a NULL column blanked the
+// blob's value (all 78 mystery schools, 747 npc alignments, 175 poison prices) and the entry type
+// replaced a printed one (208 maneuvers' "Stance" read "maneuver"). Over EVERY entry: no non-empty
+// blob value is blanked or replaced, `type` is the blob's own, and `entry_type` is the entry's.
+test('lookup: fetchDetail never blanks or replaces a value the entry carries', (db) => {
+  const L = loadLookupReqRenderer(db);
+  const rows = execAll(db, 'SELECT id, type, data FROM entry');
+  assertGE(rows.length, 27000, 'entries');
+  const bad = [];
+  for (const r of rows) {
+    const blob = JSON.parse(r.data);
+    const d = L.fetchDetail(r.id);
+    if (d.entry_type !== r.type) bad.push(`#${r.id} entry_type ${d.entry_type}`);
+    for (const [k, v] of Object.entries(blob)) {
+      if (v == null || v === '') continue;
+      if (JSON.stringify(d[k]) !== JSON.stringify(v)) { bad.push(`#${r.id} ${r.type}.${k}`); break; }
+    }
+    if (bad.length > 5) break;
+  }
+  assert(!bad.length, `fetchDetail changed shipped values: ${bad.join('; ')}`);
+});
+
+// Curated rows print the BOOK's labels and order, checked against each book (2026-11-15).
+// Every entry of each type that carries the field.
+test('lookup: utterances, touchstones and magical locations show their printed sections', (db) => {
+  const L = loadLookupReqRenderer(db);
+  const bad = [];
+  const each = (type, fn) => {
+    const rows = execAll(db, 'SELECT id, name, source FROM entry WHERE type = ?', [type]);
+    assertGE(rows.length, 1, `no ${type} entries`);
+    for (const r of rows) {
+      const d = L.fetchDetail(r.id);
+      fn(d, lookupCurated(L.renderDetailHtml(d, type)), `${r.name} (${r.source})`);
+    }
+    return rows.length;
+  };
+  const has = (html, label, v) => v == null || v === '' ||
+    html.includes(`<b>${label}:</b> ${lookupEsc(String(v).trim()).slice(0, 40)}`);
+  // Tome of Magic: "Normal:" / "Reverse:" are the utterance's rules.
+  each('utterance', (d, html, who) => {
+    if (!has(html, 'Normal', d.normal)) bad.push(`${who}: Normal`);
+    if (!has(html, 'Reverse', d.reverse)) bad.push(`${who}: Reverse`);
+  });
+  // Planar Handbook / More Planar Touchstones print "Initial Encounters", Sandstorm the singular.
+  each('touchstone_site', (d, html, who) => {
+    const init = String(d.source).startsWith('Sandstorm') ? 'Initial Encounter' : 'Initial Encounters';
+    for (const [label, v] of [['Location', d.location], [init, d.initial_encounter],
+      ['Subsequent Encounters', d.subsequent_encounters], ['Base Ability', d.base_ability],
+      ['Recharge Condition', d.recharge_condition], ['Higher-Order Ability', d.higher_order_ability],
+      ['Higher-Order Uses', d.higher_order_uses], ['EL', d.encounter_level]]) {
+      if (!has(html, label, v)) bad.push(`${who}: ${label}`);
+    }
+  });
+  // Complete Champion prints "Site Activation"; the other four books "Location Activation".
+  each('magical_location', (d, html, who) => {
+    const act = d.source === 'Complete Champion' ? 'Site Activation' : 'Location Activation';
+    for (const [label, v] of [['Description', d.location_description], ['Prerequisite', d.prerequisites],
+      [act, d.activation], ['Recharge', d.recharge_condition], ['Duration', d.duration],
+      ['Aura', d.aura], ['Ability Value', d.ability_value]]) {
+      if (!has(html, label, v)) bad.push(`${who}: ${label}`);
+    }
+    for (const l of Array.isArray(d.lore) ? d.lore : []) {
+      if (l && typeof l === 'object' && !html.includes(`<b>DC ${l.dc}:</b>`)) bad.push(`${who}: lore DC ${l.dc}`);
+    }
+  });
+  assert(!bad.length, `${bad.length} missing printed rows: ${bad.slice(0, 8).join('; ')}`);
+});
+
+test('lookup: deities, vestiges, maneuvers and powers show their printed stat-block lines', (db) => {
+  const L = loadLookupReqRenderer(db);
+  const bad = [];
+  const each = (type, fn) => {
+    for (const r of execAll(db, 'SELECT id, name, source FROM entry WHERE type = ?', [type])) {
+      const d = L.fetchDetail(r.id);
+      fn(d, lookupCurated(L.renderDetailHtml(d, type)), `${r.name} (${r.source})`);
+    }
+  };
+  const text = v => Array.isArray(v) ? v.join(', ') : String(v);
+  const has = (html, label, v) => v == null || v === '' ||
+    html.includes(`<b>${label}:</b> ${lookupEsc(text(v).trim()).slice(0, 40)}`);
+  let weapons = 0;
+  each('deity', (d, html, who) => {
+    for (const [label, v] of [['Favored weapon', d.favored_weapon], ['Portfolio', d.portfolio],
+      ['Worshipers', d.worshipers], ['Home plane', d.home_plane], ['Cleric alignments', d.cleric_alignments],
+      ['Rank', d.rank], ['Pantheon', d.pantheon], ['Cleric Training', d.cleric_training],
+      ['Quests', d.quests], ['Prayers', d.prayers], ['Temples', d.temples], ['Rites', d.rites],
+      ['Relics', d.relics], ['Herald and Allies', d.herald_and_allies]]) {
+      if (!has(html, label, v)) bad.push(`${who}: ${label}`);
+    }
+    if (d.favored_weapon) weapons++;
+  });
+  assertGE(weapons, 470, 'deities with a favored weapon checked');
+  // Tome of Magic's vestige order; four store the summary table's "Yes" and the text apart.
+  each('vestige', (d, html, who) => {
+    const req = d.special_requirement_text || d.special_requirement;
+    if (!has(html, 'Legend', String(d.legend || '').replace(/^Legend:\s*/i, ''))) bad.push(`${who}: Legend`);
+    if (!has(html, 'Manifestation', String(d.manifestation || '').replace(/^Manifestation:\s*/i, ''))) bad.push(`${who}: Manifestation`);
+    if (req && !/^yes$/i.test(String(req).trim()) &&
+        !has(html, 'Special Requirement', String(req).replace(/^Special Requirement:\s*/i, ''))) bad.push(`${who}: Special Requirement`);
+    if (/<b>Special Requirement:<\/b> Yes\b/.test(html)) bad.push(`${who}: shows the table's "Yes"`);
+  });
+  // ToB: "Level: Warblade 3" and "Prerequisite: One Iron Heart maneuver".
+  each('maneuver', (d, html, who) => {
+    const lvl = (d.classes || []).map(c => `${c} ${d.level}`).join(', ') || String(d.level);
+    if (!html.includes(`<b>Level:</b> ${lookupEsc(lvl)}`)) bad.push(`${who}: Level ${lvl}`);
+    if (!has(html, 'Prereq', d.prerequisites)) bad.push(`${who}: Prereq`);
+    if (d.type && !html.includes(`<b>Type:</b> ${lookupEsc(d.type)}`)) bad.push(`${who}: printed Type ${d.type}`);
+  });
+  // XPH: "Display: Material and visual"; "Discipline: Metacreativity (Creation) [Fire]".
+  each('power', (d, html, who) => {
+    if (!has(html, 'Display', d.display)) bad.push(`${who}: Display`);
+    const desc = d.descriptor || (Array.isArray(d.descriptors) ? d.descriptors.join(', ') : '');
+    if (d.discipline && desc && !html.includes(`[${lookupEsc(desc)}]`)) bad.push(`${who}: descriptor`);
+  });
+  assert(!bad.length, `${bad.length} missing printed lines: ${bad.slice(0, 8).join('; ')}`);
+});
+
+// Shapes a renderer read and threw away, each found by the visibility guard (2026-11-15).
+test('lookup: renderers show the shapes they used to drop', (db) => {
+  const L = loadLookupReqRenderer(db);
+  const bad = [];
+  const rows = (type, field) => execAll(db,
+    "SELECT id, name FROM entry WHERE type = ? AND json_extract(data, '$.' || ?) IS NOT NULL", [type, field]);
+  const panel = (id, type) => lookupCurated(L.renderDetailHtml(L.fetchDetail(id), type));
+  // 328 spells hold their descriptors as a list; the School line read only the string form.
+  let n = 0;
+  for (const r of rows('spell', 'descriptors')) {
+    const d = L.fetchDetail(r.id);
+    if (!Array.isArray(d.descriptors) || !d.descriptors.length || !d.school) continue;
+    n++;
+    if (!panel(r.id, 'spell').includes(`[${lookupEsc(d.descriptors.join(', '))}]`)) bad.push(`${r.name}: descriptors`);
+  }
+  assertGE(n, 300, 'spells with listed descriptors');
+  // Creatures ship "Base Attack/Grapple" and "Space/Reach" as printed; the renderer read split fields.
+  for (const [field, label] of [['base_attack_grapple', 'Base Attack/Grapple'], ['space_reach', 'Space/Reach']]) {
+    let c = 0;
+    for (const r of rows('creature', field)) {
+      const d = L.fetchDetail(r.id);
+      if (d.base_attack || d.grapple || d.space || d.reach) continue;
+      c++;
+      if (!panel(r.id, 'creature').includes(`<b>${label}:</b> ${lookupEsc(String(d[field]))}`)) bad.push(`${r.name}: ${label}`);
+    }
+    assertGE(c, 1500, `creatures showing ${label}`);
+  }
+  // Six skills print an Untrained paragraph; it was reduced to "yes".
+  for (const r of rows('skill', 'untrained')) {
+    const d = L.fetchDetail(r.id);
+    if (typeof d.untrained === 'string' && d.untrained.trim().split(/\s+/).length > 3 &&
+        !panel(r.id, 'skill').includes(lookupEsc(d.untrained.trim()))) bad.push(`${r.name}: Untrained text`);
+  }
+  // A {name, cost, description} variant lost its cost in the shared formatter. Only the catch-all
+  // renders gear variants, so this one reads the whole panel.
+  for (const r of rows('gear', 'variants')) {
+    const d = L.fetchDetail(r.id);
+    const full = L.renderDetailHtml(d, 'gear');
+    for (const v of d.variants || []) {
+      if (v && v.cost && !full.includes(lookupEsc(v.cost))) bad.push(`${r.name}: variant cost ${v.cost}`);
+    }
+  }
+  assert(!bad.length, `${bad.length} dropped: ${bad.slice(0, 8).join('; ')}`);
+});
+
+// The other half of the hide lists: a reason that names a field the DB no longer ships for that
+// type is rot (the hide list would then hide nothing, and read as if it decided something).
+test('lookup: every hidden-field entry names a field the DB still ships, with a reason', (db) => {
+  const L = loadLookupReqRenderer(db);
+  const lists = L.hiddenFieldLists();
+  const bad = [];
+  for (const [type, fields] of Object.entries(lists.byType)) {
+    for (const f of fields) {
+      const n = execOne(db, "SELECT COUNT(*) AS n FROM entry WHERE type = ? AND json_extract(data, '$.' || ?) IS NOT NULL",
+        [type, f]).n;
+      if (!n) bad.push(`${type}.${f}: no ${type} carries it`);
+      if (!L.hiddenFieldReason(type, f)) bad.push(`${type}.${f}: no reason`);
+    }
+  }
+  for (const f of lists.all) {
+    if (!L.hiddenFieldReason('spell', f)) bad.push(`${f}: no reason`);
+  }
+  assert(!bad.length, bad.join('; '));
+});
+
 // Character regions are STRUCTURED in the DB (2026-11-14, Ryan; Player's Guide to Faerun
 // + Unapproachable East). Before renderRegionExtra, `region` had no renderer and showed
 // only its paragraph: PGtF's 135 rows were invisible, and UE's seven LOST the lines they
