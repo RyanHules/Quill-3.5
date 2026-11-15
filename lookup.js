@@ -627,7 +627,6 @@
     },
     invocation: { kind: 'DB category ("warlock_invocation")' },
     subst_level: { kind: 'DB category ("racial_substitution_levels")' },
-    skill_use: { type: '"Skill Use", the badge' },
   }).map(([t, m]) => [t, new Map(Object.entries(m))]));
 
   // Labels where the humanized field name is not what the book prints.
