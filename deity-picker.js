@@ -383,8 +383,11 @@
   function renderInfo(row, d) {
     if (!infoPanel) return;
     const bits = [];
+    // A deity's epithets are `titles` (DB coercion 2026-11-15: deity `title` ->
+    // `titles`, Ryan 2026-11-13). `d.title` is the fallback for an older blob.
+    const titles = d.titles ?? d.title;
     bits.push(`<b>${escapeHtml(d.name || row.name)}</b>`
-      + (d.title ? ` <span style="opacity:.7">— ${escapeHtml(d.title)}</span>` : '')
+      + (titles ? ` <span style="opacity:.7">— ${escapeHtml(titles)}</span>` : '')
       + ` <span style="opacity:.6">(${escapeHtml(row.source || '?')})</span>`);
     const meta = [];
     if (d.alignment) {

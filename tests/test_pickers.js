@@ -10396,6 +10396,54 @@ test('save: StaffUse round-trips by name + source and is wired into app.js', () 
   assert(html.includes("'staff-use.js'") && html.includes('id="staff-use"'), 'index.html loads the module and hosts the panel');
 });
 
+// A power declared to be built from a spell (Secrets of Sarlona's 31 Common Powers: "all
+// features of a power are identical to the spell it is based on", the spell named in a
+// table row) prints no phrase the base-reference resolver can read. The DB names the exact
+// parent printing (inherited_from + inherited_from_source, 2026-11-15, Ryan); without
+// reading it, the panel said "see the base entry below" over nothing. Checked over EVERY
+// such power, and Hardening, which three books print, must open Spell Compendium's.
+test('lookup: every declared Common Power shows its base spell, in the right printing', (db) => {
+  const L = loadLookupReqRenderer(db);
+  const rows = execAll(db,
+    "SELECT name, data FROM entry WHERE type = 'power' AND source = 'Secrets of Sarlona' " +
+    "AND json_extract(data, '$.description') LIKE '%identical to the spell it is based on%'");
+  assert(rows.length === 31, `expected 31 declared powers, found ${rows.length}`);
+  const bad = [];
+  for (const r of rows) {
+    const d = JSON.parse(r.data);
+    const html = L.renderDetailHtml(d, 'power');
+    const m = /<details class="lookup-base-ref"><summary>Base spell: ([^<]*?) — ([^<]*)<\/summary>/.exec(html);
+    // escapeHtml leaves apostrophes as they are ("Tenser's Floating Disk").
+    const want = [d.inherited_from, d.inherited_from_source].map(s => String(s).replace(/&/g, '&amp;'));
+    if (!m || m[1] !== want[0] || m[2] !== want[1]) bad.push(`${r.name}: ${m ? m.slice(1).join(' / ') : 'no base block'}`);
+    // the field is the block's input, not a row of its own (it showed as one once)
+    else if (/Inherited from source/i.test(html)) bad.push(`${r.name}: bookkeeping row shown`);
+  }
+  assert(!bad.length, `declared powers without the right base block: ${bad.slice(0, 5).join('; ')}`);
+  const h = rows.find(r => r.name === 'Hardening, Psionic');
+  assert(h && JSON.parse(h.data).inherited_from_source === 'Spell Compendium',
+    'Hardening, Psionic must name Spell Compendium\'s printing, as the book says');
+});
+
+// A magical location's printed qualifier is its `category` (DB 2026-11-15, Ryan's ruling:
+// Teeth of the Three's "(MAJOR ARTIFACT)", as item artifacts carry it). It used to open the
+// description; moved into a field the type's meta row did not show, it showed NOWHERE.
+// Checked over every magical location that carries one.
+test('lookup: every magical location shows its printed category', (db) => {
+  const L = loadLookupReqRenderer(db);
+  const rows = execAll(db,
+    "SELECT name, source, data FROM entry WHERE type = 'magical_location' " +
+    "AND json_extract(data, '$.category') IS NOT NULL");
+  assert(rows.length >= 1, 'no magical location carries a category');
+  const bad = [];
+  for (const r of rows) {
+    const d = JSON.parse(r.data);
+    const html = L.renderDetailHtml(d, 'magical_location');
+    if (!html.includes(`<b>Category:</b> ${d.category}`)) bad.push(`${r.name} (${r.source})`);
+  }
+  assert(!bad.length, `category not rendered: ${bad.join('; ')}`);
+});
+
 // lookup.js's escapeHtml, so an assertion can name the exact text the panel prints.
 function lookupEsc(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')

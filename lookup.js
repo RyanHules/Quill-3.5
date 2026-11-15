@@ -906,6 +906,18 @@
     return null;
   }
 
+  // The parent the pipeline's inheritance step resolved, by name AND book. Null
+  // unless that pair is exactly one spell / power / mystery.
+  const INHERIT_PARENT_TYPES = new Set(['spell', 'power', 'mystery']);
+  function declaredBase(d) {
+    const name = d.inherited_from || (d.data && d.data.inherited_from);
+    const src = d.inherited_from_source || (d.data && d.data.inherited_from_source);
+    if (!name || !src) return null;
+    const hit = (entriesByName.get(String(name).toLowerCase()) || []).filter(e =>
+      e.id !== d.id && e.source === src && INHERIT_PARENT_TYPES.has(e.type));
+    return hit.length === 1 ? { target: hit[0], sameName: sameNameAs(hit[0], d) } : null;
+  }
+
   function resolveBaseReference(d, type) {
     return scanning(() => resolveBaseReferenceScan(d, type));
   }
@@ -944,7 +956,13 @@
       }
       if (m) break;
     }
-    if (!m) return null;
+    // No phrase names the parent: Secrets of Sarlona's Common Powers are "identical to
+    // the spell it is based on", with the spell in a table row. The pipeline resolves
+    // those by a DECLARED relation and ships the exact printing (inherited_from +
+    // inherited_from_source, DB 2026-11-15, Ryan), so read it rather than re-resolve a
+    // name: Hardening alone has three printings. Only when no phrase matched, so a
+    // prose reference resolves exactly as before.
+    if (!m) return declaredBase(d);
     const [, refName, bookFull, bookAbbr] = m;
     let hint = null;
     if (bookFull) {
@@ -1806,6 +1824,10 @@
     organization:[['Type', ['type']]],
     ravage_affliction: [['Type', ['type']]],
     condition:   [['Category', ['category']]],
+    // "Major Artifact" printed under Teeth of the Three's heading (DB 2026-11-15,
+    // Ryan's ruling: magical_location `category`, as item artifacts carry it).
+    // It used to head the description; with no row here it would show nowhere.
+    magical_location: [['Category', ['category']]],
     mantle:      [['Classes', ['classes']]],
     _default:    [],
   };
@@ -3901,7 +3923,7 @@
   };
   const SEE_ALSO_CUE_SKIP = new Set(['see_also', 'tags', 'extraction_notes',
     'source', 'type', 'slug', 'id', 'errata', 'inherited_fields', 'corpus_lines',
-    'corpus_file']);
+    'corpus_file', 'inherited_from_source']);
   function seeAlsoCueTypes(d, linkName) {
     return scanning(() => seeAlsoCueTypesScan(d, linkName));
   }
