@@ -544,8 +544,11 @@
   ]);
 
   // Mystery-advancement metadata (ToM shadowcaster pillar). Parallels
-  // the spell / maneuver / invocation pillars. Two PrCs use it today:
+  // the spell / maneuver / invocation pillars. Three PrCs use it today:
   //
+  //   * Child of Night (ToM) — same wording and schedule as Master of
+  //     Shadow ("a casting class to which you belonged", L2-L10). Added
+  //     2026-11-15 with its DB spec (_class_metadata).
   //   * Master of Shadow (ToM) — advances mysteries L2-L10 (skips L1).
   //     Source phrasing is "casting class to which you belonged"
   //     (generic — could also mean an arcane caster); we route to
@@ -555,6 +558,7 @@
   //     AND arcane casting at every level. Has BOTH `mystery_-
   //     advancement` and the spell-pillar `advancement` set.
   const _FALLBACK_MYSTERY_ADVANCERS = {
+    'Child of Night':   { advancingLevels: [2, 3, 4, 5, 6, 7, 8, 9, 10] },
     'Master of Shadow': { advancingLevels: [2, 3, 4, 5, 6, 7, 8, 9, 10] },
     'Noctumancer':      { advancingLevels: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
   };
