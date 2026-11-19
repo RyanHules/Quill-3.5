@@ -5096,14 +5096,19 @@ tr.gear-stowed .gear-weight {
    Sits beside the player's Magic box rather than in it — the value is already
    in the total via the typed-bonus stack, and writing it into an input the
    player owns would make it look hand-entered and would outlive the item.
-   Same idiom as .dmg-enh-meld on the damage row. Report rmsrtdp1q-bud9. */
+   Same idiom as .dmg-enh-meld on the damage row. Report rmsrtdp1q-bud9.
+   Drawn as a .calc-field (the purple computed-value box the Total and Ability
+   Mod cells use) since report rmtuq1y0r-8cx8 (Ryan, 2026-11-19): it is a
+   number the sheet computed, and the small green text matched nothing else.
+   Only the size is tuned here, so it sits beside the input it annotates. */
 .save-magic-derived {
-  margin-left: 0.25rem;
-  font-size: 0.72rem;
-  color: var(--accent, #7a9);
-  opacity: 0.85;
+  margin-left: 0.3rem;
+  padding: 0.2rem 0.45rem;
+  min-width: 0;
+  font-size: 0.8rem;
   cursor: help;
   white-space: nowrap;
+  vertical-align: middle;
 }
 
 /* Nonability toggle (2026-09-01) — the dash the books print, as a checkbox.

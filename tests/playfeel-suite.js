@@ -7651,6 +7651,19 @@
     await newCharacter();
   });
 
+  regression('RQ18: a worn item\'s save bonus shows in the calc-field box', async () => {
+    // Report rmtuq1y0r-8cx8 (Ryan: the purple computed-value box).
+    await newCharacter();
+    await addNamedItem('Cloak of Resistance +2');
+    set('wis-score', '10');
+    await wait(200);
+    const chip = expectExists('#fort-magic-derived', 'RQ18: the Fortitude chip');
+    expect(chip.classList.contains('calc-field'), true, 'RQ18: drawn as a calc-field');
+    expect(chip.style.display, '', 'RQ18: shown while the cloak is worn');
+    expect(chip.textContent, '+2', 'RQ18: the winning resistance bonus');
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();
