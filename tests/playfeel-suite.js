@@ -7537,6 +7537,39 @@
     await newCharacter();
   });
 
+  regression('RQ12: worn items feed energy resistance rows, and take them away again', async () => {
+    // Report rmtk81o2z-fwl2.
+    await newCharacter();
+    const rows = () => (DefenseRiders.getStructured().resistances || [])
+      .map(r => `${r.amount} ${r.damage_type || r.type}`).sort().join(', ');
+    const ring = await addNamedItem('Ring of Major Energy Resistance (fire)');
+    expect(rows(), '20 fire', 'RQ12: a major ring is 20');
+    const w = ring.querySelector('.mi-worn');
+    w.checked = false;
+    w.dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(200);
+    expect(rows(), '', 'RQ12: taking it off removes it');
+    w.checked = true;
+    w.dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(200);
+    // A DB item with structured resistances, matched by name.
+    await addNamedItem('Cloak of the Vagabond');
+    expect(rows(), '20 fire, 5 cold, 5 fire', 'RQ12: the DB item\'s own two rows join it');
+    // Armor special ability, read from the armor's name.
+    set('armor-name', '+1 Chain Shirt of Improved Acid Resistance');
+    $('#armor-name').dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(200);
+    expectIncludes(rows(), '20 acid', 'RQ12: improved armor resistance is 20');
+    removeMagicItemRow(ring);
+    await wait(200);
+    expect(rows().includes('20 fire'), false, 'RQ12: deleting the ring removes its row');
+    await newCharacter();
+  });
+  function removeMagicItemRow(entry) {
+    const x = entry.querySelector('.mi-remove, .btn-remove');
+    if (x) x.click();
+  }
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

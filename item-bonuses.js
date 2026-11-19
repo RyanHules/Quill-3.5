@@ -253,6 +253,76 @@ const ItemBonuses = (function () {
     return parseFamily(base, plus);
   }
 
+  // ---- Energy resistance (report rmtk81o2z-fwl2) ---------------------
+  //
+  // Returns [{ amount, damage_type }] — the DB's own shape, which
+  // DefenseRiders.applyFromSource takes as-is — or null. Three sources, in
+  // order of confidence:
+  //   1. the DB item's structured `resistances` (41 items), matched by name;
+  //      an entry whose type is prose ("a specific type of energy, as
+  //      appropriate to the dragon…") is skipped, not guessed
+  //   2. Ring of Energy Resistance: "A minor ring … grants 10 points of
+  //      resistance. A major … 20 … A greater … 30" (DMG) — the tier and the
+  //      energy are the player's to write in the name
+  //   3. the DMG armor special ability "<Energy> Resistance" (10), "…,
+  //      Improved" (20), "…, Greater" (30) — only from an ARMOR or SHIELD
+  //      name/special (see armorResistances), because on any other item
+  //      "Fire Resistance" is a guess
+  const ENERGY_RX = /\b(acid|cold|electricity|fire|sonic)\b/i;
+  const TIER_AMOUNT = { minor: 10, major: 20, greater: 30, improved: 20 };
+
+  function dbResistances(name) {
+    if (typeof DB === 'undefined' || !DB.isLoaded || !DB.isLoaded()) return null;
+    const row = DB.queryOne(
+      "SELECT json_extract(e.data, '$.resistances') AS r FROM entry e " +
+      "LEFT JOIN book b ON b.name = e.source " +
+      "WHERE e.type IN ('item','armor','weapon') AND e.name = ? COLLATE NOCASE " +
+      "AND json_extract(e.data, '$.resistances') IS NOT NULL " +
+      "ORDER BY CASE e.version WHEN '3.5' THEN 0 ELSE 1 END, b.publication_date DESC LIMIT 1",
+      [String(name).trim()]);
+    if (!row || !row.r) return null;
+    let list = [];
+    try { list = JSON.parse(row.r); } catch (e) { return null; }
+    const out = (Array.isArray(list) ? list : [])
+      .filter(r => r && r.amount != null && /^[a-z]+$/i.test(String(r.damage_type || '')))
+      .map(r => ({ amount: Number(r.amount), damage_type: String(r.damage_type).toLowerCase() }));
+    return out.length ? out : null;
+  }
+
+  function resistancesFor(name) {
+    const s = String(name || '').trim();
+    if (!s) return null;
+    const fromDb = dbResistances(s);
+    if (fromDb) return fromDb;
+    if (/\benergy resistance\b/i.test(s) && !/\buniversal\b/i.test(s)) {
+      const tier = (s.match(/\b(minor|major|greater)\b/i) || [])[1];
+      const energy = (s.match(ENERGY_RX) || [])[1];
+      if (tier && energy) {
+        return [{ amount: TIER_AMOUNT[tier.toLowerCase()], damage_type: energy.toLowerCase() }];
+      }
+    }
+    return null;
+  }
+
+  // The armor/shield special ability, read from the armor's own name and
+  // Special text: "+1 Chain Shirt of Improved Fire Resistance", "Fire
+  // Resistance, Greater". Every energy named gets its own row.
+  function armorResistances(text) {
+    const s = String(text || '');
+    const out = [];
+    const rx = /\b(?:(improved|greater)\s+)?(acid|cold|electricity|fire|sonic)\s+resistance\b(?:\s*,\s*(improved|greater))?/gi;
+    let m;
+    while ((m = rx.exec(s))) {
+      const tier = (m[1] || m[3] || '').toLowerCase();
+      const amount = tier === 'greater' ? 30 : tier === 'improved' ? 20 : 10;
+      const type = m[2].toLowerCase();
+      const prev = out.find(r => r.damage_type === type);
+      if (prev) prev.amount = Math.max(prev.amount, amount);
+      else out.push({ amount, damage_type: type });
+    }
+    return out.length ? out : null;
+  }
+
   // Human-readable one-liner for the "we filled this in" hint.
   function describe(spec) {
     if (!spec) return '';
@@ -269,7 +339,7 @@ const ItemBonuses = (function () {
   }
 
   return {
-    forItem, describe,
+    forItem, describe, resistancesFor, armorResistances,
     // Exposed for the test suite:
     splitPlus, parseEffectPhrase, parseIoun, specFromEffect,
   };

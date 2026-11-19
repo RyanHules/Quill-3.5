@@ -297,6 +297,10 @@ const Equipment = (function () {
     slotSelect.addEventListener("change", () => syncSlot(div));
     nameInput.addEventListener("input", () => syncSlot(div));
     div.querySelector(".mi-worn")?.addEventListener("change", () => syncSlot(div));
+    // Energy resistance follows the name and the Worn tick. `change`, not
+    // `input`, so a half-typed name never flashes rows in and out.
+    nameInput.addEventListener("change", syncItemResistances);
+    div.querySelector(".mi-worn")?.addEventListener("change", syncItemResistances);
 
     // ⓘ rules panel toggle + auto-collapse when the item name is edited
     // (so stale text never sits under a renamed item).
@@ -555,6 +559,54 @@ const Equipment = (function () {
     itemDiv.dataset.prevSlot = slotId || "";
   }
 
+  // ---- Energy resistance from worn equipment (report rmtk81o2z-fwl2) ------
+  //
+  // Each worn magic item whose name ItemBonuses can read (the DB's own
+  // `resistances`, or a Ring of Energy Resistance's tier + energy), and the
+  // armor / shield's "<Energy> Resistance" special ability, becomes a SOURCE
+  // in DefenseRiders — `item:<name>`, `armor:<name>`, `shield:<name>` — the
+  // same per-source ownership the race uses, so taking the item off, renaming
+  // it or deleting it removes exactly its rows and leaves the player's own.
+  //
+  // Called from item EVENTS, never from recalc: applyFromSource recalcs, and
+  // a recalc that re-applied would loop. Signature-cached so an unchanged
+  // source is never cleared and re-added.
+  const _resistSig = new Map();
+  const RESIST_KEY = /^(item|armor|shield):/;
+  function syncItemResistances() {
+    if (typeof DefenseRiders === "undefined" || !DefenseRiders.applyFromSource
+        || typeof ItemBonuses === "undefined" || !ItemBonuses.resistancesFor) return;
+    const want = new Map();
+    $$(".magic-item-entry").forEach((entry) => {
+      if (!entry.querySelector(".mi-worn")?.checked) return;
+      const name = (entry.querySelector(".mi-name")?.value || "").trim();
+      const r = name ? ItemBonuses.resistancesFor(name) : null;
+      if (r) want.set(`item:${name}`, r);
+    });
+    for (const [kind, wornSel, nameSel, specialSel] of [
+      ["armor", "#armor-worn", "#armor-name", "#armor-special"],
+      ["shield", "#shield-worn", "#shield-name", "#shield-special"],
+    ]) {
+      if (!$(wornSel)?.checked) continue;
+      const name = ($(nameSel)?.value || "").trim();
+      const r = ItemBonuses.armorResistances(`${name} ${$(specialSel)?.value || ""}`);
+      if (r) want.set(`${kind}:${name || kind}`, r);
+    }
+    const present = new Set(DefenseRiders.sourceKeys());
+    for (const key of present) {
+      if (RESIST_KEY.test(key) && !want.has(key)) {
+        DefenseRiders.applyFromSource(key, null);   // clears + notifies
+        _resistSig.delete(key);
+      }
+    }
+    for (const [key, list] of want) {
+      const sig = JSON.stringify(list);
+      if (present.has(key) && _resistSig.get(key) === sig) continue;
+      DefenseRiders.applyFromSource(key, { resistances: list });
+      _resistSig.set(key, sig);
+    }
+  }
+
   function removeMagicItem(btn) {
     const entry = btn.closest(".magic-item-entry");
     // Clear linked slot
@@ -571,6 +623,8 @@ const Equipment = (function () {
     // Removing a magic item drops its weight from the total — refresh the
     // displayed Total Weight AND cascade so the load category catches up.
     recalcWeightAndCascade();
+    // Its energy resistance goes with it.
+    syncItemResistances();
   }
 
   let magicItemIdCounter = 0;
@@ -581,6 +635,14 @@ const Equipment = (function () {
   function buildMagicItemSlots() {
     const grid = $("#magic-items-grid");
     grid.innerHTML = "";
+
+    // Armor / shield energy-resistance special ability (once, at init).
+    ["#armor-name", "#armor-special", "#shield-name", "#shield-special"].forEach((sel) => {
+      $(sel)?.addEventListener("change", syncItemResistances);
+    });
+    ["#armor-worn", "#shield-worn"].forEach((sel) => {
+      $(sel)?.addEventListener("change", syncItemResistances);
+    });
 
     // Counters bar
     const countersDiv = document.createElement("div");
@@ -1830,6 +1892,12 @@ const Equipment = (function () {
         isProtective: true, ac: p.ac, type: p.type, touch: p.touch, flatfooted: p.flatfooted,
       }));
     }
+    // Item energy resistance is re-derived from what this character wears.
+    // Deferred: DefenseRiders loads its saved rows AFTER this module, and an
+    // apply recalcs — mid-load is the wrong moment for either (save rule #9:
+    // the cache is also this character's, not the last one's).
+    _resistSig.clear();
+    setTimeout(syncItemResistances, 0);
   }
 
   // ============================================================
