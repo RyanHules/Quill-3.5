@@ -1116,9 +1116,24 @@
     const state = CP && CP.getState ? CP.getState() : [];
     const charLevel = CP && CP.totalCharacterLevel ? CP.totalCharacterLevel() : 0;
     if (rule.per === 'level') {
-      // A racial class's levels are not all class levels (Drow 4th is class
-      // 2nd), and the DB lost the column that says how many are; a guessed
-      // number is worse than none.
+      // A racial class's levels are not all class levels: Drow 4th is class 2nd, its
+      // table's Class Level column (drow_of_the_underdark L23934-23953), so a drow
+      // racial 4th has SR 13. And a racial class grants the race's traits over its
+      // levels: "At 4th level in the racial class, a drow gains spell resistance equal
+      // to 11 + class level" (L23921-23922), so none before then.
+      const rc = CP && CP.racialClassStanding ? CP.racialClassStanding() : null;
+      if (rc) {
+        if (rc.classLevel == null) {
+          return { amount: null, from,
+                   why: `${sr} — this DB has no class levels for the ${rc.name}` };
+        }
+        if (rc.spellResistanceAt && rc.racialLevel < rc.spellResistanceAt) {
+          return { amount: null, from,
+                   why: `${sr}, gained at ${rc.name} ${rc.spellResistanceAt}` };
+        }
+        return { amount: rule.base + rc.classLevel,
+                 from: `${from} (${sr}, class level ${rc.classLevel})` };
+      }
       if (state.some(e => /\sracial class$/i.test(e.className || ''))) {
         return { amount: null, from,
                  why: `${sr} — a racial class's class levels aren't in the DB yet` };

@@ -1022,8 +1022,12 @@ const Character = (function () {
     const bloodlineLevels = (typeof Bloodline !== "undefined" &&
                              Bloodline.getTotalBloodlineLevels)
       ? Bloodline.getTotalBloodlineLevels() : 0;
-    const noHitDie = (window.ClassPicker && ClassPicker.levelsWithoutHitDice)
-      ? ClassPicker.levelsWithoutHitDice() : 0;
+    // levelsBeyondHitDice, not levelsWithoutHitDice: #char-level already leaves out the
+    // standard levels a racial class folds in, so subtracting every dead racial level
+    // from it took them off twice (Drow 6 / Wizard 4 capped at 3; MC11).
+    const CPk = window.ClassPicker;
+    const noHitDie = (CPk && CPk.levelsBeyondHitDice) ? CPk.levelsBeyondHitDice()
+      : (CPk && CPk.levelsWithoutHitDice) ? CPk.levelsWithoutHitDice() : 0;
     const effLevel = Math.max(0, level - noHitDie) + bloodlineLevels;
     $("#max-class-ranks").textContent = effLevel + 3;
     $("#max-crossclass-ranks").textContent = (effLevel + 3) / 2;

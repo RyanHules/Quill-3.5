@@ -1084,6 +1084,16 @@
     return n;
   }
 
+  // How many of the levels #char-level counts grant no Hit Die: what the max-ranks cap
+  // subtracts from that box. The dead levels, less those a racial class's fold already
+  // took out of it: Drow Racial 6 / Wizard 4 is 6th level with 4 Hit Dice, so 2, not 6
+  // (the 6 dead racial levels minus the 4 wizard levels folded into them).
+  function levelsBeyondHitDice() {
+    const totals = gestalt ? gestaltTotals(pickedClasses, pickedClassesB)
+      : aggregateTotals(pickedClasses);
+    return Math.max(0, totals.lvl - totalCharacterLevel());
+  }
+
   // Does this class's Nth level grant a Hit Die? Always, unless it is a monster class or
   // a racial class whose table says otherwise. Unknown classes count as yes.
   function grantsHitDie(className, classLevel) {
@@ -1243,6 +1253,44 @@
     return off;
   }
 
+  // ── Racial classes fold in the standard levels they grant ──
+  // "The racial classes described below integrate levels of any standard class with
+  // racial levels" (complete_psionic L17716-17718), and the table's Class Level column
+  // says how many it has granted so far (L17738-17746). "Effective character level
+  // equals the varag's racial level" (monster_manual_iv L18022-18024). So Thri-Kreen
+  // Racial 5 / Fighter 2 is a 5th-level character: the fighter levels are the 2 the
+  // racial class granted, and #char-level (which XP reads) said 7 (report
+  // r-racial-class-levels). Standard levels beyond those granted count as usual.
+  // An older DB without the column folds nothing, as before.
+  function racialClassStandingOf(track) {
+    const racial = (track || []).find(e => { const p = monsterPool(e); return p && p.racial; });
+    if (!racial) return null;
+    const table = fetchClassTable(racial.classId);
+    const row = table.find(r => r && Number(r.level) === Number(racial.level));
+    const granted = (row && Number.isInteger(row.class_level)) ? row.class_level : null;
+    const standard = track
+      .filter(e => e !== racial && !e.racialHD && !monsterPool(e))
+      .reduce((n, e) => n + (e.level || 0), 0);
+    const srRow = table.find(r => r && /spell resistance/i.test(String(r.special || '')));
+    return {
+      name: racial.className,
+      racialLevel: racial.level,
+      granted,
+      standard,
+      folded: granted == null ? 0 : Math.min(granted, standard),
+      // "class level" in a racial trait ("11 + class level", drow_of_the_underdark
+      // L23921-23922): the granted levels, or more once the racial class is done.
+      classLevel: granted == null ? null : Math.max(granted, standard),
+      spellResistanceAt: srRow ? Number(srRow.level) : null,
+    };
+  }
+  function racialClassStanding() {
+    if (gestalt) {
+      return racialClassStandingOf(pickedClasses) || racialClassStandingOf(pickedClassesB);
+    }
+    return racialClassStandingOf(pickedClasses);
+  }
+
   function levelGroups(entries) {
     const g = {
       bab:  { good: 0, avg: 0, poor: 0 },
@@ -1318,8 +1366,10 @@
     const g = levelGroups(entries);
     const t = totalsFromGroups(g, useFractional);
     const o = printedOffsets(entries);
+    const rc = racialClassStandingOf(entries);
     return { bab: t.bab + o.bab, fort: t.fort + o.fort,
-             ref: t.ref + o.ref, will: t.will + o.will, lvl };
+             ref: t.ref + o.ref, will: t.will + o.will,
+             lvl: lvl - (rc ? rc.folded : 0) };
   }
 
   // ── Gestalt synthesis (UA p.72-73) ───────────────────────────────────
@@ -1397,8 +1447,11 @@
       const o = printedOffsets((sideA || []).concat(sideB || []));
       for (const k of ['bab', 'fort', 'ref', 'will']) t[k] += o[k];
     }
+    const foldA = racialClassStandingOf(sideA || []);
+    const foldB = racialClassStandingOf(sideB || []);
     return { bab: t.bab, fort: t.fort, ref: t.ref, will: t.will,
-             lvl: Math.max(ea.length, eb.length),
+             lvl: Math.max(ea.length - (foldA ? foldA.folded : 0),
+                           eb.length - (foldB ? foldB.folded : 0)),
              lenA: ea.length, lenB: eb.length };
   }
 
@@ -2859,9 +2912,10 @@
   // Flesh Golem's Magic Immunity "supersedes the golem's spell resistance ability".
   // Returns the SR value at `atLevel`, or null (class grants none / not reached).
   function getSpellResistanceValue(classId, table, atLevel) {
-    // A racial class's "class level" is the standard levels it grants, a column the DB
-    // lost: Drow 4th is class 2nd, so 11 + class level is 13, not 15 (Drow of the
-    // Underdark L23921-23922, L23934-23953). The race writes it as text instead.
+    // A racial class's "class level" is the standard levels it grants (its table's
+    // Class Level column): Drow 4th is class 2nd, so 11 + class level is 13, not 15
+    // (Drow of the Underdark L23921-23922, L23934-23953). The race's SR reads it
+    // (RacePicker.racialSpellResistance, via racialClassStanding), so none here.
     const owner = monsterPool({ classId });
     if (owner && owner.racial) return null;
     const level = Number(atLevel);
@@ -7435,6 +7489,9 @@
     creatureNaturalArmor,
     // race-picker calls this after a race change (a monster class takes the size back).
     reassertMonsterSize,
+    // A racial class's level, the standard levels it has granted and its class level
+    // (race-picker's "11 + class level" SR reads it), or null.
+    racialClassStanding,
     isGestalt: () => gestalt,
     setGestalt: apiSetGestalt,
     setActiveSide: apiSetActiveSide,
@@ -7453,6 +7510,7 @@
     spellResistanceAt: (classId, level) =>
       getSpellResistanceValue(classId, fetchClassTable(classId), level),
     levelsWithoutHitDice,
+    levelsBeyondHitDice,
     grantsHitDie,
     // Class-feature replacement matching (ACF / sub-level strikethrough).
     // Pure over (label, Map<token, meta>) — exposed for the test suite.

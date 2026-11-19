@@ -7922,6 +7922,41 @@
     await newCharacter();
   });
 
+  regression('RQ24: a racial class folds in the standard levels it grants', async () => {
+    // Report r-racial-class-levels. "Effective character level equals the varag's
+    // racial level" (monster_manual_iv L18022-18024); the Class Level column says how
+    // many standard levels are inside it. Thri-Kreen 5th is class 2nd (complete_psionic
+    // L18387), so Thri-Kreen Racial 5 / Fighter 2 is 5th level. The box said 7.
+    await newCharacter();
+    await applyClass('Thri-Kreen Racial Class', 5);
+    await applyClass('Fighter', 2);
+    await wait(150);
+    expect($('#char-level').value, '5', 'RQ24: character level 5, not 7');
+    expect(ClassPicker.totalCharacterLevel(), 4, 'RQ24: Hit Dice unchanged: 2 racial + 2 fighter');
+    expectText('#max-class-ranks', '7', 'RQ24: max ranks still count Hit Dice, 4 + 3');
+    // Past the racial class's 20th level, standard levels count again: Duergar 20th is
+    // class 19th (L17806), so Duergar Racial 20 / Fighter 21 is 22nd.
+    await newCharacter();
+    await applyClass('Duergar Racial Class', 20);
+    await applyClass('Fighter', 21);
+    await wait(150);
+    expect($('#char-level').value, '22', 'RQ24: 20 racial + the 2 standard levels past 19');
+    // Drow: "At 4th level in the racial class, a drow gains spell resistance equal to
+    // 11 + class level" (drow_of_the_underdark L23921-23922), and Drow 4th is class 2nd.
+    await newCharacter();
+    set('char-race', 'Drow');
+    await wait(400);
+    await applyClass('Drow Racial Class', 3);
+    await applyClass('Wizard', 2);
+    await wait(200);
+    expect($('#spell-resistance').value, '', 'RQ24: no SR before the racial class\'s 4th level');
+    expectIncludes($('#spell-resistance').title, 'Drow Racial Class 4', 'RQ24: and it says when');
+    await applyClass('Drow Racial Class', 4);
+    await wait(200);
+    expect($('#spell-resistance').value, '13', 'RQ24: 11 + class level 2');
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

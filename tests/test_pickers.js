@@ -7703,6 +7703,29 @@ test('racial class: BAB and saves come only from the racial Hit Dice its table n
     'an ordinary class with no numbers is not a racial class');
 });
 
+test('racial class: the printed Class Level column is in the table (report r-racial-class-levels)', (db) => {
+  // class-picker folds these standard levels into character level, and race-picker's
+  // "11 + class level" SR reads them. Spot values from the books.
+  const col = (name) => {
+    const r = execAll(db, "SELECT json_extract(data, '$.class_table') AS ct FROM entry "
+      + "WHERE type = 'class' AND name = ?", [name])[0];
+    assert(r, `${name}: missing`);
+    return Object.fromEntries(JSON.parse(r.ct).map(row => [row.level, row.class_level]));
+  };
+  const SPOT = [
+    ['Thri-Kreen Racial Class', 1, 0], ['Thri-Kreen Racial Class', 5, 2],  // complete_psionic L18379, L18387
+    ['Duergar Racial Class', 20, 19],                                     // L17806
+    ['Drow Racial Class', 4, 2],                                          // drow_of_the_underdark L23937
+    ['Varag Racial Class', 5, 0], ['Varag Racial Class', 6, 1],           // monster_manual_iv L18036-18038
+  ];
+  for (const [name, level, want] of SPOT) {
+    assert(col(name)[level] === want, `${name} ${level}: class_level ${col(name)[level]}, want ${want}`);
+  }
+  // Races of the Dragon's draconic variant prints no such column.
+  assert(Object.values(col('Variant: Draconic Racial Class')).every(v => v == null),
+    'the Draconic Racial Class has no Class Level column to carry');
+});
+
 test('race-picker: natural armor and size are a recorded share, not the whole field', () => {
   // Report r-mc-race-swap-na: the race wrote and cleared #ac-natural WHOLE, so a race
   // change wiped a monster class's share. Its share is recorded, saved, and taken back
@@ -8164,8 +8187,9 @@ test('gestalt: synthesis ranks none below poor (monster dead-level safety)', () 
   assert(/function\s+betterCat[\s\S]{0,200}if\s*\(\s*ra\s*===\s*0\s*&&\s*rb\s*===\s*0\s*\)\s*return\s+null/.test(src),
     'betterCat does not return null when both categories are absent — a ' +
     'dead level on both sides would wrongly contribute.');
-  // gestaltTotals takes lvl = max(ΣA, ΣB), never the sum.
-  assert(/lvl:\s*Math\.max\(ea\.length,\s*eb\.length\)/.test(src),
+  // gestaltTotals takes lvl = max(ΣA, ΣB), never the sum. Each side may first fold in
+  // the standard levels a racial class granted (racialClassStandingOf, 2026-11-19).
+  assert(/lvl:\s*Math\.max\(ea\.length(\s*-\s*\(foldA \? foldA\.folded : 0\))?,\s*eb\.length(\s*-\s*\(foldB \? foldB\.folded : 0\))?\)/.test(src),
     'gestaltTotals does not set lvl = max(ΣA, ΣB) — gestalt level must not ' +
     'be the sum of the two sides.');
 });
