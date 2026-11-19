@@ -10574,6 +10574,26 @@ test('save: StaffUse round-trips by name + source and is wired into app.js', () 
   assert(html.includes("'staff-use.js'") && html.includes('id="staff-use"'), 'index.html loads the module and hosts the panel');
 });
 
+test('save: coins stored in containers round-trip through Equipment, and New clears them', () => {
+  // Report rmtk8f15s-2gvr. Runtime guard: playfeel RQ17. This one pins the
+  // wiring a refactor could drop silently: Equipment saves `_containerCoins`
+  // only when a row holds coins, ALWAYS calls the loader (so New Character's
+  // {} and an older save clear the rows), and the weight pass reconciles the
+  // rows before it reads them.
+  const eq = readSource('equipment.js');
+  assert(/data\._containerCoins\s*=\s*stored/.test(eq), 'Equipment.collectData saves _containerCoins');
+  assert(/ContainerCoins\.loadData\(data\._containerCoins\)/.test(eq),
+    'Equipment.loadData always hands _containerCoins to the loader');
+  const iRec = eq.indexOf('CC.reconcile(containers)');
+  const iRead = eq.indexOf('CC.storedWeight(c)');
+  assert(iRec > 0 && iRead > iRec, 'the weight pass reconciles rows before reading their weight');
+  assert(eq.includes('CC.orphanWeight()'), 'coins whose container is gone still weigh on you');
+  const html = readSource('index.html');
+  assert(html.indexOf("'containers.js'") < html.indexOf("'container-coins.js'"),
+    'container-coins.js loads after containers.js');
+  assert(html.includes('id="container-coins-rows"'), 'index.html hosts the rows');
+});
+
 // A power declared to be built from a spell (Secrets of Sarlona's 31 Common Powers: "all
 // features of a power are identical to the spell it is based on", the spell named in a
 // table row) prints no phrase the base-reference resolver can read. The DB names the exact

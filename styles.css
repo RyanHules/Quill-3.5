@@ -2074,6 +2074,33 @@ input.atk-bonus-auto { background: var(--calc-bg); color: var(--calc-text); font
 .sh-mystery-row .sh-myst-info-btn,
 .sh-mystery-row .sh-myst-edit-btn { align-self: center; }
 
+/* === Coins stored in containers (container-coins.js) === */
+.container-coins { margin-top: 0.6rem; }
+.cc-head {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 0.25rem;
+  cursor: help;
+}
+.cc-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.4rem;
+  margin-bottom: 0.3rem;
+}
+/* The name gets its own line: the Money column is narrow, and a name sharing
+   the line pushed GP/PP onto a second one, stretched wider than CP/SP. */
+.cc-name {
+  flex: 1 1 100%;
+  font-size: 0.85rem;
+  cursor: help;
+}
+.cc-row .field-sm { flex: 0 0 4.5rem; width: 4.5rem; }
+.cc-row.cc-orphan .cc-name { color: var(--danger, #f88); }
+.cc-total { font-size: 0.8rem; color: var(--text-muted); margin-top: 0.2rem; }
+
 /* === Extradimensional containers (bag of holding & friends) === */
 .container-summary {
   margin-top: 0.5rem;

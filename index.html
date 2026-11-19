@@ -953,6 +953,14 @@
             <div class="field field-sm"><label>GP</label><input type="number" id="money-gp" min="0" value="0"></div>
             <div class="field field-sm"><label>PP</label><input type="number" id="money-pp" min="0" value="0"></div>
           </div>
+          <!-- Coins kept in each extradimensional container (container-coins.js).
+               The fields above are what you carry; these weigh against the
+               container. Rows appear on their own when you own a container. -->
+          <div id="container-coins" class="container-coins" style="display:none">
+            <div class="cc-head" title="Coins in a bag of holding (or haversack, or portable hole) weigh against its contents limit, not against your load. The fields above are the coins on your person.">Stored in containers</div>
+            <div id="container-coins-rows"></div>
+            <div id="coins-total" class="cc-total" style="display:none"></div>
+          </div>
         </section>
       </div>
     </div>
@@ -1105,6 +1113,9 @@
       // row is a container and whether a Location names one, so it must load
       // before the first recalcWeight.
       'containers.js',
+      // Coins stored in those containers — one cp/sp/gp/pp row per container,
+      // reconciled from equipment.js's weight pass. After containers.js.
+      'container-coins.js',
       // Combat options (Power Attack / Combat Expertise / Heedless Charge) and
       // the per-weapon damage equation that reads them. character.js loads
       // EARLIER and calls into both — that is fine, and deliberately noted

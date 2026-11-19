@@ -7651,6 +7651,51 @@
     await newCharacter();
   });
 
+  regression('RQ17: coins stored in a container weigh against it, not you, and are never lost', async () => {
+    // Report rmtk8f15s-2gvr (Ryan's model: per-container coin rows).
+    await newCharacter();
+    const tw = () => parseFloat($('#total-weight').textContent);
+    const rows = () => $$('#container-coins-rows .cc-row');
+    expect(rows().length, 0, 'RQ17: no container, no rows');
+    const bag = await addNamedItem('Bag of Holding');
+    const w = bag.querySelector('.mi-weight');
+    w.value = '15';
+    w.dispatchEvent(new Event('input', { bubbles: true }));
+    set('money-gp', '100');
+    await wait(200);
+    expect(rows().length, 1, 'RQ17: owning a bag gives it a coin row');
+    expect(tw(), 17, 'RQ17: bag 15 + 100 gp carried (2 lb)');
+    const gp = rows()[0].querySelector('.cc-gp');
+    gp.value = '500';
+    gp.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(200);
+    expect(tw(), 17, 'RQ17: 500 gp in the bag weigh nothing on you');
+    expectIncludes($('#container-summary').textContent, '10.0 / 250', 'RQ17: they weigh in the bag');
+    // A rename keeps the coins with the container.
+    const nm = bag.querySelector('.mi-name');
+    nm.value = 'Bag of Holding (Type II)';
+    nm.dispatchEvent(new Event('input', { bubbles: true }));
+    nm.dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(200);
+    expect(rows().length, 1, 'RQ17: one row after the rename');
+    expectValue('#container-coins-rows .cc-gp', '500', 'RQ17: the coins followed the rename');
+    // Round trip, and New clears.
+    const blob = appCollect();
+    await newCharacter();
+    expect(rows().length, 0, 'RQ17: New clears stored coins');
+    appLoad(blob);
+    await wait(300);
+    expectValue('#container-coins-rows .cc-gp', '500', 'RQ17: stored coins load back');
+    // Deleting the bag never drops the coins: the row stays, flagged, and
+    // they count as carried.
+    const bag2 = $$('.magic-item-entry').find(e => /Bag/.test(e.querySelector('.mi-name').value));
+    bag2.querySelector('.btn-remove').click();
+    await wait(250);
+    expect(!!$('.cc-row.cc-orphan'), true, 'RQ17: the orphaned row stays, flagged');
+    expect(tw(), 12, 'RQ17: 100 gp + 500 gp now on you (12 lb)');
+    await newCharacter();
+  });
+
   regression('RQ18: a worn item\'s save bonus shows in the calc-field box', async () => {
     // Report rmtuq1y0r-8cx8 (Ryan: the purple computed-value box).
     await newCharacter();

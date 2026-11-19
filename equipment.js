@@ -1414,6 +1414,18 @@ const Equipment = (function () {
     // the carried total. The container's own row still counts, which is the
     // whole point of the item.
     const containers = findContainers();
+    // Coins stored in each container (container-coins.js) weigh against it,
+    // not against the character — first, so a bag's coins are counted before
+    // any ambiguous rows are packed around them. A row whose container is gone
+    // keeps its coins and they count as carried (below).
+    const CC = (typeof ContainerCoins !== "undefined") ? ContainerCoins : null;
+    if (CC) {
+      CC.reconcile(containers);
+      for (const c of containers) {
+        const w = CC.storedWeight(c);
+        if (w > 0) { c.contents += w; c.items.push("coins"); }
+      }
+    }
     // Rows whose Location cannot pick between identical containers. Collected
     // during the row pass and packed after it — see packAmbiguousGroups.
     const pending = new Map();
@@ -1479,6 +1491,8 @@ const Equipment = (function () {
     const coinCount = ["money-cp", "money-sp", "money-gp", "money-pp"]
       .reduce((sum, id) => sum + (parseInt($(`#${id}`)?.value) || 0), 0);
     totalWeight += coinCount / 50;
+    // Stored coins whose container is no longer carried are somewhere on you.
+    if (CC) totalWeight += CC.orphanWeight();
     return { total: totalWeight, containers };
   }
 
@@ -1753,6 +1767,11 @@ const Equipment = (function () {
     ["money-cp", "money-sp", "money-gp", "money-pp"].forEach((id) => {
       data[id] = $(`#${id}`).value;
     });
+    // Coins stored in containers (only rows that hold any).
+    if (typeof ContainerCoins !== "undefined") {
+      const stored = ContainerCoins.collectData();
+      if (stored.length) data._containerCoins = stored;
+    }
 
     return data;
   }
@@ -1769,6 +1788,8 @@ const Equipment = (function () {
       const el = $(`#${id}`);
       if (el && data[id] !== undefined) el.value = data[id];
     });
+    // Always called, so New Character ({}) and an older save clear the rows.
+    if (typeof ContainerCoins !== "undefined") ContainerCoins.loadData(data._containerCoins);
 
     // Worn state (default to true)
     $("#armor-worn").checked = data["armor-worn"] !== undefined ? data["armor-worn"] : true;
