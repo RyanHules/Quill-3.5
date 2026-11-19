@@ -1106,6 +1106,13 @@ const Spells = (function () {
     if (!showPrepared) { counter.textContent = ''; return; }
     // If caller didn't pass totalSlots, read live from the slots table.
     if (totalSlots == null) {
+      // Prefer the total the last recalc computed (it applies the
+      // castability gate and counts Extra + Item Familiar slots); the sum
+      // below is only for a panel no recalc has reached yet.
+      const stashed = panel.querySelector(`.sc-remain[data-lvl="${lvl}"]`)?.dataset.totalSlots;
+      if (stashed != null && stashed !== '') totalSlots = int(stashed);
+    }
+    if (totalSlots == null) {
       const perDay  = int(panel.querySelector(`.sc-per-day[data-lvl="${lvl}"]`)?.value);
       const bonus   = int(panel.querySelector(`.sc-bonus[data-lvl="${lvl}"]`)?.value);
       const domain  = int(panel.querySelector(`.sc-domain-slots[data-lvl="${lvl}"]`)?.value);
@@ -2678,15 +2685,26 @@ const Spells = (function () {
         // if you have a bonus spell of that level" case the class tables
         // footnote — Paladin 4, Bard 2, Ranger 4, Assassin 1. Those levels
         // ARE castable, purely on the bonus slot (report rms3rtyu9-ax0a).
-        const baseCastable =
-          (perDay + domain + specialist) > 0 || perDayIsPrintedZero;
-        const effectiveBonus = baseCastable ? bonus : 0;
+        //
+        // …AND any slot from the Extra column or an Item Familiar. A slot
+        // at a level is the ability to cast at that level, whatever granted
+        // it, so the level's bonus spells come with it (report
+        // rmwlenw4v-absm: a level holding only bonus + extra slots dropped
+        // the bonus from the total).
         // Item Familiar bonus slots (UA p.171). Stack with the regular
         // pool — the user can use them like any other slot.
         const ifamBonus = ifamBonusesByLevel[i] || 0;
+        const baseCastable =
+          (perDay + domain + specialist + extra + ifamBonus) > 0 || perDayIsPrintedZero;
+        const effectiveBonus = baseCastable ? bonus : 0;
         const totalSlots = perDay + effectiveBonus + domain + specialist + extra + ifamBonus;
         const remaining = totalSlots - used;
         const el = panel.querySelector(`.sc-remain[data-lvl="${i}"]`);
+        // One computation of the level's total: the Prepared counter's
+        // between-recalc refresh reads it from here instead of re-adding
+        // the columns itself (it used to skip Extra, Item Familiar slots
+        // and the castability gate, so the two figures disagreed).
+        if (el) el.dataset.totalSlots = String(totalSlots);
         if (el) {
           const row = el.closest("tr");
           if (totalSlots > 0) {

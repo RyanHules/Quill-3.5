@@ -7256,6 +7256,29 @@
     await newCharacter();
   });
 
+  // ---- Report queue, 2026-11-19 -------------------------------------------
+
+  regression('RQ1: a level holding only Extra slots still gets its bonus spells', async () => {
+    // Report rmwlenw4v-absm. Wizard 5 cannot cast 4th-level spells (the
+    // table prints "—"), so INT 18's L4 bonus slot is gated off. One Extra
+    // slot at L4 IS the ability to cast at L4, so the bonus comes with it.
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 10, CON: 10, INT: 18, WIS: 10, CHA: 10 });
+    await applyClass('Wizard', 5);
+    expectText('#caster-0 .sc-remain[data-lvl="4"]', '--', 'RQ1: no L4 access at Wizard 5');
+    const extra = $('#caster-0 .sc-extra[data-lvl="4"]');
+    extra.value = '1';
+    extra.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(150);
+    expectText('#caster-0 .sc-remain[data-lvl="4"]', '2', 'RQ1: Extra 1 + INT bonus 1');
+    // The Prepared counter's own refresh must agree with the slot table.
+    expect($('#caster-0 .sc-remain[data-lvl="4"]').dataset.totalSlots, '2',
+      'RQ1: total stashed for the Prepared counter');
+    await newCharacter();
+  });
+
+  // Shared by RQ2-RQ4: a Shadowcaster 7 at Cha 16 with Black Fire (an
+  // apprentice mystery the book prints at 2nd level) picked into the panel.
   // Exhaustive variant — round-trips EVERY library save. Slow; run on
   // demand from the console, not part of the default suite.
   async function runSaveRoundTrip() {
