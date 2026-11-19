@@ -5074,6 +5074,35 @@ test('FeatPrereqs.resolveFeat: one printing, by the sheet\'s recency rule', (db)
   assertEq(FP.resolveFeat('Not A Real Feat (x)'), null, 'unknown stays null');
 });
 
+test('DB: every spell SLOT row lives in row-level spells_per_day (Wu Jen / Warmage)', (db) => {
+  // Report rmtlm2ehk-js0. Complete Arcane's walk put Warmage's and Wu Jen's
+  // per-day slots under `columns.spells`; the sheet reads `spells_per_day`,
+  // so neither class ever opened a spellcasting panel. Coerced in the DB
+  // (normalize_schema._coerce_spells_slot_rows); this guards that no class
+  // ships a slot LIST under `spells` again. A STRING there is the PrC
+  // advancement cell, a different concept, and is allowed.
+  const rows = execAll(db, "SELECT name, source, data FROM entry WHERE type IN ('class','prc')");
+  const bad = [];
+  for (const r of rows) {
+    let ct = [];
+    try { ct = JSON.parse(r.data).class_table || []; } catch (e) { continue; }
+    for (const row of (Array.isArray(ct) ? ct : [])) {
+      if (!row || typeof row !== 'object') continue;
+      const cols = row.columns && typeof row.columns === 'object' ? row.columns : {};
+      if (Array.isArray(row.spells) || Array.isArray(cols.spells)) {
+        bad.push(`${r.name} (${r.source}) L${row.level}`);
+        break;
+      }
+    }
+  }
+  assert(!bad.length, `slot rows under "spells":\n  ${bad.join('\n  ')}`);
+  for (const name of ['Wu Jen', 'Warmage']) {
+    const r = execOne(db, "SELECT data FROM entry WHERE type='class' AND name = ?", [name]);
+    const ct = JSON.parse(r.data).class_table;
+    assert(Array.isArray(ct[0].spells_per_day), `${name} L1 has a spells_per_day list`);
+  }
+});
+
 test('FeatPrereqs: every DB "selected/chosen" prereq parses without inventing a feat', (db) => {
   // DB-wide guard for the phrasing family above: no atom may carry the
   // words "selected"/"chosen" inside a FEAT NAME — that is the parser

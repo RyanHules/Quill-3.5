@@ -7633,6 +7633,24 @@
     await newCharacter();
   });
 
+  regression('RQ16: Wu Jen and Warmage open a spellcasting panel with their slots', async () => {
+    // Report rmtlm2ehk-js0 (fixed in the DB: their slot rows were under
+    // `columns.spells`, which the sheet never reads).
+    for (const [cls, ab, l1] of [['Wu Jen', 'INT', '1'], ['Warmage', 'CHA', '3']]) {
+      await newCharacter();
+      setAbilities({ STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10, [ab]: 16 });
+      await applyClass(cls, 1);
+      // A knows-the-whole-list caster's notes open with its class name and
+      // then the reminder ("Warmage — knows every spell on the warmage…").
+      const panel = $$('[data-caster-type="spellcasting"]')
+        .find(p => (p.querySelector('.caster-notes')?.value || '').startsWith(cls));
+      if (!panel) fail(`RQ16: ${cls} 1 has no spellcasting panel`);
+      expect(panel.querySelector('.sc-per-day[data-lvl="1"]').value, l1,
+        `RQ16: ${cls} 1's printed 1st-level slots`);
+    }
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();
