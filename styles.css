@@ -173,7 +173,11 @@ header h1 { font-size: 1.3rem; color: var(--accent); letter-spacing: 1px; white-
    .sh-mystery rows themselves stay single-column inside each group. */
 .shadowcaster-2col {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* minmax(0, 1fr), not 1fr: a bare 1fr track's minimum is its content's
+     min-content width, so one wide row pushed the whole grid past the page
+     (measured 2026-11-19: 1280px of columns in a 968px grid). The rows
+     wrap instead — see .sh-mystery-row. */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 1rem;
 }
 @media (max-width: 900px) {
@@ -2018,7 +2022,8 @@ input.atk-bonus-auto { background: var(--calc-bg); color: var(--calc-text); font
   align-self: center;
 }
 .vestige-entry.vestige-structured .vestige-header { align-items: center; }
-.vestige-edit-btn {
+.vestige-edit-btn,
+.sh-myst-edit-btn {
   background: none;
   border: 1px solid rgba(255, 255, 255, 0.15);
   color: var(--text-muted);
@@ -2027,8 +2032,23 @@ input.atk-bonus-auto { background: var(--calc-bg); color: var(--calc-text); font
   cursor: pointer;
   line-height: 1.4;
 }
-.vestige-edit-btn:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
-.vestige-edit-btn.active { color: #bdf; border-color: #6a8aaa; }
+.vestige-edit-btn:hover,
+.sh-myst-edit-btn:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+.vestige-edit-btn.active,
+.sh-myst-edit-btn.active { color: #bdf; border-color: #6a8aaa; }
+
+/* === Shadowcaster mystery rows: the same chip, same reasons === */
+.sh-myst-chip { flex: 2; min-width: 200px; align-self: center; }
+.sh-myst-namebox { font-weight: 600; padding: 0.25rem 0.1rem; display: inline-block; }
+.sh-myst-notes {
+  font-size: 0.85em;
+  color: var(--text-muted);
+  white-space: pre-wrap;
+  padding-left: 0.1rem;
+}
+.sh-mystery.sh-myst-structured .sh-mystery-row { align-items: center; }
+.sh-mystery-row .sh-myst-info-btn,
+.sh-mystery-row .sh-myst-edit-btn { align-self: center; }
 
 /* === Extradimensional containers (bag of holding & friends) === */
 .container-summary {
@@ -3062,7 +3082,7 @@ tr.gear-stowed .gear-weight {
 
 /* === Shadowcaster === */
 .sh-group-header { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
-.sh-mystery-row { display: flex; gap: 0.5rem; align-items: flex-start; margin-bottom: 0.4rem; }
+.sh-mystery-row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-start; margin-bottom: 0.4rem; }
 .sh-myst-name { flex: 2; min-width: 200px; } .sh-extra-wrap { flex: 0 0 80px; }
 .sh-myst-checks { display: flex; flex-wrap: wrap; gap: 0.2rem; align-items: center; min-width: 60px; }
 .sh-myst-checks .sh-use-check { margin: 0; } .sh-unlimited { font-size: 1.4em; color: #8af; } .sh-no-uses { color: #777; }

@@ -7279,6 +7279,61 @@
 
   // Shared by RQ2-RQ4: a Shadowcaster 7 at Cha 16 with Black Fire (an
   // apprentice mystery the book prints at 2nd level) picked into the panel.
+  async function shadowcasterWithBlackFire() {
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 16 });
+    await applyClass('Shadowcaster', 7);
+    const panel = expectExists('[data-caster-type="shadowcaster"]', 'shadowcaster panel');
+    const pick = panel.querySelector('.myp-mystery');
+    pick.value = 'Black Fire';
+    pick.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(100);
+    panel.querySelector('.myp-add').click();
+    await wait(150);
+    const row = [...panel.querySelectorAll('.sh-mystery[data-group="app"]')]
+      .find(r => r.querySelector('.sh-myst-name').value.split('\n')[0] === 'Black Fire');
+    if (!row) fail('Black Fire row not found');
+    return { panel, row };
+  }
+
+  regression('RQ2: a picked mystery takes the level the book prints, and its DC follows', async () => {
+    // Report rmw5xaetn-5km6: every pick landed at its tier's lowest level.
+    const { panel, row } = await shadowcasterWithBlackFire();
+    expect(row.querySelector('.sh-myst-level').value, '2', 'RQ2: Black Fire is 2nd level');
+    expectText('[data-caster-type="shadowcaster"] .sh-mystery.sh-myst-structured .sh-myst-dc',
+      '15', 'RQ2: DC 10 + 2 + Cha 3');
+    // The blank starter row is filled, not left above the pick.
+    expect(panel.querySelectorAll('.sh-mystery[data-group="app"]').length, 1,
+      'RQ2: the pick filled the blank starter row');
+    await newCharacter();
+  });
+
+  regression('RQ3: a known mystery is a read-only chip with rules behind ⓘ', async () => {
+    // Report rmvtqiluq-430i: the vestige-row pattern.
+    const { row } = await shadowcasterWithBlackFire();
+    expect(row.querySelector('.sh-myst-name').style.display, 'none', 'RQ3: textarea hidden');
+    expect(row.querySelector('.sh-myst-namebox').textContent, 'Black Fire', 'RQ3: chip shows the name');
+    expect(row.querySelector('.sh-myst-name').value, 'Black Fire',
+      'RQ3: the row stores the name only, not a copy of the rules');
+    row.querySelector('.sh-myst-info-btn').click();
+    expectIncludes(row.querySelector('.feat-rules')?.textContent || '', 'Path of Dark Terrain',
+      'RQ3: ⓘ renders the DB entry');
+    row.querySelector('.sh-myst-edit-btn').click();
+    expect(row.querySelector('.sh-myst-name').style.display, '', 'RQ3: ✎ brings the textarea back');
+    // A save written before the chip: name + the old auto-filled copy, then
+    // the player's own line. The copy is hidden; the player's line is not.
+    const ta = row.querySelector('.sh-myst-name');
+    ta.value = 'Black Fire\n' + MysteryPicker.legacyHeadLine(MysteryPicker.lookup('Black Fire'))
+      + '\nold copied rules text';
+    ta.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(row.querySelector('.sh-myst-notes').style.display, 'none', 'RQ3: old auto-fill is not notes');
+    ta.value = 'Black Fire\nUse on the bridge choke point';
+    ta.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(row.querySelector('.sh-myst-notes').textContent, 'Use on the bridge choke point',
+      'RQ3: player notes stay visible under the chip');
+    await newCharacter();
+  });
+
   // Exhaustive variant — round-trips EVERY library save. Slow; run on
   // demand from the console, not part of the default suite.
   async function runSaveRoundTrip() {

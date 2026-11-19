@@ -93,9 +93,19 @@ const Shadowcaster = (function () {
     const defaultLevel = m.level !== undefined && m.level !== ""
       ? m.level
       : GROUP_LEVELS[group.key][0];
+    // A mystery the DB knows collapses to a read-only name chip + ⓘ + ✎,
+    // the vestige-row pattern (report rmvtqiluq-430i). The textarea always
+    // exists — hidden when collapsed — so collectData and every save are
+    // untouched; ✎ brings it back, and an unrecognised name never collapses.
     return `<div class="sh-mystery" data-group="${group.key}">
       <div class="sh-mystery-row">
+        <div class="sh-myst-chip" style="display:none">
+          <span class="sh-myst-namebox"></span>
+          <div class="sh-myst-notes" style="display:none"></div>
+        </div>
         <textarea class="sh-myst-name" rows="2" placeholder="Mystery name &amp; description...">${m.name || ""}</textarea>
+        <button type="button" class="btn-feat-info sh-myst-info-btn" title="Show mystery rules" aria-expanded="false" style="display:none">ⓘ</button>
+        <button type="button" class="btn-small sh-myst-edit-btn" title="Edit the name and notes" style="display:none">✎</button>
         <div class="field field-sm sh-level-wrap"><label>Lvl</label><select class="sh-myst-level">${levelOptions(group.key, defaultLevel)}</select></div>
         <div class="field field-sm sh-dc-wrap"><label>DC</label><span class="sh-myst-dc calc-field">--</span></div>
         <div class="field field-sm sh-extra-wrap"><label>+Extra Uses</label><input type="number" class="sh-myst-extra" min="0" value="${m.extra || ""}"></div>
@@ -104,6 +114,102 @@ const Shadowcaster = (function () {
       </div>
     </div>`;
   }
+
+  // The row's name is the textarea's first line; anything below it is either
+  // the description the picker used to copy in, or the player's own notes.
+  function splitRowText(entry) {
+    const raw = String(entry.querySelector(".sh-myst-name")?.value || "");
+    const lines = raw.split(/\r?\n/);
+    return { name: lines[0].trim(), body: lines.slice(1).join("\n").trim() };
+  }
+
+  // Player notes = the body, UNLESS it is the old picker auto-fill, which
+  // always opened with the picker's head line ("Path · Progression · Ln").
+  // That copy duplicates the DB, so the chip drops it from view; the ⓘ shows
+  // the current rules instead. Anything else is the player's and stays shown.
+  function playerNotes(entry, m) {
+    const { body } = splitRowText(entry);
+    if (!body) return "";
+    const head = window.MysteryPicker && MysteryPicker.legacyHeadLine(m);
+    if (head && body.split(/\r?\n/, 1)[0].trim() === head) return "";
+    return body;
+  }
+
+  // Set the row's level to the book's. Called when the NAME changes (picked
+  // or typed), never on load, so a deliberately house-ruled level survives
+  // a reload. Fundamentals keep level 0: their DC is 10 + Cha mod whatever
+  // the level line says (ToM p.112).
+  function applyBookLevel(entry) {
+    const m = window.MysteryPicker && MysteryPicker.lookup(splitRowText(entry).name);
+    if (!m) return;
+    const lvl = MysteryPicker.printedLevel(m);
+    const allowed = GROUP_LEVELS[entry.dataset.group] || [];
+    if (lvl == null || !allowed.includes(lvl)) return;
+    const sel = entry.querySelector(".sh-myst-level");
+    if (sel && sel.value !== String(lvl)) sel.value = String(lvl);
+  }
+
+  // Chip or textarea? Chip when the DB knows the name and the player is not
+  // editing. Mirrors syncVestigeStructure.
+  function syncMysteryStructure(entry) {
+    const { name } = splitRowText(entry);
+    const m = name && window.MysteryPicker ? MysteryPicker.lookup(name) : null;
+    const structured = !!m && !entry.classList.contains("sh-myst-editing");
+    entry.classList.toggle("sh-myst-structured", structured);
+    const chip = entry.querySelector(".sh-myst-chip");
+    const ta = entry.querySelector(".sh-myst-name");
+    if (chip) chip.style.display = structured ? "" : "none";
+    if (ta) ta.style.display = structured ? "none" : "";
+    const box = entry.querySelector(".sh-myst-namebox");
+    if (box) box.textContent = m ? m.name : name;
+    const notesEl = entry.querySelector(".sh-myst-notes");
+    if (notesEl) {
+      const notes = m ? playerNotes(entry, m) : "";
+      notesEl.textContent = notes;
+      notesEl.style.display = structured && notes ? "" : "none";
+    }
+    // ⓘ whenever the name resolves — including while editing.
+    const info = entry.querySelector(".sh-myst-info-btn");
+    if (info) info.style.display = m ? "" : "none";
+    const edit = entry.querySelector(".sh-myst-edit-btn");
+    if (edit) {
+      edit.style.display = m ? "" : "none";
+      edit.classList.toggle("active", entry.classList.contains("sh-myst-editing"));
+      edit.title = structured ? "Edit the name and notes"
+        : "Done — collapse back to the mystery chip";
+    }
+  }
+
+  function toggleMysteryRules(entry) {
+    if (entry.querySelector(".feat-rules")) { collapseMysteryRules(entry); return; }
+    const { name } = splitRowText(entry);
+    const panel = document.createElement("div");
+    panel.className = "feat-rules";
+    const html = (window.MysteryPicker && MysteryPicker.renderInfoHtml(name)) || "";
+    panel.innerHTML = html ||
+      '<i style="opacity:.7">No rules text in the database for this mystery.</i>';
+    entry.appendChild(panel);
+    if (html && window.Lookup && Lookup.wireSeeAlsoPills) Lookup.wireSeeAlsoPills(panel);
+    const id = window.MysteryPicker && MysteryPicker.entryIdFor(name);
+    if (html && window.ErrataBadge && id) ErrataBadge.attach(panel, id);
+    const btn = entry.querySelector(".sh-myst-info-btn");
+    btn.setAttribute("aria-expanded", "true");
+    btn.classList.add("active");
+  }
+
+  function collapseMysteryRules(entry) {
+    entry.querySelector(".feat-rules")?.remove();
+    const btn = entry.querySelector(".sh-myst-info-btn");
+    if (btn) {
+      btn.setAttribute("aria-expanded", "false");
+      btn.classList.remove("active");
+    }
+  }
+
+  // The mystery index arrives with the DB, possibly after a character loads.
+  document.addEventListener("mystery-index-ready", () => {
+    document.querySelectorAll(".sh-mystery").forEach(syncMysteryStructure);
+  });
 
   function rebuildChecks(entry, groupUses) {
     const wrap = entry.querySelector(".sh-myst-checks");
@@ -170,8 +276,26 @@ const Shadowcaster = (function () {
       if (extraEl) extraEl.addEventListener("input", () => rebuildChecks(entry, groupUsesValue(panel, group)));
       const levelEl = entry.querySelector(".sh-myst-level");
       if (levelEl) levelEl.addEventListener("change", () => recalcAllDCs(panel));
+      // A new name: the book's level, then chip-or-textarea. On `change`, not
+      // `input`, so typing a name by hand is never yanked out from under you.
+      const nameTa = entry.querySelector(".sh-myst-name");
+      nameTa?.addEventListener("change", () => {
+        entry.classList.remove("sh-myst-editing");
+        collapseMysteryRules(entry);
+        applyBookLevel(entry);
+        recalcAllDCs(panel);
+        syncMysteryStructure(entry);
+      });
+      entry.querySelector(".sh-myst-info-btn")
+        ?.addEventListener("click", () => toggleMysteryRules(entry));
+      entry.querySelector(".sh-myst-edit-btn")?.addEventListener("click", () => {
+        entry.classList.toggle("sh-myst-editing");
+        syncMysteryStructure(entry);
+        if (entry.classList.contains("sh-myst-editing")) nameTa?.focus();
+      });
       rebuildChecks(entry, groupUsesValue(panel, group));
       recalcDC(entry, panel.querySelector(".sh-ability")?.value || "");
+      syncMysteryStructure(entry);
     }
 
     panel.querySelectorAll(".sh-mystery").forEach(wireMystery);

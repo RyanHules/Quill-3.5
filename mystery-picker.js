@@ -62,6 +62,9 @@
     paths = [...pathSet].sort();
     console.log(`[mystery-picker] indexed ${mysteryIndex.size} mysteries ` +
       `across ${paths.length} paths`);
+    // Rows decide chip-vs-textarea off this index, and it can arrive AFTER a
+    // character has loaded — so tell them to re-decide (vestige pattern).
+    document.dispatchEvent(new CustomEvent('mystery-index-ready'));
   }
 
   function init() {
@@ -69,7 +72,6 @@
 
     buildSharedDatalist();
     syncTextareaAttributes();
-    wireTextareaDelegation();
     observePanels();
 
     document.addEventListener('book-filter-changed', () => {
@@ -111,43 +113,82 @@
     }
   }
 
-  function wireTextareaDelegation() {
-    const handler = (ev) => {
-      const ta = ev.target;
-      if (!(ta instanceof HTMLTextAreaElement)) return;
-      if (!ta.classList.contains('sh-myst-name')) return;
-      // Match only on the first line — the user may continue typing
-      // their own notes below.
-      const firstLine = String(ta.value || '').split(/\r?\n/, 1)[0].trim();
-      const m = mysteryIndex.get(firstLine.toLowerCase());
-      if (!m) return;
-      fillFromMystery(ta, m);
-    };
-    document.addEventListener('input', handler);
-    document.addEventListener('change', handler);
+  // A typed or picked name no longer copies the description into the row:
+  // the row collapses to a read-only name chip whose ⓘ renders the rules
+  // from the DB at click time, the way a Known-spell row does (report
+  // rmvtqiluq-430i). shadowcaster.js owns the row; it asks this module
+  // whether a name is a known mystery via window.MysteryPicker.
+
+  // The printed level when the book prints one as a number. Fundamentals
+  // store their progression name here, and their DC ignores level anyway
+  // ("The save DC of any fundamental is equal to 10 + your Cha modifier",
+  // ToM p.112), so they answer null and keep the row's level-0 default.
+  function printedLevel(m) {
+    const n = m && m.mystery_level;
+    return Number.isInteger(n) ? n : null;
   }
 
-  function fillFromMystery(textarea, m) {
-    const cur = String(textarea.value || '');
-    const lines = cur.split(/\r?\n/);
-    // Only fill if the textarea has just the bare name (no body text).
-    // Otherwise the user has already edited it — leave it alone.
-    const bodyExists = lines.slice(1).some(l => l.trim().length);
-    if (bodyExists) return;
-    textarea.value = `${m.name}\n${formatMysteryDesc(m)}`;
-    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+  // The head line the picker used to write as a row's second line. Kept
+  // verbatim (including its old `LFundamental` quirk for fundamentals) so a
+  // saved row can be recognised as an auto-fill rather than player notes.
+  function legacyHeadLine(m) {
+    return [m.path, m.progression, `L${m.mystery_level ?? '?'}`]
+      .filter(Boolean).join(' · ');
   }
 
-  function formatMysteryDesc(m) {
-    const head = [m.path, m.progression, `L${m.mystery_level ?? '?'}`]
-      .filter(Boolean).join(' · ');
-    const meta = [m.school, m.range, m.duration, m.saving_throw]
-      .filter(Boolean).join(' · ');
-    const lines = [head];
-    if (meta) lines.push(meta);
-    if (m.description) lines.push(m.description);
-    return lines.join('\n');
+  // Everything the ⓘ panel and the picker's own info line show for one
+  // mystery: the summary, its path siblings, the inherited stat block and
+  // the base spell a delta mystery points at. One builder, two callers.
+  function buildInfoHtml(m) {
+    let html = renderInfo(m);
+    // Other mysteries in the same path — clickable pills.
+    // Shadowcaster paths typically have ~10 mysteries each across
+    // Fundamental/Apprentice/Initiate/Master tiers; useful to see
+    // siblings at a glance.
+    if (window.Lookup && Lookup.renderSiblingsRow && m.path) {
+      html += Lookup.renderSiblingsRow(
+        `Other ${m.path} mysteries`,
+        'mystery', 'path', m.path, m.name
+      );
+    }
+    // "This mystery functions like the spell summon monster I, except…" —
+    // 20 of the shadowcaster mysteries are deltas of a PHB spell (and
+    // Greater Flesh Fails of its own lesser mystery). Offered inline.
+    if (window.Lookup && Lookup.renderBaseReference) {
+      const stub = {
+        id: m.mystery_id, name: m.name, source: m.source,
+        description: m.description, range: m.range, area: m.area,
+        target: m.target, duration: m.duration,
+        saving_throw: m.saving_throw, spell_resistance: m.spell_resistance,
+      };
+      // The stat-block half: a delta mystery prints only what it changes,
+      // so range / duration / save / SR are often absent. renderInherited
+      // Meta emits ONLY fields this entry lacks, so it cannot duplicate
+      // whatever renderInfo already printed above.
+      if (Lookup.renderInheritedMeta) {
+        const inherited = Lookup.renderInheritedMeta(stub, 'mystery');
+        if (inherited) html += inherited;
+      }
+      const baseRef = Lookup.renderBaseReference(stub, 'mystery');
+      if (baseRef) html += baseRef;
+    }
+    return html;
   }
+
+  const lookupMystery = (name) =>
+    mysteryIndex.get(String(name || '').trim().toLowerCase()) || null;
+
+  // Public surface for shadowcaster.js's rows.
+  window.MysteryPicker = {
+    lookup: lookupMystery,
+    printedLevel,
+    legacyHeadLine,
+    entryIdFor: (name) => lookupMystery(name)?.mystery_id ?? null,
+    renderInfoHtml: (name) => {
+      const m = lookupMystery(name);
+      return m ? buildInfoHtml(m) : '';
+    },
+  };
 
   // ---------- Per-panel picker bar -----------------------------------------
 
@@ -300,39 +341,7 @@
       const m = mysteryIndex.get(mysIn.value.trim().toLowerCase());
       if (!m) { info.style.display = 'none'; info.innerHTML = ''; return; }
       info.style.display = 'block';
-      let html = renderInfo(m);
-      // Other mysteries in the same path — clickable pills.
-      // Shadowcaster paths typically have ~10 mysteries each across
-      // Fundamental/Apprentice/Initiate/Master tiers; useful to see
-      // siblings at a glance.
-      if (window.Lookup && Lookup.renderSiblingsRow && m.path) {
-        html += Lookup.renderSiblingsRow(
-          `Other ${m.path} mysteries`,
-          'mystery', 'path', m.path, m.name
-        );
-      }
-      // "This mystery functions like the spell summon monster I, except…" —
-      // 20 of the shadowcaster mysteries are deltas of a PHB spell (and
-      // Greater Flesh Fails of its own lesser mystery). Offered inline.
-      if (window.Lookup && Lookup.renderBaseReference) {
-        const stub = {
-          id: m.mystery_id, name: m.name, source: m.source,
-          description: m.description, range: m.range, area: m.area,
-          target: m.target, duration: m.duration,
-          saving_throw: m.saving_throw, spell_resistance: m.spell_resistance,
-        };
-        // The stat-block half: a delta mystery prints only what it changes,
-        // so range / duration / save / SR are often absent. renderInherited
-        // Meta emits ONLY fields this entry lacks, so it cannot duplicate
-        // whatever renderInfo already printed above.
-        if (Lookup.renderInheritedMeta) {
-          const inherited = Lookup.renderInheritedMeta(stub, 'mystery');
-          if (inherited) html += inherited;
-        }
-        const baseRef = Lookup.renderBaseReference(stub, 'mystery');
-        if (baseRef) html += baseRef;
-      }
-      info.innerHTML = html;
+      info.innerHTML = buildInfoHtml(m);
       if (window.Lookup && Lookup.wireSeeAlsoPills) {
         Lookup.wireSeeAlsoPills(info);
       }
@@ -344,21 +353,35 @@
       if (!m) return;
       const groupKey = PROG_TO_GROUP[m.progression];
       if (!groupKey) return;
-      // Click the matching group's "+ Add Mystery" button so
-      // shadowcaster.js wires up all the right per-row event handlers.
-      const groupBtn = panel.querySelector(
-        `.sh-add-mystery[data-group="${groupKey}"]`);
-      if (!groupBtn) return;
-      groupBtn.click();
-      // Fill the just-added row (last .sh-mystery in the group).
-      const rows = panel.querySelectorAll(
-        `.sh-mystery[data-group="${groupKey}"]`);
-      const last = rows[rows.length - 1];
+      // Every group starts with one blank row; fill that before adding
+      // another, or each pick leaves an empty row sitting above it.
+      const blankRow = [...panel.querySelectorAll(
+        `.sh-mystery[data-group="${groupKey}"]`)]
+        .find(r => !(r.querySelector('.sh-myst-name')?.value || '').trim());
+      let last = blankRow || null;
+      if (!last) {
+        // Click the matching group's "+ Add Mystery" button so
+        // shadowcaster.js wires up all the right per-row event handlers.
+        const groupBtn = panel.querySelector(
+          `.sh-add-mystery[data-group="${groupKey}"]`);
+        if (!groupBtn) return;
+        groupBtn.click();
+        // Fill the just-added row (last .sh-mystery in the group).
+        const rows = panel.querySelectorAll(
+          `.sh-mystery[data-group="${groupKey}"]`);
+        last = rows[rows.length - 1];
+      }
       if (!last) return;
       const ta = last.querySelector('.sh-myst-name');
       if (!ta) return;
-      ta.value = `${m.name}\n${formatMysteryDesc(m)}`;
+      // Name only: the row collapses to a chip and its ⓘ reads the rules
+      // from the DB. `change` is what the row listens on — it sets the
+      // printed level (report rmw5xaetn-5km6: every picked mystery used to
+      // land at its tier's lowest level, so an L3 apprentice mystery showed
+      // L1 and a DC two short) and collapses the row.
+      ta.value = m.name;
       ta.dispatchEvent(new Event('input', { bubbles: true }));
+      ta.dispatchEvent(new Event('change', { bubbles: true }));
     }
 
     pathSel.addEventListener('change', () => { refresh(); updateInfo(); });
@@ -376,8 +399,9 @@
     const head = `<b>${escapeHtml(m.name)}</b>${verBadge} ` +
       `<span style="opacity:.7">(${escapeHtml(m.source || '?')})</span>`;
     const bits = [head];
+    const lvl = printedLevel(m);
     const meta = [
-      m.path, m.progression, `L${m.mystery_level ?? '?'}`,
+      m.path, m.progression, lvl != null ? `L${lvl}` : null,
       m.school, m.type,
     ].filter(Boolean).map(escapeHtml).join(' · ');
     if (meta) bits.push(meta);
