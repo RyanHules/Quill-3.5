@@ -358,6 +358,17 @@ textarea {
 
 .synergy-detail { font-size: 0.6rem;color: #81c784;padding-left: 0.5rem;}
 
+/* The ☰ panel's full synergy list (both directions, live or not). */
+.synergy-ref {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  padding: 0.15rem 0.4rem;
+  margin-bottom: 0.25rem;
+  line-height: 1.5;
+}
+.synergy-ref b { color: var(--text); font-weight: 600; }
+.syn-ref-on { color: #81c784; font-weight: 700; }
+.syn-ref-off { opacity: 0.6; }
 .synergy-notes {
   font-size: 0.7rem;
   color: #81c784;

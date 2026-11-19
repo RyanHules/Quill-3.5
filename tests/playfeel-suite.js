@@ -7445,6 +7445,29 @@
     await newCharacter();
   });
 
+  regression('RQ9: the ☰ panel lists every synergy, both ways, live at the current ranks', async () => {
+    // Report rmtuoe3gd-30yb.
+    await newCharacter();
+    const rowFor = (n) => $$('#skills-body-left tr, #skills-body-right tr')
+      .find(r => r.querySelector('.skill-name')?.textContent.trim() === n);
+    const bluff = rowFor('Bluff');
+    bluff.querySelector('.skill-notes-toggle').click();
+    const ref = () => bluff.nextElementSibling.querySelector('.synergy-ref');
+    expectIncludes(ref().textContent, 'Gives +2 to', 'RQ9: Bluff lists what it gives');
+    expectIncludes(ref().textContent, 'Diplomacy', 'RQ9: …including Diplomacy');
+    expect(ref().querySelectorAll('.syn-ref-on').length, 0, 'RQ9: nothing live at 0 ranks');
+    const rk = bluff.querySelector('.skill-ranks');
+    rk.value = '5';
+    rk.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(200);
+    expectGE(ref().querySelectorAll('.syn-ref-on').length, 4, 'RQ9: all four live at 5 ranks');
+    const dip = rowFor('Diplomacy');
+    dip.querySelector('.skill-notes-toggle').click();
+    expectIncludes(dip.nextElementSibling.querySelector('.synergy-ref').textContent,
+      'Gets +2 from', 'RQ9: Diplomacy lists what it gets');
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

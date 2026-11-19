@@ -306,6 +306,79 @@ const Skills = (function () {
     });
   }
 
+  // Highest ranks per skill name (and per subtype base: any Craft counts as
+  // "Craft"), standard and custom rows alike — what synergies are tested
+  // against. One builder for the recalc and the ☰ panel's synergy list.
+  function buildRankMap() {
+    const rankMap = {};
+    $$("#skills-body-left tr, #skills-body-right tr").forEach((row) => {
+      if (row.classList.contains("subtype-header-row") || row.classList.contains("skill-notes-row-container")) return;
+      const ranks = parseFloat(row.querySelector(".skill-ranks")?.value) || 0;
+      if (ranks <= 0) return;
+
+      const skillName = getRowSkillName(row);
+      if (skillName) {
+        // Store the highest rank for this base skill name (for synergy checks)
+        if (!rankMap[skillName] || ranks > rankMap[skillName]) {
+          rankMap[skillName] = ranks;
+        }
+        // For Craft, also store generic "Craft" key
+        const baseName = row.dataset.subtypeOf;
+        if (baseName && baseName !== skillName) {
+          if (!rankMap[baseName] || ranks > rankMap[baseName]) {
+            rankMap[baseName] = ranks;
+          }
+        }
+      }
+    });
+
+    // Also check custom skills
+    $$("#custom-skills-body tr").forEach((row) => {
+      const nameInput = row.querySelector(".custom-skill-name");
+      const ranks = parseFloat(row.querySelector(".skill-ranks")?.value) || 0;
+      if (nameInput && ranks > 0) {
+        const name = nameInput.value.trim();
+        if (name && (!rankMap[name] || ranks > rankMap[name])) {
+          rankMap[name] = ranks;
+        }
+      }
+    });
+    return rankMap;
+  }
+
+  // Every PHB Table 4-5 synergy this skill takes part in, both directions,
+  // each marked live or not at the current ranks (report rmtuoe3gd-30yb).
+  // The badges beside the name only ever showed the ACTIVE ones you receive,
+  // so "what would 5 ranks in Bluff get me?" had no answer on the sheet.
+  function synergyReferenceHtml(skillRow, rankMap) {
+    const name = getRowSkillName(skillRow);
+    if (!name || !DND35.synergies) return "";
+    const base = skillRow.dataset.subtypeOf || "";
+    const ranks = rankMap || buildRankMap();
+    const esc = (s) => String(s).replace(/[&<>"]/g, (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    const live = (from) => (ranks[from] || 0) >= 5;
+    const mark = (on) => on
+      ? '<span class="syn-ref-on" title="active: 5+ ranks">✓</span>'
+      : '<span class="syn-ref-off" title="needs 5 ranks">○</span>';
+    const note = (s) => s.note ? ` <i>(${esc(s.note)})</i>` : "";
+    const gets = DND35.synergies.filter(s => s.to === name || (base && s.to === base));
+    const own = ranks[name] || (base ? ranks[base] : 0) || 0;
+    const gives = DND35.synergies.filter(s => s.from === name || (base && s.from === base));
+    if (!gets.length && !gives.length) return "";
+    const lines = [];
+    if (gets.length) {
+      lines.push(`<div><b>Gets +2 from</b> ` + gets.map(s =>
+        `${mark(live(s.from))} ${esc(s.from)} 5 ranks${note(s)}`).join(" · ") + `</div>`);
+    }
+    if (gives.length) {
+      lines.push(`<div><b>Gives +2 to</b> ` + gives.map(s =>
+        `${mark(own >= 5)} ${esc(s.to)}${note(s)}`).join(" · ") +
+        (own >= 5 ? "" : ` <span class="syn-ref-off">— at 5 ranks (you have ${own})</span>`) + `</div>`);
+    }
+    return lines.join("");
+  }
+
   // ============================================================
   // Skill notes (expandable per-skill)
   // ============================================================
@@ -319,8 +392,10 @@ const Skills = (function () {
       const synergy = toggleBtn.dataset.synergy || "";
       const notesTr = document.createElement("tr");
       notesTr.className = "skill-notes-row-container";
+      const ref = synergyReferenceHtml(skillRow);
       notesTr.innerHTML = `
         <td class="skill-notes-row" colspan="7">
+          <div class="synergy-ref"${ref ? "" : ' style="display:none"'}>${ref}</div>
           ${synergy ? `<div class="synergy-notes">${synergy}</div>` : ""}
           <textarea class="skill-notes-input" placeholder="Situational modifiers...">${toggleBtn.dataset.notes || ""}</textarea>
         </td>
@@ -498,39 +573,7 @@ const Skills = (function () {
     syncBonusSubtypes(directBonusKeys);
 
     // First pass: gather all skill ranks for synergy calculation
-    const rankMap = {};
-    $$("#skills-body-left tr, #skills-body-right tr").forEach((row) => {
-      if (row.classList.contains("subtype-header-row") || row.classList.contains("skill-notes-row-container")) return;
-      const ranks = parseFloat(row.querySelector(".skill-ranks")?.value) || 0;
-      if (ranks <= 0) return;
-
-      const skillName = getRowSkillName(row);
-      if (skillName) {
-        // Store the highest rank for this base skill name (for synergy checks)
-        if (!rankMap[skillName] || ranks > rankMap[skillName]) {
-          rankMap[skillName] = ranks;
-        }
-        // For Craft, also store generic "Craft" key
-        const baseName = row.dataset.subtypeOf;
-        if (baseName && baseName !== skillName) {
-          if (!rankMap[baseName] || ranks > rankMap[baseName]) {
-            rankMap[baseName] = ranks;
-          }
-        }
-      }
-    });
-
-    // Also check custom skills
-    $$("#custom-skills-body tr").forEach((row) => {
-      const nameInput = row.querySelector(".custom-skill-name");
-      const ranks = parseFloat(row.querySelector(".skill-ranks")?.value) || 0;
-      if (nameInput && ranks > 0) {
-        const name = nameInput.value.trim();
-        if (name && (!rankMap[name] || ranks > rankMap[name])) {
-          rankMap[name] = ranks;
-        }
-      }
-    });
+    const rankMap = buildRankMap();
 
     // Build synergy bonus map: which skills get +2 from which sources
     // Synergies with a note are situational — they go into the skill's notes, not the total
@@ -807,6 +850,13 @@ const Skills = (function () {
           if (synDiv) {
             synDiv.textContent = synNotes;
             synDiv.style.display = synNotes ? "" : "none";
+          }
+          // The synergy list's ✓ marks follow the ranks live too.
+          const refDiv = nextRow.querySelector(".synergy-ref");
+          if (refDiv) {
+            const ref = synergyReferenceHtml(row, rankMap);
+            refDiv.innerHTML = ref;
+            refDiv.style.display = ref ? "" : "none";
           }
         }
       }
