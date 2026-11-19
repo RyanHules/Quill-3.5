@@ -1438,7 +1438,10 @@
     // Removing the Side-B monster class reverses every extension.
     ClassPicker.removeClass('Ogre', 'B'); await wait(150);
     expect(v('str-template'), '0', 'GE5: removing Side-B Ogre reverses the +8 Str');
-    expect(v('char-size'), '', 'GE5: removing Side-B Ogre clears the Large size');
+    // Back to the race's size, Medium with no race. This said '' until 2026-11-19: the
+    // class-field sweep blanked the select (no option has value ''), which the removal
+    // code's own "reset to Medium" never got to run after.
+    expect(v('char-size'), 'Medium', 'GE5: removing Side-B Ogre gives back the Large size');
   });
 
   regression('GE6: gestalt racial HD lands on the active side', async () => {
@@ -7804,6 +7807,118 @@
     $('#btn-rest').click();
     await wait(200);
     expect(r2[1].querySelector('.sla-checks').dataset.used, '0', 'RQ20: a rest restores it');
+    await newCharacter();
+  });
+
+  regression('RQ21: a race change takes back only its own natural armor and size', async () => {
+    // Report r-mc-race-swap-na. #ac-natural is a sum (race + monster classes +
+    // templates + whatever stacks); the race used to write and clear it WHOLE. Under
+    // that code the third step read 0 and the fourth -5 (observed 2026-11-19).
+    const na = () => $('#ac-natural').value;
+    const size = () => $('#char-size').value;
+    await newCharacter();
+    set('char-race', 'Ogre');
+    await wait(400);
+    await applyClass('Ogre', 6);
+    expect(`${na()} ${size()}`, '10 Large', 'RQ21: race Ogre 5 + class Ogre 6 5');
+    set('char-race', 'Ogre (Monster Class)');
+    await wait(400);
+    expect(`${na()} ${size()}`, '5 Large', 'RQ21: the race change leaves the class its 5, and its size');
+    removeClass('Ogre');
+    await wait(300);
+    expect(`${na()} ${size()}`, '0 Medium', 'RQ21: removing the class leaves nothing, not -5');
+
+    // Ogre 3 has no size of its own yet (Large at 5th, savage_species L20240): the old
+    // race's Large went with it.
+    await newCharacter();
+    set('char-race', 'Ogre');
+    await wait(400);
+    await applyClass('Ogre', 3);
+    set('char-race', 'Ogre (Monster Class)');
+    await wait(400);
+    expect(`${na()} ${size()}`, '4 Medium', 'RQ21: Ogre 3 is +4 and Medium');
+
+    // A monster class's size beats the race's: an air elemental is Small as a race and
+    // Large at Air Elemental 13, and gets its Small back when the class goes.
+    await newCharacter();
+    set('char-race', 'Air Elemental (Monster Class)');
+    await wait(400);
+    expect(size(), 'Small', 'RQ21: the race is Small');
+    await applyClass('Air Elemental, Large', 13);
+    expect(size(), 'Large', 'RQ21: the class grows it');
+    removeClass('Air Elemental, Large');
+    await wait(300);
+    expect(size(), 'Small', 'RQ21: and gives the race its size back');
+
+    // Something typed on top (an amulet) survives a race change; and a reload, with
+    // and without the saved contribution (an older save derives it from its race).
+    await newCharacter();
+    set('char-race', 'Ogre');
+    await wait(400);
+    set('ac-natural', '7');
+    const blob = appCollect();
+    expect(JSON.stringify(blob._raceContribution), '{"natural_armor":5,"size":"Large"}',
+      'RQ21: the race\'s share is saved');
+    for (const [label, b] of [['saved', blob],
+                              ['older save', Object.assign({}, blob, { _raceContribution: undefined })]]) {
+      await newCharacter();
+      appLoad(b);
+      await wait(400);
+      set('char-race', 'Human');
+      await wait(400);
+      expect(`${na()} ${size()}`, '2 Medium', `RQ21: ${label}: the typed +2 is what remains`);
+    }
+    await newCharacter();
+  });
+
+  regression('RQ22: a variant race takes the final values it does not print from its base', async () => {
+    // "standard dwarves become shield dwarves" (FRCS L1190-1192), "Scrags use all
+    // information from the troll class" (savage_species L21180). Under the old code a
+    // Shield Dwarf had no ability adjustments, no land speed, and Medium size only by
+    // default; a Lightfoot Halfling was Medium (observed 2026-11-19).
+    const raceCol = () => ['str', 'dex', 'con', 'int', 'wis', 'cha']
+      .map(a => $(`#${a}-race`).value || '0').join('/');
+    const cases = [
+      ['Shield Dwarf', '0/0/2/0/0/-2', 'Medium', '20'],
+      ['Lightfoot Halfling', '-2/2/0/0/0/0', 'Small', '20'],
+      ['Scrag (Monster Class)', '4/0/0/-4/-2/-4', 'Medium', '30'],
+      ['Merrow (Monster Class)', '2/0/0/-4/0/-4', 'Medium', '40'],
+      // A UA variant prints its own and keeps them: the arctic kobold's are not the
+      // kobold's -4 Str / +2 Dex / -2 Con.
+      ['Arctic Kobold', '-2/2/-2/0/-2/0', 'Small', '30'],
+    ];
+    for (const [race, mods, sz, land] of cases) {
+      await newCharacter();
+      set('char-race', race);
+      await wait(400);
+      expect(raceCol(), mods, `RQ22: ${race} ability adjustments`);
+      expect($('#char-size').value, sz, `RQ22: ${race} size`);
+      expect($('#speed-land').value, land, `RQ22: ${race} land speed`);
+    }
+    // Not asserted: the scrag's and merrow's own swim speeds. The race prints them as
+    // prose ("They have a swim speed of 20 feet") with no structured `movement`, which
+    // is true of 14 races (TODO, "prose speeds").
+    await newCharacter();
+  });
+
+  regression('RQ23: the double count sees a creature under its other printed name', async () => {
+    // "chain devils (also called kytons)" (planar_handbook L1998); Savage Species' name
+    // for the avoral guardinal is "Avoral (guardinal)" (savage_species L1981).
+    const note = () => ($('#mc-racial-double-count') || {}).textContent || '';
+    for (const [race, cls] of [['Chain Devil', 'Kyton (Devil)'],
+                               ['Avoral Guardinal', 'Avoral (Celestial)']]) {
+      await newCharacter();
+      set('char-race', race);
+      await wait(400);
+      await applyClass(cls, 3);
+      expectIncludes(note(), 'counted twice', `RQ23: race ${race} and class ${cls}`);
+    }
+    // Control: another creature is not a double count.
+    await newCharacter();
+    set('char-race', 'Chain Devil');
+    await wait(400);
+    await applyClass('Hamatula (Devil)', 3);
+    expect(note(), '', 'RQ23: a chain devil is not a barbed devil');
     await newCharacter();
   });
 

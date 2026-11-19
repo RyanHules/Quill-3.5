@@ -2259,11 +2259,39 @@
     return out;
   }
 
-  function monsterClassFor(creatureName) {
+  // A creature's names: the one given, and any other name its race entry prints. Planar
+  // Handbook's "chain devils (also called kytons)" is Savage Species' Kyton, and its
+  // avoral guardinal is Savage Species' "Avoral (guardinal)", so race Chain Devil with
+  // class Kyton (Devil) is one creature counted twice (report r-mc-race-swap-na).
+  function creatureKeys(creatureName) {
+    const keys = new Set();
     const k = creatureKey(creatureName);
-    if (!k) return null;
+    if (!k) return keys;
+    keys.add(k);
+    const rows = DB.query(
+      "SELECT json_extract(data, '$.also_known_as') AS aka FROM entry "
+      + "WHERE type = 'race' AND name = ? COLLATE NOCASE "
+      + "AND json_extract(data, '$.also_known_as') IS NOT NULL", [String(creatureName).trim()]);
+    for (const r of rows || []) {
+      let aka = [];
+      try { aka = JSON.parse(r.aka); } catch (e) { /* not a list */ }
+      for (const a of (Array.isArray(aka) ? aka : [])) {
+        const ak = creatureKey(a);
+        if (ak) keys.add(ak);
+      }
+    }
+    return keys;
+  }
+
+  function monsterClassFor(creatureName) {
+    const keys = creatureKeys(creatureName);
+    if (!keys.size) return null;
     // Union of both sides: one character, however the two tracks divide it.
-    return classPool().find(e => monsterPool(e) && monsterClassCreatures(e).has(k)) || null;
+    return classPool().find(e => {
+      if (!monsterPool(e)) return false;
+      const names = monsterClassCreatures(e);
+      return [...keys].some(k => names.has(k));
+    }) || null;
   }
 
   // Double-count guard: true when the monster CLASS for this creature is applied. The
@@ -3023,26 +3051,43 @@
     // it on re-apply, or (b) the user hasn't deviated from Medium
     // default. The data-from-class marker rides on top of the existing
     // _fromClassMarkers persistence so it survives save/load.
-    if (ext.size) {
-      const sizeSel = document.getElementById('char-size');
-      if (sizeSel) {
-        const ownedByThis = sizeSel.dataset.fromClass === entry.className;
-        const looksDefault = sizeSel.value === '' || sizeSel.value === 'Medium';
-        if (ownedByThis || looksDefault) {
-          if (sizeSel.value !== ext.size) {
-            sizeSel.value = ext.size;
-            sizeSel.dispatchEvent(new Event('change', { bubbles: true }));
-          }
-          sizeSel.dataset.fromClass = entry.className;
-        }
-      }
-    }
+    if (ext.size) claimMonsterSize(entry, ext.size);
     // Spell resistance (SS monster classes; report rmsfg9i54) is no longer
     // written here. Two writers each filling an empty box kept whichever ran
     // FIRST, not the higher, and either one's removal blanked the box while
     // the other still granted SR (report r-sr-two-sources). Character's
     // syncSpellResistance now pulls ext.spellResistance for every class
     // (via spellResistanceAt) plus the race's, and keeps the best.
+  }
+
+  // Size → #char-size when this class owns it already, the field is at its default, or
+  // the field holds the race's size: the class's size at its level is the creature's
+  // size now. An air elemental is Small as a race and Large at Air Elemental 13, and the
+  // race's Small used to block the class for good (report r-mc-race-swap-na). A size
+  // the player chose by hand is left alone.
+  function claimMonsterSize(entry, size) {
+    const sizeSel = document.getElementById('char-size');
+    if (!sizeSel || !size) return;
+    const ownedByThis = sizeSel.dataset.fromClass === entry.className;
+    const looksDefault = sizeSel.value === '' || sizeSel.value === 'Medium';
+    const raceHeld = !sizeSel.dataset.fromClass && !!(window.RacePicker
+      && typeof RacePicker.appliedSize === 'function' && RacePicker.appliedSize());
+    if (!(ownedByThis || looksDefault || raceHeld)) return;
+    if (sizeSel.value !== size) {
+      sizeSel.value = size;
+      sizeSel.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    sizeSel.dataset.fromClass = entry.className;
+  }
+
+  // After a race change: the latest monster class with a size at its level claims the
+  // field again, since the old race may have been holding it (race Ogre, class Ogre 6,
+  // then race "Ogre (Monster Class)" is Large from the class, not from the old race).
+  function reassertMonsterSize() {
+    const sizeSel = document.getElementById('char-size');
+    if (!sizeSel || sizeSel.dataset.fromClass) return;
+    const owner = classPool().filter(e => e && e.monsterExt && e.monsterExt.size).pop();
+    if (owner) claimMonsterSize(owner, owner.monsterExt.size);
   }
 
   // ============================================================
@@ -3195,10 +3240,18 @@
     if (ext.size) {
       const sizeSel = document.getElementById('char-size');
       if (sizeSel && sizeSel.dataset.fromClass === removedEntry.className) {
-        // Reset to Medium and drop our ownership marker.
-        sizeSel.value = 'Medium';
+        // Give the field back: to the race's size (Medium when it has none), then to
+        // any other monster class with a size of its own.
         delete sizeSel.dataset.fromClass;
-        sizeSel.dispatchEvent(new Event('change', { bubbles: true }));
+        if (window.RacePicker && typeof RacePicker.reapplySize === 'function') {
+          RacePicker.reapplySize();
+        } else if (sizeSel.value !== 'Medium') {
+          sizeSel.value = 'Medium';
+          sizeSel.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        const others = classPool().filter(e => e !== removedEntry && e.monsterExt
+          && e.monsterExt.size);
+        if (others.length) claimMonsterSize(others[others.length - 1], others[others.length - 1].monsterExt.size);
       }
     }
     // Spell resistance: nothing to clear — Character.syncSpellResistance
@@ -5422,6 +5475,9 @@
     const fields = document.querySelectorAll(
       `[data-from-class="${escaped}"]`);
     for (const el of fields) {
+      // A monster class's size is given back by removeMonsterClassExtensions (to the
+      // race's size). Blanking it here left the size select empty.
+      if (el.id === 'char-size') continue;
       el.value = '';
       delete el.dataset.fromClass;
       // Notify any downstream listeners (recalcAll, etc.) that the
@@ -7377,6 +7433,8 @@
     // templates), never off #ac-natural. The one implementation; the template
     // picker's use-higher rule calls it too.
     creatureNaturalArmor,
+    // race-picker calls this after a race change (a monster class takes the size back).
+    reassertMonsterSize,
     isGestalt: () => gestalt,
     setGestalt: apiSetGestalt,
     setActiveSide: apiSetActiveSide,

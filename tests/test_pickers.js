@@ -7703,6 +7703,22 @@ test('racial class: BAB and saves come only from the racial Hit Dice its table n
     'an ordinary class with no numbers is not a racial class');
 });
 
+test('race-picker: natural armor and size are a recorded share, not the whole field', () => {
+  // Report r-mc-race-swap-na: the race wrote and cleared #ac-natural WHOLE, so a race
+  // change wiped a monster class's share. Its share is recorded, saved, and taken back
+  // exactly; the hooks are installed at module load (save-stability rule 8).
+  const src = readSource('race-picker.js');
+  assert(!/raceSetOwned\('ac-natural'/.test(src) && !/raceClearOwned\('ac-natural'/.test(src),
+    'race-picker writes or clears #ac-natural wholesale again');
+  assert(/_raceContribution/.test(src), 'the race\'s share is not saved');
+  const hook = src.indexOf('installContributionHooks');
+  const ready = src.indexOf('DB.ready.then');
+  assert(hook > 0 && ready > hook, 'the persistence hooks must install before DB.ready, at module load');
+  const cp = readSource('class-picker.js');
+  assert(/function claimMonsterSize/.test(cp) && /RacePicker\.reapplySize/.test(cp),
+    'a monster class no longer takes the race\'s size, or no longer gives it back');
+});
+
 test('printed cells: DND35.printedOffset is what a row prints beyond its labels', () => {
   const DND35 = new Function(readSource('data.js') + '\nreturn DND35;')();
   const prog = { bab: 'poor', fort: 'poor', ref: 'poor', will: 'good' };

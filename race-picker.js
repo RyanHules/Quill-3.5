@@ -212,6 +212,7 @@
     // race back to a standard one doesn't leave stale ability mods /
     // racial HD behind.
     if (window.RaceUnify) RaceUnify.teardownAll();
+    else resetWrites();
 
     // Pull the entry row + parse JSON sub-fields into the same shape the
     // old per-table queries used to return. The DB now stores everything
@@ -242,15 +243,18 @@
       name: row.name,
       source: row.source,
       version: row.version,
-      size: row.creature_size || parsed.size || null,
+      size: inheritFinal(row.creature_size || parsed.size || null,
+        baseParsed && baseParsed.size),
       creature_type: row.creature_type || parsed.creature_type || null,
       // Creature subtypes (e.g. Silverbrow Human → ["human","dragonblood"]).
       // Surfaced parenthetically in #char-type — "Humanoid (human,
       // dragonblood)" — so subtypes set in the data actually show on the type.
       subtypes: Array.isArray(parsed.subtypes) ? parsed.subtypes : [],
-      base_speed_ft: parsed.base_speed_ft,
+      base_speed_ft: inheritFinal(parsed.base_speed_ft,
+        baseParsed && baseParsed.data.base_speed_ft),
       level_adjustment: parsed.level_adjustment,
-      favored_class: parsed.favored_class,
+      favored_class: inheritFinal(parsed.favored_class,
+        baseParsed && baseParsed.data.favored_class),
       description: parsed.description,
       // Variant senses union the base's (darkvision etc.), variant winning.
       senses: mergeSenses(parsed.senses, baseParsed && baseParsed.data.senses),
@@ -299,10 +303,12 @@
     //   ability_mods : list of {ability, modifier}
     //   languages    : list of {language, is_automatic}
     //   traits       : list of {name, description, tag}
-    const abilityMods = Array.isArray(parsed.ability_mods)
-      ? parsed.ability_mods : [];
-    const languages   = Array.isArray(parsed.languages)
-      ? parsed.languages : [];
+    // A variant takes its base's when it prints none (inheritFinal).
+    const listOf = (v) => (Array.isArray(v) ? v : []);
+    const abilityMods = inheritFinal(listOf(parsed.ability_mods),
+      baseParsed && listOf(baseParsed.data.ability_mods));
+    const languages   = inheritFinal(listOf(parsed.languages),
+      baseParsed && listOf(baseParsed.data.languages));
     // For a variant race, present the base race's traits first, then the
     // variant's own modification traits (dropping the bare pointer line).
     // For a normal race this is just the race's own traits.
@@ -348,12 +354,17 @@
       }
     }
 
-    // 2. Size dropdown
+    // 2. Size dropdown — unless a monster class owns it: the class's size at its level is
+    // the creature's size now (an air elemental is Small as a race and Large at Air
+    // Elemental 13). The race records what it wrote, so a race change resets only that.
     if (race.size) {
       const sizeSelect = document.getElementById('char-size');
-      if (sizeSelect) {
-        sizeSelect.value = race.size;
-        sizeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      if (sizeSelect && !sizeSelect.dataset.fromClass) {
+        if (sizeSelect.value !== race.size) {
+          sizeSelect.value = race.size;
+          sizeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        contribution().size = race.size;
       }
     }
 
@@ -397,10 +408,10 @@
     }
 
     // 4a. Natural armor — monster races carry a racial natural-armor bonus
-    // in `bonuses` ({bonus_type:'ac', bonus_category:'natural'}). Apply to
-    // #ac-natural with ownership so it propagates into AC and a later race
-    // switch clears only what we wrote (the field is shared with equipment
-    // and monster-class extensions).
+    // in `bonuses` ({bonus_type:'ac', bonus_category:'natural'}). ADDED to
+    // #ac-natural, which also holds monster-class, template and enhancement
+    // natural armor, and recorded so a later race change takes back exactly
+    // this much (see `applied`).
     // Variant races inherit the base's natural armor when they don't carry
     // their own (Arctic Kobold has empty bonuses but is still a +1-NA kobold).
     // Prefer the structured `natural_armor` integer; fall back to the legacy
@@ -410,7 +421,8 @@
       : naturalArmorFromBonuses(
           mergeBonuses(parsed.bonuses, baseParsed && baseParsed.data.bonuses));
     if (racialNA != null && racialNA > 0) {
-      raceSetOwned('ac-natural', String(racialNA), 'input', true);
+      addToNaturalArmor(racialNA);
+      contribution().naturalArmor = racialNA;
     }
 
     // 4c. Structured defenses — SR → #spell-resistance, DR → #damage-reduction
@@ -535,6 +547,11 @@
     // Racial skill bonuses are pull-based (skills.js reads
     // getActiveSkillBonuses on recalc), so just invalidate the cache and
     // poke a recalc — app.js listens for race-changed → recalcAll.
+    // A monster class whose size the old race was holding takes the field back.
+    if (window.ClassPicker && typeof ClassPicker.reassertMonsterSize === 'function') {
+      ClassPicker.reassertMonsterSize();
+    }
+
     _skillBonusCache = null;
     document.dispatchEvent(new CustomEvent('race-changed'));
   }
@@ -852,12 +869,25 @@
     if (!baseName) return null;
     const baseId = raceIndex.get(baseName.toLowerCase());
     if (baseId === undefined) return null;
-    const brow = DB.queryOne('SELECT name, data FROM entry WHERE id = ?', [baseId]);
+    const brow = DB.queryOne('SELECT name, creature_size, data FROM entry WHERE id = ?', [baseId]);
     if (!brow) return null;
     let bdata = {};
     try { bdata = JSON.parse(brow.data || '{}'); }
     catch (e) { return null; }
-    return { name: brow.name, data: bdata };
+    return { name: brow.name, data: bdata, size: brow.creature_size || bdata.size || null };
+  }
+
+  // A variant prints what it changes, so a final value it does not print is its base's:
+  // "Otherwise, fireblood dwarves are identical to the dwarves described in the Player's
+  // Handbook" (dragon_magic L572-573), "standard dwarves become shield dwarves"
+  // (forgotten_realms_campaign_setting L1190-1192), "Scrags use all information from
+  // the troll class" (savage_species L21180). Unearthed Arcana's variants print every
+  // final value, so they keep their own. Before this, 31 variants showed no ability
+  // adjustments, size or speed where they had none of their own: a Lightfoot Halfling
+  // was Medium with no Dex bonus (report r-mc-race-swap-na, 2026-11-19).
+  function inheritFinal(own, fromBase) {
+    const absent = own == null || own === '' || (Array.isArray(own) && !own.length);
+    return absent ? (fromBase == null ? own : fromBase) : own;
   }
 
   // Variant senses are FULL-when-present, not additive: every UA variant
@@ -936,28 +966,33 @@
     return null;
   }
 
-  // The natural armor the CURRENT race grants, read from the DB by the name in
-  // #char-race, not from #ac-natural. That field is shared: it also holds
-  // monster-class NA, template NA and whatever the player typed (an amulet's
-  // enhancement bonus). A use-higher rule ("a lich has +5 natural armor or the
-  // base creature's, whichever is better") must compare against the CREATURE's
-  // natural armor only (Ryan, 2026-11-04, on Kell: 3 from the mind flayer plus 4
-  // that stack). Ownership markers do not survive a save/load, so the value is
-  // re-derived from the entry, by the same rule onRaceChosen applies at 4a.
-  // 0 when #char-race names no race (a monster class sets it to e.g. "Mind
-  // Flayer (Monster Class)", whose NA is the class's own appliedNA).
+  // The natural armor the CURRENT race contributes, not read off #ac-natural. That
+  // field is shared: it also holds monster-class NA, template NA and whatever the
+  // player typed (an amulet's enhancement bonus). A use-higher rule ("a lich has +5
+  // natural armor or the base creature's, whichever is better") must compare against
+  // the CREATURE's natural armor only (Ryan, 2026-11-04, on Kell: 3 from the mind
+  // flayer plus 4 that stack). It is the share the race actually added (`applied`,
+  // saved with the character; an older save re-derives it from the entry by the rule
+  // onRaceChosen applies at 4a), so a typed name that matches no race, or a later DB
+  // fix to the race, cannot move it. 0 with no race.
   function racialNaturalArmor() {
-    const el = document.getElementById('char-race');
-    if (!el) return 0;
-    const key = String(el.value || '').trim().toLowerCase()
+    return contribution().naturalArmor || 0;
+  }
+
+  // The natural armor and size a race gives, by name, by the same rules onRaceChosen
+  // applies (4a and 2). {naturalArmor: 0, size: null} for a name that is no race.
+  function raceFacts(name) {
+    const none = { naturalArmor: 0, size: null };
+    if (!(window.DB && DB.isLoaded && DB.isLoaded())) return none;
+    const key = String(name || '').trim().toLowerCase()
       .replace(/\s*\(3\.0\)\s*$/, '')
       .replace(/\s*\(3\.5\)\s*$/, '');
     const raceId = raceIndex.get(key);
-    if (raceId === undefined) return 0;
-    const row = DB.queryOne('SELECT data FROM entry WHERE id = ?', [raceId]);
-    if (!row) return 0;
+    if (raceId === undefined) return none;
+    const row = DB.queryOne('SELECT creature_size, data FROM entry WHERE id = ?', [raceId]);
+    if (!row) return none;
     let parsed = {};
-    try { parsed = JSON.parse(row.data || '{}'); } catch (e) { return 0; }
+    try { parsed = JSON.parse(row.data || '{}'); } catch (e) { return none; }
     const baseParsed = resolveVariantBase(parsed);
     const structured = (typeof parsed.natural_armor === 'number')
       ? parsed.natural_armor
@@ -965,8 +1000,87 @@
           ? baseParsed.data.natural_armor : null);
     const na = (structured != null) ? structured
       : naturalArmorFromBonuses(mergeBonuses(parsed.bonuses, baseParsed && baseParsed.data.bonuses));
-    return (typeof na === 'number' && na > 0) ? na : 0;
+    return {
+      naturalArmor: (typeof na === 'number' && na > 0) ? na : 0,
+      size: inheritFinal(row.creature_size || parsed.size || null, baseParsed && baseParsed.size),
+    };
   }
+
+  // ---- What the race put into SHARED fields ----
+  // #ac-natural is a sum: the race's natural armor, each monster class's, each
+  // template's and whatever stacks on top (an amulet's enhancement bonus). Classes and
+  // templates add and take back their own share. The race used to write and clear the
+  // whole field, so a race change wiped a monster class's share: race Ogre, class Ogre
+  // 6, then race "Ogre (Monster Class)" read 0 where it should read 5, and -5 once the
+  // class was removed (report r-mc-race-swap-na). Now the race adds its share and a
+  // change takes back exactly that. #char-size is one value, not a sum, so the race
+  // records the size it wrote and resets the field only while the field still holds it
+  // and no monster class owns it.
+  // Saved as `_raceContribution`. A save from before that reads its race's own values,
+  // which is the assumption ClassPicker.creatureNaturalArmor already makes.
+  let applied = null;          // {naturalArmor, size}, or null until known
+  let appliedFromName = '';    // the race to derive `applied` from while it is null
+  function contribution() {
+    if (!applied) {
+      const facts = raceFacts(appliedFromName);
+      // Not cached before the DB is ready: it would read as "no race".
+      if (!(window.DB && DB.isLoaded && DB.isLoaded())) return facts;
+      applied = facts;
+    }
+    return applied;
+  }
+  function addToNaturalArmor(delta) {
+    const el = document.getElementById('ac-natural');
+    if (!el || !delta) return;
+    el.value = String((parseInt(el.value, 10) || 0) + delta);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  // The size the race holds the field with now, or null: what class-picker may take
+  // over for a monster class.
+  function appliedSize() {
+    const s = contribution().size;
+    const el = document.getElementById('char-size');
+    return (s && el && el.value === s) ? s : null;
+  }
+  // A monster class gave the field back (it was removed): the race's size again, or
+  // Medium when the race has none.
+  function reapplySize() {
+    const el = document.getElementById('char-size');
+    if (!el) return;
+    const raceEl = document.getElementById('char-race');
+    const size = raceFacts(raceEl ? raceEl.value : '').size;
+    const want = size || 'Medium';
+    if (el.value !== want) {
+      el.value = want;
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    contribution().size = size || null;
+  }
+
+  // Installed at module load, not on DB.ready (save-stability rule 8).
+  (function installContributionHooks() {
+    if (typeof Character === 'undefined' || Character._raceContribHooked) return;
+    Character._raceContribHooked = true;
+    const origCollect = Character.collectData;
+    const origLoad = Character.loadData;
+    Character.collectData = function () {
+      const out = origCollect.apply(this, arguments) || {};
+      const raceEl = document.getElementById('char-race');
+      if (applied && raceEl && String(raceEl.value || '').trim()) {
+        out._raceContribution = { natural_armor: applied.naturalArmor || 0,
+                                  size: applied.size || null };
+      }
+      return out;
+    };
+    Character.loadData = function (data) {
+      const ret = origLoad.apply(this, arguments);
+      const c = data && data._raceContribution;
+      applied = (c && typeof c === 'object')
+        ? { naturalArmor: Number(c.natural_armor) || 0, size: c.size || null } : null;
+      appliedFromName = (data && data['char-race']) || '';
+      return ret;
+    };
+  })();
 
   // The current race's spell resistance at the character's CURRENT levels —
   // pulled, never pushed, so it is right after a load, a level-up or a class
@@ -1156,10 +1270,19 @@
         el.dispatchEvent(new Event('input', { bubbles: true }));
       }
     });
-    // Natural armor we applied for a monster race (race-owned only — a
-    // manual / equipment / monster-class value has no RACE_OWN marker and
-    // survives). 0 is the unset default for #ac-natural.
-    raceClearOwned('ac-natural', '0', 'input');
+    // Take back exactly the natural armor and size the race put in (see `applied`):
+    // a monster class's, a template's or a typed share of #ac-natural survives, and
+    // so does a size a monster class owns or the player changed.
+    const was = contribution();
+    addToNaturalArmor(-(was.naturalArmor || 0));
+    const sizeEl = document.getElementById('char-size');
+    if (was.size && sizeEl && sizeEl.value === was.size && !sizeEl.dataset.fromClass) {
+      sizeEl.value = 'Medium';
+      sizeEl.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    applied = { naturalArmor: 0, size: null };
+    const naEl = document.getElementById('ac-natural');
+    if (naEl) delete naEl.dataset[RACE_OWN];   // the marker the old writer left
     // Structured defenses we applied (race-owned only — manual SR/DR survives).
     raceClearOwned('spell-resistance', '', 'input');
     raceClearOwned('damage-reduction', '', 'input');
@@ -1567,6 +1690,7 @@
     resetWrites, applyByName: onRaceChosen, variantBaseName, getActiveSkillBonuses,
     getActiveSaveBonuses, getActiveACBonuses, getActiveSpeedBonuses,
     getActiveSenses, formatSenses, racialNaturalArmor, racialSpellResistance,
+    appliedSize, reapplySize,
   };
 
   // Wait for DB to load, then init.
