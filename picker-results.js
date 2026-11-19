@@ -277,5 +277,40 @@
     return { render, clear, el: div };
   }
 
-  window.PickerResults = { attach };
+  // "Match the level tab" (report rmtuov8in-1m9o). Adds a small tick under a
+  // picker bar's Level filter; while it is ticked, the filter follows the
+  // panel's ACTIVE level tab — click 3rd, the list is 3rd-level spells (or
+  // powers, or maneuvers: all three panels share `.spell-level-tab[data-level]`).
+  // A typed level still works; the next tab click replaces it. Off by default
+  // and per-picker, so nothing about an existing panel changes until asked.
+  function followLevelTab(panel, levelInput) {
+    if (!panel || !levelInput || levelInput.dataset.followWired) return;
+    levelInput.dataset.followWired = '1';
+    const field = levelInput.closest('.field') || levelInput.parentElement;
+    const label = document.createElement('label');
+    label.className = 'picker-follow-tab';
+    label.title = 'Keep the Level filter on whichever level tab is open below';
+    label.innerHTML = '<input type="checkbox" class="picker-follow-tab-cb"> tab';
+    field.appendChild(label);
+    const cb = label.querySelector('input');
+    const sync = () => {
+      if (!cb.checked) return;
+      const active = panel.querySelector('.spell-level-tab.active');
+      const lvl = active ? active.dataset.level : '';
+      if (!/^\d+$/.test(String(lvl))) return;    // invocation grades aren't levels
+      if (levelInput.value === lvl) return;
+      levelInput.value = lvl;
+      levelInput.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    cb.addEventListener('change', () => {
+      if (cb.checked) sync();
+      else { levelInput.value = ''; levelInput.dispatchEvent(new Event('input', { bubbles: true })); }
+    });
+    // After the panel's own click handler has moved `.active`.
+    panel.addEventListener('click', (ev) => {
+      if (ev.target.closest && ev.target.closest('.spell-level-tab')) setTimeout(sync, 0);
+    });
+  }
+
+  window.PickerResults = { attach, followLevelTab };
 })();

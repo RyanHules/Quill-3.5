@@ -560,6 +560,9 @@
 
     classSel.addEventListener('change', () => { refresh(); updateInfo(); });
     lvlIn.addEventListener('input',    () => { refresh(); updateInfo(); });
+    if (typeof PickerResults !== 'undefined' && PickerResults.followLevelTab) {
+      PickerResults.followLevelTab(panel, lvlIn);
+    }
     if (displaySel) displaySel.addEventListener('change', () => { refresh(); updateInfo(); });
     // pwrIn input: refresh BOTH the info panel AND the chip wall —
     // typing in the power name narrows the chips by substring match.

@@ -358,6 +358,19 @@ textarea {
 
 .synergy-detail { font-size: 0.6rem;color: #81c784;padding-left: 0.5rem;}
 
+/* "Match the level tab" tick under a picker bar's Level filter. */
+.picker-follow-tab {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  margin-top: 0.1rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.picker-follow-tab input { margin: 0; }
+
 /* The ☰ panel's full synergy list (both directions, live or not). */
 .synergy-ref {
   font-size: 0.7rem;

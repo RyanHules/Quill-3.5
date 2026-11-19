@@ -7611,6 +7611,28 @@
     await newCharacter();
   });
 
+  regression('RQ15: a picker\'s Level filter can follow the open level tab', async () => {
+    // Report rmtuov8in-1m9o.
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 10, CON: 10, INT: 16, WIS: 10, CHA: 10 });
+    await applyClass('Wizard', 5);
+    const panel = expectExists('#caster-0', 'wizard panel');
+    const lvl = panel.querySelector('.sp-level');
+    const cb = panel.querySelector('.picker-follow-tab-cb');
+    if (!cb) fail('RQ15: no follow-tab tick beside the Level filter');
+    expect(lvl.value, '', 'RQ15: off by default — nothing changes until asked');
+    cb.checked = true;
+    cb.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(lvl.value, '0', 'RQ15: ticking it takes the open tab (cantrips)');
+    panel.querySelector('.spell-level-tab[data-level="3"]').click();
+    await wait(50);
+    expect(lvl.value, '3', 'RQ15: a tab click moves the filter');
+    cb.checked = false;
+    cb.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(lvl.value, '', 'RQ15: unticking clears it');
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();
