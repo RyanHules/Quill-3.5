@@ -7468,6 +7468,30 @@
     await newCharacter();
   });
 
+  regression('RQ10: Double Chakra (totem) — the SECOND bound soulmeld gets the totemist bonus too', async () => {
+    // Report rmtllhmrf-d5ri. GR18 pins the first totem soulmeld only.
+    await newCharacter();
+    set('char-level', '2');
+    await applyClass('Totemist', 2);
+    const details = document.querySelector('.slot-totem details');
+    if (details) details.open = true;
+    const tick = (id, v) => { const el = $(`#${id}`); el.checked = v;
+      el.dispatchEvent(new Event('change', { bubbles: true })); };
+    set('totem-sm-name', 'Girallon Arms');
+    tick('totem-sm-bound', true);
+    tick('totem-sm-double', true);
+    set('totem-sm2-name', 'Lamia Belt');
+    await wait(200);
+    const p2 = () => $$('#totem-essentia-pips-2 .essentia-pip').length;
+    expect(p2(), 1, 'RQ10: occupying without binding — the ordinary ceiling');
+    tick('totem-sm2-bound', true);
+    await wait(200);
+    expect(p2(), 2, 'RQ10: bound to the totem chakra — +1 at 2nd, like the first');
+    expect($('#totem-cap-bonus-note-2').hidden, false, 'RQ10: and the second slot says so');
+    await newCharacter();
+  });
+
+  // A magic item row with a typed name, through the real Possessions UI.
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

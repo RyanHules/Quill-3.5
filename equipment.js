@@ -707,7 +707,7 @@ const Equipment = (function () {
             <label class="mi-toggle"><input type="checkbox" id="totem-sm2-bound"> Bound</label>
           </div>
           <div class="slot-sm-fields">
-            <div class="field field-sm"><label>Extra Capacity</label><input type="number" id="totem-sm2-extra-cap" min="0" value="0"></div>
+            <div class="field field-sm"><label>Extra Capacity</label><input type="number" id="totem-sm2-extra-cap" min="0" value="0"><span id="totem-cap-bonus-note-2" class="sm-cap-note" hidden></span></div>
           </div>
           <div class="slot-sm-info" hidden>
             <div class="slot-sm-info-view"></div>
@@ -1042,16 +1042,24 @@ const Equipment = (function () {
   // slot can earn. Worth showing rather than silently handing out a pip: a
   // capacity that changes when you tick Bound looks like a bug unless the
   // sheet says which class feature did it.
+  // Both totem soulmelds get the note: with Double Chakra on the totem, the
+  // second one earns the same bonus once it is BOUND (MoI: two soulmelds "can
+  // occupy (and be bound to) that chakra"), and it used to earn it silently
+  // (report rmtllhmrf-d5ri).
   function updateTotemCapacityNote() {
-    const note = $("#totem-cap-bonus-note");
+    renderTotemNote($("#totem-cap-bonus-note"), "#totem-sm-name", "#totem-sm-bound");
+    renderTotemNote($("#totem-cap-bonus-note-2"), "#totem-sm2-name", "#totem-sm2-bound",
+      !$("#totem-sm-double")?.checked);
+  }
+  function renderTotemNote(note, nameSel, boundSel, suppress) {
     if (!note) return;
     const parts = [];
-    const totem = (typeof ClassPicker !== "undefined"
+    const totem = (!suppress && typeof ClassPicker !== "undefined"
       && typeof ClassPicker.getTotemChakraCapacityBonus === "function"
-      && $("#totem-sm-bound")?.checked)
+      && $(boundSel)?.checked)
       ? ClassPicker.getTotemChakraCapacityBonus() : 0;
     if (totem > 0) parts.push(`+${totem} totem chakra`);
-    if (/necrocarnum/i.test(String($("#totem-sm-name")?.value || ""))
+    if (!suppress && /necrocarnum/i.test(String($(nameSel)?.value || ""))
         && typeof ClassPicker !== "undefined"
         && typeof ClassPicker.getNecrocarnumCapacityBonus === "function") {
       const necro = ClassPicker.getNecrocarnumCapacityBonus();
