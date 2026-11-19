@@ -2689,10 +2689,16 @@
         lines.push(`<b>Spellcasting:</b> ${escapeHtml(parts.join(' · '))}`);
     }
     const progs = [];
-    if (d.bab_progression)  progs.push(`BAB: ${d.bab_progression}`);
-    if (d.fort_progression) progs.push(`Fort: ${d.fort_progression}`);
-    if (d.ref_progression)  progs.push(`Ref: ${d.ref_progression}`);
-    if (d.will_progression) progs.push(`Will: ${d.will_progression}`);
+    // An epic prestige class has none of its own (ELH p.24): say what it uses instead.
+    if (d.bab_progression === 'epic') {
+      lines.push('<b>Progressions:</b> epic: the epic attack and save bonuses by ' +
+        'character level (ELH Table 1-1)');
+    } else {
+      if (d.bab_progression)  progs.push(`BAB: ${d.bab_progression}`);
+      if (d.fort_progression) progs.push(`Fort: ${d.fort_progression}`);
+      if (d.ref_progression)  progs.push(`Ref: ${d.ref_progression}`);
+      if (d.will_progression) progs.push(`Will: ${d.will_progression}`);
+    }
     if (progs.length)
       lines.push(`<b>Progressions:</b> ${escapeHtml(progs.join(' · '))}`);
     // Canonical DB field is `weapon_armor_proficiencies` (plural); the

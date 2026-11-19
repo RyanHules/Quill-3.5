@@ -7203,7 +7203,9 @@
       'PC1: Illithid Savant 10 / Fighter 2 keeps its extra Fort');
 
     // Past the table there is no printed row, and a level that fits changes nothing.
-    expect(mcKey(P(mcEntry('Fighter', MC_PHB, 25))), '25/14/8/8', 'PC1: Fighter 25 past its table');
+    // Fighter 25 is +20 base attack and +3 epic, saves +12/+6/+6 and +2 epic (ELH Table
+    // 1-1). Until 2026-11-19 this read 25/14/8/8: the good formula run past 20th.
+    expect(mcKey(P(mcEntry('Fighter', MC_PHB, 25))), '23/14/8/8', 'PC1: Fighter 25 past its table');
     expect(mcKey(P(mcEntry('Illithid Savant', MC_SS, 9))), '4/3/3/6', 'PC1: Illithid Savant 9 is on the formula');
     // In the preview too.
     set('class-lookup', 'Illithid Savant');
@@ -7954,6 +7956,42 @@
     await applyClass('Drow Racial Class', 4);
     await wait(200);
     expect($('#spell-resistance').value, '13', 'RQ24: 11 + class level 2');
+    await newCharacter();
+  });
+
+  regression('RQ25: past 20th level, every class gives the epic bonuses instead', async () => {
+    // Report r-elh-epic-labels. Base attack and saves stop at character level 20; each
+    // level after that gives +1 attack at odd levels and +1 saves at even ones
+    // (epic_level_handbook L466-485, Table 1-1). Epic prestige classes are that rule
+    // (L2590-2594); the DB labelled them "poor", which gave saves +1 per 3 levels.
+    const bab = () => $('#bab-1').value;
+    const saves = () => ['#fort-base', '#ref-base', '#will-base'].map(s => $(s).value).join('/');
+    const iter = () => ['#bab-2', '#bab-3', '#bab-4']
+      .map(s => ($(s).style.display === 'none' ? '-' : $(s).textContent)).join('/');
+    await newCharacter();
+    await applyClass('Fighter', 20);
+    expect(`${bab()} ${saves()}`, '20 12/6/6', 'RQ25: control: Fighter 20');
+    await applyClass('Fighter', 22);
+    expect(`${bab()} ${saves()}`, '21 13/7/7', 'RQ25: Fighter 22 is +20 +1 epic, saves +1');
+    await newCharacter();
+    await applyClass('Fighter', 20);
+    await applyClass('Legendary Dreadnought', 4);
+    expect(`${bab()} ${saves()}`, '22 14/8/8', 'RQ25: Fighter 20 / Legendary Dreadnought 4');
+    // The epic bonus adds no attacks (L483-484): wizard 30 is +15/+10.
+    await newCharacter();
+    await applyClass('Wizard', 30);
+    expect(`${bab()} ${iter()}`, '15 10/-/-', 'RQ25: Wizard 30 attacks twice');
+    // Gestalt: one epic bonus per character level, not one per side.
+    await newCharacter();
+    ClassPicker.setGestalt(true);
+    ClassPicker.setActiveSide('A'); await applyClass('Fighter', 22);
+    ClassPicker.setActiveSide('B'); await applyClass('Wizard', 22);
+    await wait(150);
+    expect(`${bab()} ${saves()}`, '21 13/7/13', 'RQ25: Fighter 22 // Wizard 22');
+    // The DB says what the class is.
+    const row = DB.queryOne("SELECT json_extract(data, '$.fort_progression') AS f FROM entry "
+      + "WHERE type = 'prc' AND name = 'Legendary Dreadnought'");
+    expect(row && row.f, 'epic', 'RQ25: the class is labelled epic, not poor');
     await newCharacter();
   });
 

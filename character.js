@@ -786,14 +786,19 @@ const Character = (function () {
     $("#init-total").textContent = fmt(initDex + expr($("#init-misc").value) + initStacked);
     renderSituationalInit(bonuses.initiativeSituational || []);
 
-    // BAB boxes (4 iterative attacks: highest, -5, -10, -15)
+    // BAB boxes (4 iterative attacks: highest, -5, -10, -15). Past 20th level #bab-1
+    // includes the epic attack bonus, which counts for everything "except for gaining
+    // additional attacks" (epic_level_handbook L483-484), so the count comes from the
+    // base without it: a wizard 30 has +15/+10, not +15/+10/+5.
     const bab1 = int($("#bab-1").value);
+    const CP = window.ClassPicker;
+    const epicAtk = (CP && typeof CP.epicBonuses === "function") ? CP.epicBonuses().attack : 0;
     for (let n = 2; n <= 4; n++) {
       const val = bab1 - (n - 1) * 5;
       const el = $(`#bab-${n}`);
       const sep = $(`#bab-sep-${n}`);
       const plus = $(`#bab-plus-${n}`);
-      if (val > 0) {
+      if (val > 0 && bab1 - epicAtk - (n - 1) * 5 > 0) {
         el.textContent = val;
         el.style.display = "";
         if (sep) sep.style.display = "";

@@ -4161,8 +4161,10 @@ test('metamagic: level_adjustment values are integer 0-9 or "variable"', (db) =>
 
 test('class-picker: progression values are in canonical set', (db) => {
   // 'none' is Survivor: its table prints BAB +0 at every level (savage_species L9447-9454).
-  const VALID_BAB = new Set(['good', 'average', 'poor', 'none']);
-  const VALID_SAVE = new Set(['good', 'poor']);
+  // 'epic' is an epic prestige class: no progression of its own, the epic bonuses by
+  // character level instead (ELH p.24; class-picker's epicSplit). Report r-elh-epic-labels.
+  const VALID_BAB = new Set(['good', 'average', 'poor', 'none', 'epic']);
+  const VALID_SAVE = new Set(['good', 'poor', 'epic']);
   const rows = execAll(db,
     "SELECT name, " +
     "json_extract(data, '$.bab_progression')  AS bab, " +
@@ -7724,6 +7726,22 @@ test('racial class: the printed Class Level column is in the table (report r-rac
   // Races of the Dragon's draconic variant prints no such column.
   assert(Object.values(col('Variant: Draconic Racial Class')).every(v => v == null),
     'the Draconic Racial Class has no Class Level column to carry');
+});
+
+test('epic prestige classes are labelled epic, not poor (report r-elh-epic-labels)', (db) => {
+  // ELH p.24 (epic_level_handbook L2590-2594): their BAB and saves are the epic bonuses
+  // by character level, which class-picker's epicSplit computes. Nine in ELH, two in
+  // the Player's Guide to Faerun.
+  const rows = execAll(db, "SELECT name, source FROM entry WHERE type = 'prc' AND "
+    + "json_extract(data, '$.bab_progression') = 'epic' AND "
+    + "json_extract(data, '$.fort_progression') = 'epic' AND "
+    + "json_extract(data, '$.ref_progression') = 'epic' AND "
+    + "json_extract(data, '$.will_progression') = 'epic'");
+  const names = rows.map(r => r.name).sort();
+  assert(names.length === 11, `expected 11 epic prestige classes, got ${names.length}: ${names}`);
+  for (const n of ['Legendary Dreadnought', 'Netherese Arcanist', 'Spellfire Hierophant']) {
+    assert(names.includes(n), `${n} is not labelled epic`);
+  }
 });
 
 test('race-picker: natural armor and size are a recorded share, not the whole field', () => {

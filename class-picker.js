@@ -1232,25 +1232,69 @@
   // What a class's printed row says beyond its labels, for a class that pools by level.
   // An unresolved row has no table to read, and the label on the row being read is the
   // class's own: an ACF that overrides a progression changes the pool, not the book.
-  function ordinaryOffset(entry) {
+  // `atLevel` is the level the class's own progression reaches, which is lower than its
+  // level when some of its levels are epic (epicSplit).
+  function ordinaryOffset(entry, atLevel) {
     if (!entry || !entry.classId || entry.racialHD || entry._unhydrated || !entry.prog) return null;
+    const level = atLevel == null ? entry.level : atLevel;
+    if (!(level >= 1)) return null;
     const row = fetchClassTable(entry.classId)
-      .find(r => r && Number(r.level) === Number(entry.level));
-    return row ? DND35.printedOffset(row, entry.level, entry.prog) : null;
+      .find(r => r && Number(r.level) === Number(level));
+    return row ? DND35.printedOffset(row, level, entry.prog) : null;
   }
 
   // What the printed tables say beyond the formulas: a handful of cells across the DB,
   // listed in test_pickers. Without this they are one off the book, or in Survivor's
   // case a whole progression off. The printed number wins (Ryan, 2026-10-31).
-  function printedOffsets(entries) {
+  function printedOffsets(entries, epicPerEntry) {
     const off = { bab: 0, fort: 0, ref: 0, will: 0 };
     for (const e of (entries || [])) {
       const pool = monsterPool(e);
-      const o = pool ? pool.at(e.level).offset : ordinaryOffset(e);
+      const epicN = (epicPerEntry && epicPerEntry.get(e)) || 0;
+      const o = pool ? pool.at(e.level).offset : ordinaryOffset(e, (e.level || 0) - epicN);
       if (!o) continue;
       off.bab += o.bab; off.fort += o.fort; off.ref += o.ref; off.will += o.will;
     }
     return off;
+  }
+
+  // ── Epic levels (Epic Level Handbook p.6) ──
+  // "Your base save bonus does not increase after your character level reaches 20th",
+  // and nor does base attack: each class level after that gives the epic bonus instead,
+  // +1 on attacks at every odd level and +1 on saves at every even one
+  // (epic_level_handbook L466-485, Table 1-1 L521-531), "regardless of the method by
+  // which you achieve 21st level" (L441-443). An epic prestige class is that rule, not
+  // a progression of its own: "base save and attack bonus progressions are replaced by
+  // epic save and attack bonus progressions" (L2590-2594). The DB labels those classes
+  // "epic", which counts nothing in levelGroups (report r-elh-epic-labels, 2026-11-19).
+  // Before this, every class ran its own formula past 20th: Fighter 22 was +22 where
+  // the book gives +21, and the epic prestige classes' invented "poor" saves gave +1 per
+  // 3 levels where the book gives +1 per 2.
+  // Racial and monster-class Hit Dice keep their own progression (a great wyrm's base
+  // attack is its Hit Dice). Levels count in the order the classes were applied, and
+  // only those that grant a Hit Die, as character level does (levelsWithoutHitDice).
+  // The epic attack bonus does not add attacks (L483-484): character.js counts
+  // iterative attacks without it (epicBonuses).
+  const EPIC_AFTER = 20;
+  function epicSplit(entries) {
+    const perEntry = new Map();
+    let pos = 0, attack = 0, save = 0;
+    for (const e of (entries || [])) {
+      const pool = monsterPool(e);
+      const replaced = fractionalDieReplaced(pool, entries);
+      const creature = !!(e.racialHD || pool);
+      let n = 0;
+      for (let i = 1; i <= (e.level || 0); i++) {
+        if (replaced || (pool && !pool.at(i).gained)) continue;
+        pos++;
+        if (pos > EPIC_AFTER && !creature) {
+          n++;
+          if (pos % 2) attack++; else save++;
+        }
+      }
+      if (n) perEntry.set(e, n);
+    }
+    return { perEntry, attack, save };
   }
 
   // ── Racial classes fold in the standard levels they grant ──
@@ -1291,7 +1335,13 @@
     return racialClassStandingOf(pickedClasses);
   }
 
-  function levelGroups(entries) {
+  // The epic bonuses in the current totals, for the iterative-attack count.
+  function epicBonuses() {
+    const t = gestalt ? gestaltTotals(pickedClasses, pickedClassesB) : aggregateTotals(pickedClasses);
+    return { attack: t.epicAttack || 0, save: t.epicSave || 0 };
+  }
+
+  function levelGroups(entries, epicPerEntry) {
     const g = {
       bab:  { good: 0, avg: 0, poor: 0 },
       fort: { good: 0, poor: 0 },
@@ -1300,7 +1350,7 @@
     };
     for (const e of entries) {
       const pool = monsterPool(e);
-      const lvl = !pool ? e.level
+      const lvl = !pool ? e.level - ((epicPerEntry && epicPerEntry.get(e)) || 0)
         : fractionalDieReplaced(pool, entries) ? 0
         : pool.at(e.level).hd;
       const p = progFor(e);
@@ -1363,13 +1413,15 @@
   function aggregateTotals(entries) {
     let lvl = 0;
     for (const e of entries) lvl += e.level;
-    const g = levelGroups(entries);
+    const epic = epicSplit(entries);
+    const g = levelGroups(entries, epic.perEntry);
     const t = totalsFromGroups(g, useFractional);
-    const o = printedOffsets(entries);
+    const o = printedOffsets(entries, epic.perEntry);
     const rc = racialClassStandingOf(entries);
-    return { bab: t.bab + o.bab, fort: t.fort + o.fort,
-             ref: t.ref + o.ref, will: t.will + o.will,
-             lvl: lvl - (rc ? rc.folded : 0) };
+    return { bab: t.bab + o.bab + epic.attack, fort: t.fort + o.fort + epic.save,
+             ref: t.ref + o.ref + epic.save, will: t.will + o.will + epic.save,
+             lvl: lvl - (rc ? rc.folded : 0),
+             epicAttack: epic.attack, epicSave: epic.save };
   }
 
   // ── Gestalt synthesis (UA p.72-73) ───────────────────────────────────
@@ -1386,13 +1438,15 @@
     const out = [];
     for (const e of (entries || [])) {
       const p = progFor(e);          // ACF save overrides apply on both tracks
+      const pool = monsterPool(e);
       const cat = {
         bab:  babCategory(p.bab),
         fort: saveCategory(p.fort),
         ref:  saveCategory(p.ref),
         will: saveCategory(p.will),
+        // Racial or monster-class Hit Dice keep their progression past 20th (epicSplit).
+        creature: !!(e.racialHD || pool),
       };
-      const pool = monsterPool(e);
       const replaced = fractionalDieReplaced(pool, entries);
       const n = e.level || 0;
       for (let i = 0; i < n; i++) {
@@ -1425,26 +1479,38 @@
       ref:  { good: 0, poor: 0 },
       will: { good: 0, poor: 0 },
     };
+    // Epic levels are counted per character level (epicSplit): past 20th, a level where
+    // either side is a class level gives the epic bonus, once, and no progression.
+    let pos = 0, epicAttack = 0, epicSave = 0;
     for (let i = 0; i < n; i++) {
       const a = ea[i] || {}, b = eb[i] || {};
+      const liveA = 'bab' in a, liveB = 'bab' in b;
+      if (liveA || liveB) pos++;
+      if (pos > EPIC_AFTER && ((liveA && !a.creature) || (liveB && !b.creature))) {
+        if (pos % 2) epicAttack++; else epicSave++;
+        continue;
+      }
       const bab  = betterCat(a.bab,  b.bab,  BAB_RANK);  if (bab)  g.bab[bab]++;
       const fort = betterCat(a.fort, b.fort, SAVE_RANK); if (fort) g.fort[fort]++;
       const ref  = betterCat(a.ref,  b.ref,  SAVE_RANK); if (ref)  g.ref[ref]++;
       const will = betterCat(a.will, b.will, SAVE_RANK); if (will) g.will[will]++;
     }
     const t = totalsFromGroups(g, useFractional);
+    t.bab += epicAttack; t.fort += epicSave; t.ref += epicSave; t.will += epicSave;
+    const epicOf = (side) => epicSplit(side).perEntry;
     if (ea.length && eb.length) {
       // A printed number above the formula is still that side's number, and UA
       // says to take the better: Minotaur 2 // Wizard 2 keeps its printed Fort +1.
       // A number BELOW the formula (Mohrg 11) gives way to the synthesis.
       for (const side of [sideA, sideB]) {
-        const o = printedOffsets(side);
+        const o = printedOffsets(side, epicOf(side));
         for (const k of ['bab', 'fort', 'ref', 'will']) {
           if (o[k] > 0) t[k] = Math.max(t[k], aggregateTotals(side)[k]);
         }
       }
     } else {
-      const o = printedOffsets((sideA || []).concat(sideB || []));
+      const both = (sideA || []).concat(sideB || []);
+      const o = printedOffsets(both, epicOf(both));
       for (const k of ['bab', 'fort', 'ref', 'will']) t[k] += o[k];
     }
     const foldA = racialClassStandingOf(sideA || []);
@@ -1452,7 +1518,7 @@
     return { bab: t.bab, fort: t.fort, ref: t.ref, will: t.will,
              lvl: Math.max(ea.length - (foldA ? foldA.folded : 0),
                            eb.length - (foldB ? foldB.folded : 0)),
-             lenA: ea.length, lenB: eb.length };
+             lenA: ea.length, lenB: eb.length, epicAttack, epicSave };
   }
 
   function applyAggregatesToSheet() {
@@ -4864,8 +4930,14 @@
         } catch (e) { /* malformed JSON — skip */ }
       }
     }
-    bits.push(`<b>BAB:</b> +${bab}`);
-    bits.push(`<b>Saves:</b> Fort +${fort}, Ref +${ref}, Will +${will}`);
+    if (String(cls.bab_progression || '').toLowerCase() === 'epic') {
+      // An epic prestige class has no progression of its own (epicSplit).
+      bits.push('<b>BAB and saves:</b> the epic bonuses, by character level ' +
+        '(+1 attack at each odd level past 20th, +1 saves at each even one; ELH Table 1-1)');
+    } else {
+      bits.push(`<b>BAB:</b> +${bab}`);
+      bits.push(`<b>Saves:</b> Fort +${fort}, Ref +${ref}, Will +${will}`);
+    }
 
     // Weapon/armor proficiencies. Fetched per-render (not in the
     // class index) to keep the index lean — same pattern as the
@@ -7492,6 +7564,8 @@
     // A racial class's level, the standard levels it has granted and its class level
     // (race-picker's "11 + class level" SR reads it), or null.
     racialClassStanding,
+    // The epic attack and save bonuses inside #bab-1 / the base saves (ELH p.6).
+    epicBonuses,
     isGestalt: () => gestalt,
     setGestalt: apiSetGestalt,
     setActiveSide: apiSetActiveSide,
