@@ -2837,6 +2837,15 @@ const Spells = (function () {
       const panel = cb.closest("[data-caster-type]");
       if (list && panel) updatePreparedCount(panel, int(list.dataset.lvl), null);
     });
+    // Mysteries and spell-like abilities are per-day too (report
+    // rmwg1c0u8-7pm5). Each module owns its own reset, which its panel's
+    // Reset button also calls, so the two can never disagree.
+    if (typeof Shadowcaster !== "undefined" && Shadowcaster.resetUses) {
+      $$("[data-caster-type='shadowcaster']").forEach((p) => Shadowcaster.resetUses(p));
+    }
+    if (typeof SLA !== "undefined" && SLA.resetUses) {
+      $$("[data-caster-type='sla']").forEach((p) => SLA.resetUses(p));
+    }
     recalc();
   }
   function recalcEpicAndBinding() {

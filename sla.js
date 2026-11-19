@@ -229,11 +229,16 @@ const SLA = (function () {
       list.appendChild(entry);
       wireEntry(entry);
     });
-    panel.querySelector(".sla-reset-all")?.addEventListener("click", () => {
-      panel.querySelectorAll(".sla-checks").forEach((wrap) => {
-        wrap.dataset.used = 0;
-        wrap.querySelectorAll(".sla-use-check").forEach((cb) => { cb.checked = false; });
-      });
+    panel.querySelector(".sla-reset-all")?.addEventListener("click", () => resetUses(panel));
+  }
+
+  // Clear every SLA's used marks. Shared by the panel's Reset button and the
+  // sheet-wide Rest, which used to skip SLAs entirely (found auditing every
+  // daily tracker for report rmwg1c0u8-7pm5).
+  function resetUses(panel) {
+    panel.querySelectorAll(".sla-checks").forEach((wrap) => {
+      wrap.dataset.used = 0;
+      wrap.querySelectorAll(".sla-use-check").forEach((cb) => { cb.checked = false; });
     });
   }
 
@@ -340,5 +345,5 @@ const SLA = (function () {
     return { slas };
   }
 
-  return { buildHTML, wire, collect, refreshDCs, syncSource, clearSource, clearSourcePrefix };
+  return { buildHTML, wire, collect, refreshDCs, syncSource, clearSource, clearSourcePrefix, resetUses };
 })();

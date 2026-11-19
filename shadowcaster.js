@@ -326,11 +326,17 @@ const Shadowcaster = (function () {
       });
     });
 
-    panel.querySelector(".sh-reset-all").addEventListener("click", () => {
-      panel.querySelectorAll(".sh-myst-checks").forEach((wrap) => {
-        wrap.dataset.used = 0;
-        wrap.querySelectorAll(".sh-use-check").forEach((cb) => { cb.checked = false; });
-      });
+    panel.querySelector(".sh-reset-all").addEventListener("click", () => resetUses(panel));
+  }
+
+  // Clear every mystery's used marks. ONE implementation, shared by the
+  // panel's own Reset All Uses button and the sheet-wide Rest (report
+  // rmwg1c0u8-7pm5: mysteries are per-day, so a night's rest restores them
+  // the way it restores spell slots and power points).
+  function resetUses(panel) {
+    panel.querySelectorAll(".sh-myst-checks").forEach((wrap) => {
+      wrap.dataset.used = 0;
+      wrap.querySelectorAll(".sh-use-check").forEach((cb) => { cb.checked = false; });
     });
   }
 
@@ -356,5 +362,5 @@ const Shadowcaster = (function () {
     return caster;
   }
 
-  return { buildHTML, wire, collect, refreshDCs };
+  return { buildHTML, wire, collect, refreshDCs, resetUses };
 })();

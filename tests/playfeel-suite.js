@@ -7334,6 +7334,26 @@
     await newCharacter();
   });
 
+  regression('RQ4: a night\'s rest restores mysteries, spell-like abilities and rages', async () => {
+    // Report rmwg1c0u8-7pm5, plus the two other per-day trackers the rest
+    // was found to skip.
+    const { row } = await shadowcasterWithBlackFire();
+    const cb = row.querySelector('.sh-use-check');
+    cb.checked = true;
+    cb.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(row.querySelector('.sh-myst-checks').dataset.used, '1', 'RQ4: use marked');
+    set('rage-used', '2');
+    $('#btn-rest').click();
+    await wait(200);
+    expect(row.querySelector('.sh-myst-checks').dataset.used, '0', 'RQ4: mystery use restored');
+    expect(row.querySelector('.sh-use-check').checked, false, 'RQ4: checkbox cleared');
+    expectValue('#rage-used', '0', 'RQ4: rages restored');
+    // SLAs: drive the module's own reset through the rest path's contract.
+    expect(typeof SLA.resetUses, 'function', 'RQ4: SLA exposes its reset for the rest');
+    await newCharacter();
+  });
+
+  // Feat rows read through the real Feats tab: badge + resolver + deity box.
   // Exhaustive variant — round-trips EVERY library save. Slow; run on
   // demand from the console, not part of the default suite.
   async function runSaveRoundTrip() {

@@ -1507,6 +1507,21 @@ const Character = (function () {
     if (typeof Spells !== "undefined" && typeof Spells.restAll === "function") {
       Spells.restAll();
     }
+    // Rages are per day too. Found while auditing every daily tracker for
+    // the mysteries-on-rest report (rmwg1c0u8-7pm5): the rest restored
+    // spells and maneuvers but left "Rages Used" where it was. Rounds
+    // Elapsed belongs to a rage that is long over by morning.
+    const rageUsedEl = $("#rage-used");
+    const ragesRestored = int(rageUsedEl?.value);
+    if (rageUsedEl && ragesRestored) {
+      rageUsedEl.value = 0;
+      rageUsedEl.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    const rageRoundsEl = $("#rage-rounds");
+    if (rageRoundsEl && int(rageRoundsEl.value)) {
+      rageRoundsEl.value = 0;
+      rageRoundsEl.dispatchEvent(new Event("input", { bubbles: true }));
+    }
     // No bare recalc() here: Character.recalc takes (getAbilityMod, bonuses)
     // and throws without them. The `input` events dispatched above already
     // bubble to app.js's listener, which runs the full recalcAll pass.
@@ -1519,7 +1534,8 @@ const Character = (function () {
         : "no class levels — set a class to heal");
       if (nlCleared) bits.push(`${nlCleared} nonlethal cleared`);
       if (tmpCleared) bits.push(`${tmpCleared} temp HP cleared`);
-      bits.push("slots/PP/maneuvers restored");
+      if (ragesRestored) bits.push(`${ragesRestored} rage${ragesRestored === 1 ? "" : "s"} restored`);
+      bits.push("slots/PP/maneuvers/mysteries/SLAs restored");
       out.textContent = bits.join(" · ");
       clearTimeout(out._t);
       out._t = setTimeout(() => { out.textContent = ""; }, 8000);
