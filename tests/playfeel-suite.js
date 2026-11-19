@@ -7599,6 +7599,18 @@
     await newCharacter();
   });
 
+  regression('RQ14: a Known spell\'s ⓘ offers the base spell a "functions as" spell points to', async () => {
+    // Report rmtkitahu-bgvh. Greater teleport prints "as teleport, except…"
+    // (the DB names it the PHB way, "Teleport, Greater").
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 10, CON: 10, INT: 18, WIS: 10, CHA: 10 });
+    await applyClass('Wizard', 13);
+    const html = Spells.renderSpellRules('Teleport, Greater');
+    expectIncludes(html, 'lookup-base-ref', 'RQ14: the row ⓘ carries the base reference');
+    expectIncludes(html.toLowerCase(), 'teleport', 'RQ14: …to teleport');
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

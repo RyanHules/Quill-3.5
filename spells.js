@@ -1226,15 +1226,21 @@ const Spells = (function () {
     }
     // Strip a trailing parenthetical (e.g. "Detect Magic (Lesser)" →
     // retry without if the first lookup misses) and try case-insensitive.
-    let row = DB.queryOne(
-      "SELECT id, data FROM entry WHERE type='spell' " +
-      "AND name = :n COLLATE NOCASE LIMIT 1", { ":n": name });
+    // ORDERED by the sheet's source-recency rule (3.5 first, then the newest
+    // book): it used to be `LIMIT 1` with no ORDER BY, so a spell printed in
+    // several books showed whichever row SQLite met first — the same bug the
+    // feat prereq badge had (report rmvtr04s9-76bx).
+    const BY_NAME =
+      "SELECT e.id, e.name, e.source, e.data FROM entry e " +
+      "LEFT JOIN book b ON b.name = e.source " +
+      "WHERE e.type='spell' AND e.name = :n COLLATE NOCASE " +
+      "ORDER BY CASE e.version WHEN '3.5' THEN 0 ELSE 1 END, " +
+      "  b.publication_date DESC LIMIT 1";
+    let row = DB.queryOne(BY_NAME, { ":n": name });
     if (!row) {
       const stripped = name.replace(/\s*\([^)]*\)\s*$/, "").trim();
       if (stripped && stripped !== name) {
-        row = DB.queryOne(
-          "SELECT id, data FROM entry WHERE type='spell' " +
-          "AND name = :n COLLATE NOCASE LIMIT 1", { ":n": stripped });
+        row = DB.queryOne(BY_NAME, { ":n": stripped });
       }
     }
     if (!row) {
@@ -1263,6 +1269,26 @@ const Spells = (function () {
     let html = bits.join(" &nbsp;·&nbsp; ");
     if (d.description) {
       html += `<div style="margin-top:0.4rem">${escapeAttr(d.description)}</div>`;
+    }
+    // "As lesser spirit binding, except…" — the same inline base-spell
+    // reference the spell picker offers, now on the Known / Prepared rows'
+    // ⓘ too (report rmtkitahu-bgvh). The inherited stat block first, then
+    // the collapsed base entry, exactly as the picker builds them.
+    if (window.Lookup && Lookup.renderBaseReference) {
+      const stub = {
+        id: row.id, name: row.name, source: row.source,
+        description: d.description,
+        casting_time: d.casting_time, range: d.range,
+        components: d.components, duration: d.duration,
+        saving_throw: d.saving_throw, spell_resistance: d.spell_resistance,
+        target: d.target, area: d.area, effect: d.effect, school: d.school,
+      };
+      if (Lookup.renderInheritedMeta) {
+        const inherited = Lookup.renderInheritedMeta(stub, "spell");
+        if (inherited) html += inherited;
+      }
+      const baseRef = Lookup.renderBaseReference(stub, "spell");
+      if (baseRef) html += baseRef;
     }
     return html;
   }
