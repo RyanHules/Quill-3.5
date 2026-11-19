@@ -3165,6 +3165,10 @@ tr.gear-stowed .gear-weight {
 .sla-name-wrap { flex: 2; min-width: 180px; } .sla-src-wrap { flex: 1; min-width: 120px; }
 .sla-checks { display: flex; flex-wrap: wrap; gap: 0.2rem; align-items: center; min-width: 60px; padding-bottom: 0.4rem; }
 .sla-checks .sla-use-check { margin: 0; } .sla-unlimited { font-size: 1.4em; color: #8af; } .sla-no-uses { color: #777; }
+/* A source row's printed condition ("deals only sonic damage", "at 9th level"),
+   and a row whose printed level gate the character has not reached yet. */
+.sla-cond { font-size: 0.78rem; color: #9a9; margin: 0.15rem 0 0 0.2rem; font-style: italic; }
+.sla-entry.sla-gated { opacity: 0.5; }
 /* === Print === */
 @media print {
   header, .tabs { position: static; }

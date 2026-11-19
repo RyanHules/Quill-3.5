@@ -504,6 +504,16 @@
         SLA.syncSource('Race: ' + race.name, slaEntries);
       }
     }
+    // Psi-Like Abilities → their own sub-tab, from the structured `psi_likes`
+    // (same row shape as spell_likes; DB 2026-11-19). Same push model and the
+    // same "Race:" reconciliation.
+    const psiEntries = buildRacePsiEntries(parsed, baseParsed);
+    if (typeof PsiLike !== 'undefined') {
+      if (PsiLike.clearSourcePrefix) PsiLike.clearSourcePrefix('Race:');
+      if (PsiLike.syncSource && psiEntries.length) {
+        PsiLike.syncSource('Race: ' + race.name, psiEntries);
+      }
+    }
 
     const creatureSpecials = (race.racial_hd && race.racial_hd > 0)
       ? creatureAbilityRows(race.name) : [];
@@ -511,10 +521,14 @@
       populateCreatureSpecials(creatureSpecials);
     } else {
       // When the SLAs went to the SLA tab, drop the "Spell-Like Abilities"
-      // trait from the Special Abilities dump so it isn't double-listed.
-      const traitsForSpecials = slaEntries.length
-        ? traits.filter((t) => !/spell-?like/i.test((t && t.name) || ''))
-        : traits;
+      // trait from the Special Abilities dump so it isn't double-listed; the
+      // same for a "Psi-Like Abilities" trait whose rows went to the psi tab.
+      const traitsForSpecials = traits.filter((t) => {
+        const nm = (t && t.name) || '';
+        if (slaEntries.length && /spell-?like/i.test(nm)) return false;
+        if (psiEntries.length && /psi-?like/i.test(nm)) return false;
+        return true;
+      });
       populateSpecialAbilities(traitsForSpecials);
     }
 
@@ -1173,6 +1187,9 @@
     if (typeof SLA !== 'undefined' && SLA.clearSourcePrefix) {
       SLA.clearSourcePrefix('Race:');
     }
+    if (typeof PsiLike !== 'undefined' && PsiLike.clearSourcePrefix) {
+      PsiLike.clearSourcePrefix('Race:');
+    }
     // Race cleared / switched away — drop its skill bonuses on the next recalc.
     _skillBonusCache = null;
     document.dispatchEvent(new CustomEvent('race-changed'));
@@ -1489,7 +1506,14 @@
         && baseParsed.data.spell_likes.length) {
       sl = baseParsed.data.spell_likes;
     }
-    if (!sl) sl = siblingSpellLikes(raceName);
+    // A printing that carries PSI-likes is a different version of the race,
+    // not an older one missing its data: the Expanded Psionics Handbook prints
+    // "psionic versions of ... githyanki, githzerai, and thri-kreen", whose
+    // psi-likes take the place of the Manual of the Planes' 3.0 spell-likes.
+    // Borrowing those (daze / feather fall / shatter onto an XPH githzerai)
+    // gave the race both sets. So no sibling borrow then.
+    const ownPsi = parsed && Array.isArray(parsed.psi_likes) && parsed.psi_likes.length;
+    if (!sl && !ownPsi) sl = siblingSpellLikes(raceName);
     if (!Array.isArray(sl) || !sl.length) return [];
     return sl.map((e) => ({
       spell: e.spell_name || '',
@@ -1498,6 +1522,45 @@
       ability: resolveSLAAbility(e.save_dc_formula),
       source: 'Race',
     })).filter((e) => e.spell);
+  }
+
+  // Psi-like rows from a race's structured `psi_likes` (the spell_likes row
+  // shape; DB 2026-11-19). A variant race with none inherits its base's, like
+  // its SLAs. The printed manifester-level wording ("1/2 Hit Dice (minimum
+  // 1st)") rides on the row as a formula so the level follows the character;
+  // the printed condition ("deals only sonic damage", "at 9th level") shows
+  // under the row, and a level gate greys it until reached (sla.js).
+  function buildRacePsiEntries(parsed, baseParsed) {
+    let pl = (parsed && Array.isArray(parsed.psi_likes) && parsed.psi_likes.length)
+      ? parsed.psi_likes : null;
+    if (!pl && baseParsed && baseParsed.data && Array.isArray(baseParsed.data.psi_likes)
+        && baseParsed.data.psi_likes.length) {
+      pl = baseParsed.data.psi_likes;
+    }
+    if (!Array.isArray(pl) || !pl.length) return [];
+    return pl.map((e) => {
+      const f = e.caster_level_formula;
+      const fixed = (typeof f === 'number' || /^\d+$/.test(String(f || '')))
+        ? String(f) : '';
+      return {
+        spell: e.spell_name || '',
+        freq: resolveSLAFreq(e.frequency),
+        casterLevel: fixed,
+        // A non-numeric formula is evaluated live by the tab; a bare number
+        // is just the level. "character_level" stays blank, which the tab
+        // reads as character level.
+        clFormula: (!fixed && f && f !== 'character_level') ? String(f) : '',
+        ability: resolvePsiAbility(e.save_dc_formula),
+        condition: e.condition || '',
+        source: 'Race',
+      };
+    }).filter((e) => e.spell);
+  }
+  // "Charisma-based" / "10 + power level + Cha modifier" → "CHA". The
+  // SLA resolver's word-boundary match misses the spelled-out ability.
+  function resolvePsiAbility(dcFormula) {
+    const m = String(dcFormula || '').match(/\b(str|dex|con|int|wis|cha)/i);
+    return m ? m[1].toUpperCase() : 'CHA';
   }
 
   window.RacePicker = {

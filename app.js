@@ -1087,6 +1087,7 @@
   $("#btn-add-binding").addEventListener("click", () => Spells.addCaster("binding"));
   $("#btn-add-shadowcaster").addEventListener("click", () => Spells.addCaster("shadowcaster"));
   $("#btn-add-sla").addEventListener("click", () => Spells.addCaster("sla"));
+  $("#btn-add-psilike").addEventListener("click", () => Spells.addCaster("psilike"));
   $("#btn-add-companion").addEventListener("click", () => Companion.addCompanion());
   $("#btn-add-attack").addEventListener("click", () => Character.addAttack());
   // Rest (report rmsca08wf-1mwl) — heals per PHB Natural Healing and clears

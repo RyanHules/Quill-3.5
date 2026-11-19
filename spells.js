@@ -168,7 +168,7 @@ const Spells = (function () {
 
   function addCaster(type, data = {}) {
     const idx = casterIndex++;
-    const DEFAULT_NAMES = { spellcasting: "Spellcasting", psionics: "Psionics", maneuvers: "Maneuvers", epic: "Epic Spellcasting", binding: "Binding", shadowcaster: "Shadowcasting", invocations: "Invocations", sla: "Spell-Like Abilities" };
+    const DEFAULT_NAMES = { spellcasting: "Spellcasting", psionics: "Psionics", maneuvers: "Maneuvers", epic: "Epic Spellcasting", binding: "Binding", shadowcaster: "Shadowcasting", invocations: "Invocations", sla: "Spell-Like Abilities", psilike: "Psi-Like Abilities" };
     const defaultName = DEFAULT_NAMES[type] || type;
     const name = data.name || defaultName;
 
@@ -270,6 +270,11 @@ const Spells = (function () {
       panel.innerHTML = notesHTML + SLA.buildHTML(idx, data);
       container.appendChild(panel);
       SLA.wire(panel);
+    } else if (type === "psilike") {
+      // Same module as the SLA tab, its own caster type (sla.js).
+      panel.innerHTML = notesHTML + PsiLike.buildHTML(idx, data);
+      container.appendChild(panel);
+      PsiLike.wire(panel);
     }
 
     // Tuck the follow-class row behind a toggle in the panel's own toggles
@@ -2919,6 +2924,9 @@ const Spells = (function () {
     if (typeof SLA !== "undefined" && SLA.resetUses) {
       $$("[data-caster-type='sla']").forEach((p) => SLA.resetUses(p));
     }
+    if (typeof PsiLike !== "undefined" && PsiLike.resetUses) {
+      $$("[data-caster-type='psilike']").forEach((p) => PsiLike.resetUses(p));
+    }
     // A sha'ir's failed-retrieval count is per day.
     if (typeof ShairRetrieval !== "undefined" && ShairRetrieval.rest) ShairRetrieval.rest();
     recalc();
@@ -2990,6 +2998,12 @@ const Spells = (function () {
       // _getAbilityMod is the bonus-aware mod fn captured by recalc(); this
       // runs inside recalcEpicAndBinding(), which has no getAbilityMod param.
       $$("[data-caster-type='sla']").forEach((panel) => SLA.refreshDCs(panel, _getAbilityMod));
+    }
+    // Psi-like sub-tabs: the same, plus each racial row's manifester level
+    // follows its printed formula ("1/2 Hit Dice (minimum 1st)") as the
+    // character levels.
+    if (typeof PsiLike !== "undefined" && PsiLike.refreshDCs) {
+      $$("[data-caster-type='psilike']").forEach((panel) => PsiLike.refreshDCs(panel, _getAbilityMod));
     }
 
     // Shadowcaster sub-tabs: re-compute every mystery DC so an ability-score
@@ -3189,6 +3203,8 @@ const Spells = (function () {
         Object.assign(caster, Shadowcaster.collect(panel));
       } else if (type === "sla") {
         Object.assign(caster, SLA.collect(panel));
+      } else if (type === "psilike") {
+        Object.assign(caster, PsiLike.collect(panel));
       } else if (type === "binding") {
         caster.binderLevel = panel.querySelector(".bind-level")?.value || "";
         caster.maxVestige = panel.querySelector(".bind-max-vestige")?.value || "";
@@ -3573,5 +3589,8 @@ const Spells = (function () {
     // panel renders the mimicked spell's rules with the same formatter the
     // Spells-Known list uses, so the two stay visually identical.
     renderSpellRules,
+    // And for the Psi-Like Abilities sub-tab's ⓘ, which renders the power a
+    // psi-like duplicates with the Psionics known-list's formatter.
+    renderPowerRules,
   };
 })();

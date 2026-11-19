@@ -7744,6 +7744,69 @@
     await newCharacter();
   });
 
+  regression('RQ20: a psionic race fills its own Psi-Like Abilities tab', async () => {
+    // Report rmwle2121-4ij1 (Ryan: psi-likes get their own tab, fed from the
+    // DB like SLAs). XPH Githzerai L1183: "3/day—inertial armor, psionic
+    // daze, catfall, concussion. Githzerai of 11th level also gain plane
+    // shift 1/day. Manifester level is equal to 1/2 Hit Dice (minimum 1st).
+    // The save DCs are Charisma-based."
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 14 });
+    set('char-level', '1');
+    set('char-race', 'Githzerai');
+    await wait(400);
+    const panel = expectExists("[data-caster-type='psilike']", 'RQ20: the psi tab opens');
+    const rows = () => [...panel.querySelectorAll('.sla-entry')];
+    expect(rows().map(r => r.querySelector('.sla-name').value).join(', '),
+      'inertial armor, psionic daze, catfall, concussion, plane shift',
+      'RQ20: the five printed psi-likes, in printed order');
+    const daze = rows()[1], shift = rows()[4];
+    expect(daze.querySelector('.sla-freq').value, '3', 'RQ20: 3/day');
+    expect(daze.querySelector('.sla-cl').value, '1', 'RQ20: ML is 1/2 HD, minimum 1st');
+    expect(daze.querySelector('.sla-dc').value, '13', 'RQ20: DC 10 + 1 (Daze, Psionic) + Cha 2');
+    expect(shift.classList.contains('sla-gated'), true, 'RQ20: plane shift waits for 11th level');
+    // The XPH githzerai is a psionic VERSION of the race: the Manual of the
+    // Planes printing's spell-likes must not be borrowed onto it.
+    expect($$("[data-caster-type='sla'] .sla-entry").filter(e =>
+      (e.dataset.fromSource || '').startsWith('Race:')).length, 0,
+      'RQ20: no 3.0 spell-likes borrowed from a sibling printing');
+    // Read the rows' VALUES (a textarea's textContent is not what it shows),
+    // and prove the reader sees the race's other traits before trusting a "no".
+    const specials = () => $$('#special-abilities-container .feat-row').map(r =>
+      [...r.querySelectorAll('textarea, input')].map(x => x.value).join(' '));
+    expect(specials().some(t => /Naturally Psionic/.test(t)), true,
+      'RQ20: the race\'s other traits do reach Special Abilities');
+    expect(specials().some(t => /psi-?like/i.test(t)), false,
+      'RQ20: the psi-like trait is on the psi tab, not also in Special Abilities');
+    // A level-up moves the formula's level and lifts the gate.
+    set('char-level', '11');
+    await wait(300);
+    expect(daze.querySelector('.sla-cl').value, '5', 'RQ20: ML follows the character (11 HD -> 5)');
+    expect(shift.classList.contains('sla-gated'), false, 'RQ20: 11th level reaches plane shift');
+    const cb = daze.querySelector('.sla-use-check');
+    cb.checked = true;
+    cb.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(daze.querySelector('.sla-checks').dataset.used, '1', 'RQ20: a use marked');
+    // Round trip keeps the use, the formula and the printed condition.
+    const blob = appCollect();
+    await newCharacter();
+    expect(!!$("[data-caster-type='psilike']"), false, 'RQ20: New clears the tab');
+    appLoad(blob);
+    await wait(400);
+    const p2 = expectExists("[data-caster-type='psilike']", 'RQ20: the tab loads back');
+    const r2 = [...p2.querySelectorAll('.sla-entry')];
+    expect(r2.length, 5, 'RQ20: five rows load back');
+    expect(r2[1].querySelector('.sla-checks').dataset.used, '1', 'RQ20: the use survives a reload');
+    expect(r2[1].querySelector('.sla-cl').dataset.formula, '1/2 Hit Dice (minimum 1st)',
+      'RQ20: the formula survives a reload');
+    expect(r2[4].querySelector('.sla-cond')?.dataset.condition, 'at 11th level',
+      'RQ20: the printed gate survives a reload');
+    $('#btn-rest').click();
+    await wait(200);
+    expect(r2[1].querySelector('.sla-checks').dataset.used, '0', 'RQ20: a rest restores it');
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

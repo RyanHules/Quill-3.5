@@ -11532,6 +11532,140 @@ test('lookup: a prereq naming a feat or spell is a pill to it, even when a rule 
   assert(!bad.length, `${bad.length} bad: ${bad.slice(0, 5).join('; ')}`);
 });
 
+// ---- tests: Psi-Like Abilities sub-tab (2026-11-19, report rmwle2121-4ij1) ----
+// The DB gained `psi_likes` (the spell_likes row shape) on 8 races and the 16
+// creatures/npcs whose stat blocks print a "Psi-Like Abilities" block. The tab
+// is sla.js's own code as a second instance, not a copy.
+
+// sla.js evaluated as shipped, against the real DB, with no DOM: the factory
+// only touches the document when a row is wired.
+function loadInnate(db) {
+  const dbStub = {
+    isLoaded: () => true,
+    query: (sql, params) => execAll(db, sql, params),
+    queryOne: (sql, params) => execOne(db, sql, params),
+  };
+  const src = fs.readFileSync(path.join(ROOT, 'sla.js'), 'utf8');
+  const fn = new Function('DB', 'document', 'Spells', src + '\n;return _INNATE;');
+  return fn(dbStub, { getElementById: () => null, querySelector: () => null }, undefined);
+}
+
+test('psilike: sla.js serves both tabs from one factory', () => {
+  const src = readSource('sla.js');
+  assert(/function makeInnateAbilityTab\(cfg\)/.test(src), 'sla.js defines the factory');
+  assert(/const SLA = _INNATE\.SLA;/.test(src) && /const PsiLike = _INNATE\.PsiLike;/.test(src),
+    'both globals come from the factory');
+  assert(/type: "psilike"/.test(src), 'the psi instance is its own caster type');
+  // Every DOM query is scoped to the instance's own panels — a global
+  // `.sla-entry` query would let Rest / Race: reconciliation cross tabs.
+  assert(!/querySelectorAll\(["']\[data-caster-type='sla'\]/.test(src),
+    'no query is hard-wired to the SLA panel type');
+  assert(/const SEL = `\[data-caster-type='\$\{cfg\.type\}'\]`;/.test(src),
+    'queries are built from cfg.type');
+});
+
+test('psilike: spells.js wires the psilike type (build, collect, rest, recalc, name, power rules)', () => {
+  const src = readSource('spells.js');
+  assert(/type === "psilike"/.test(src), 'addCaster + collectData branch on "psilike"');
+  assert(/PsiLike\.buildHTML/.test(src) && /PsiLike\.wire/.test(src), 'addCaster delegates to PsiLike');
+  assert(/PsiLike\.collect/.test(src), 'collectData delegates to PsiLike.collect');
+  assert(/psilike:\s*"Psi-Like Abilities"/.test(src), 'DEFAULT_NAMES includes psilike');
+  assert(/PsiLike\.refreshDCs/.test(src), 'recalc refreshes psi-like levels + DCs');
+  assert(/PsiLike\.resetUses/.test(src), 'Rest resets psi-like uses');
+  assert(/^\s*renderPowerRules,\s*$/m.test(src), 'spells.js exports renderPowerRules for the ⓘ');
+  assert(/btn-add-psilike/.test(readSource('app.js')), 'app.js wires btn-add-psilike');
+  assert(/id="btn-add-psilike"/.test(readSource('index.html')), 'index.html has the button');
+});
+
+test('psilike: race-picker feeds the tab from psi_likes and stops the MotP borrow', () => {
+  const src = readSource('race-picker.js');
+  assert(/function buildRacePsiEntries/.test(src), 'race-picker builds psi rows');
+  assert(/PsiLike\.syncSource\('Race: ' \+ race\.name, psiEntries\)/.test(src),
+    'race-picker injects via PsiLike.syncSource under "Race: <name>"');
+  assert((src.match(/PsiLike\.clearSourcePrefix\('Race:'\)/g) || []).length >= 2,
+    'race change AND race teardown both clear the Race: psi rows');
+  assert(/if \(!sl && !ownPsi\) sl = siblingSpellLikes\(raceName\)/.test(src),
+    'a race with its own psi_likes does not borrow a sibling printing\'s SLAs');
+  assert(/psi-\?like/.test(src), 'the psi trait leaves Special Abilities once its rows are injected');
+});
+
+test('psilike: DB — the 8 psionic races carry psi_likes; Githzerai as printed', (db) => {
+  const want = {
+    'Dromite': 1, 'Duergar': 2, 'Githyanki': 6, 'Githzerai': 5, 'Half-Giant': 1,
+    'Maenad': 1, 'Thri-kreen': 4, 'Kalashtar': 1,
+  };
+  for (const [name, n] of Object.entries(want)) {
+    const rows = execAll(db, "SELECT data FROM entry WHERE type='race' AND name=?", [name])
+      .map((r) => JSON.parse(r.data).psi_likes).filter((p) => Array.isArray(p) && p.length);
+    assertEq(rows.length, 1, `${name}: exactly one printing carries psi_likes`);
+    assertEq(rows[0].length, n, `${name}: psi_likes rows`);
+  }
+  const gz = execAll(db, "SELECT data FROM entry WHERE type='race' AND name='Githzerai' "
+    + "AND source='Expanded Psionics Handbook'").map((r) => JSON.parse(r.data))[0];
+  assertEq(gz.psi_likes.map((r) => `${r.spell_name} ${r.frequency}`).join('; '),
+    'inertial armor 3/day; psionic daze 3/day; catfall 3/day; concussion 3/day; plane shift 1/day');
+});
+
+test('psilike: the tab resolves the powers the DB names, as printed', (db) => {
+  const I = loadInnate(db);
+  // Qualifier inversion, exactly the printed forms the DB carries.
+  assertEq(I.resolvePower('psionic daze').name, 'Daze, Psionic');
+  assertEq(I.resolvePower('greater concealing amorpha').name, 'Concealing Amorpha, Greater');
+  assertEq(I.resolvePower('psionic greater teleport').name, 'Teleport, Psionic Greater');
+  assertEq(I.resolvePower('energy ray').level, 1, 'Energy Ray is a 1st-level psion power');
+  assertEq(I.resolvePower('psionic dimension door').level, 4, 'Psion/Wilder list first');
+  assert(I.resolvePower('concussion') === null, 'printed "concussion" is no DB power (XPH\'s is Concussion Blast)');
+  // Manifester-level wording on racial rows.
+  assertEq(I.evalLevelFormula('1/2 Hit Dice (minimum 1st)', 1), 1);
+  assertEq(I.evalLevelFormula('1/2 Hit Dice (minimum 1st)', 7), 3);
+  assertEq(I.evalLevelFormula('Hit Dice (minimum 3rd)', 1), 3);
+  assertEq(I.evalLevelFormula('Hit Dice (minimum 3rd)', 5), 5);
+  assertEq(I.evalLevelFormula(9, 4), 9);
+  // Every DB psi_likes row: count what the tab cannot resolve to a power or
+  // spell, and pin the list, so a new unresolvable name is seen, not shipped.
+  const unresolved = new Set();
+  let n = 0;
+  for (const r of execAll(db, "SELECT data FROM entry WHERE json_extract(data, '$.psi_likes') IS NOT NULL")) {
+    for (const row of JSON.parse(r.data).psi_likes || []) {
+      n++;
+      const nm = row.spell_name;
+      if (I.resolvePower(nm)) continue;
+      const spell = execAll(db, "SELECT 1 FROM entry WHERE type='spell' AND LOWER(name)=?",
+        [String(nm).toLowerCase()]);
+      if (!spell.length) unresolved.add(nm);
+    }
+  }
+  assertGE(n, 110, 'psi_likes rows in the DB (118 on 2026-11-19: 21 racial + 97 split)');
+  // Each is a name as PRINTED: "concussion" (XPH githzerai; the power is
+  // Concussion Blast), "farhand" (SoS hashalaq), and two SoS forms with no
+  // DB entry. The tab leaves their DC for the player.
+  assertEq([...unresolved].sort().join(', '),
+    'concussion, farhand, focused mind seed, psionic rage');
+});
+
+test('lookup: psi_likes show as a Psi-likes row, never as a raw dump', (db) => {
+  const L = loadLookupReqRenderer(db);
+  const rows = execAll(db, "SELECT name, type, data FROM entry "
+    + "WHERE json_extract(data, '$.psi_likes') IS NOT NULL");
+  assertGE(rows.length, 24, 'the 8 races + 16 split entries');
+  const bad = [];
+  for (const r of rows) {
+    const html = L.renderDetailHtml(JSON.parse(r.data), r.type);
+    if (/Psi likes/i.test(html)) bad.push(`${r.name}: raw psi_likes row`);
+    else if (!/Psi-likes/.test(html)) bad.push(`${r.name}: no Psi-likes row`);
+  }
+  assert(!bad.length, `${bad.length} of ${rows.length}: ${bad.slice(0, 5).join('; ')}`);
+  // A creature that printed BOTH blocks shows each under its own label.
+  const sg = execAll(db, "SELECT data FROM entry WHERE type='creature' AND name='Sibyllic Guardian'")[0];
+  const html = L.renderDetailHtml(JSON.parse(sg.data), 'creature');
+  assert(/<b>SLAs:<\/b> aid/.test(html), 'Sibyllic Guardian: its four SLAs under SLAs');
+  assert(/<b>Psi-likes:<\/b> brain lock/.test(html), 'Sibyllic Guardian: its psi-likes under Psi-likes');
+  // A DC the DB holds as a bare number (SoS) still reads as a DC.
+  const kq = execAll(db, "SELECT data FROM entry WHERE type='creature' AND name='Kalaraq Quori'")[0];
+  const kh = L.renderDetailHtml(JSON.parse(kq.data), 'creature');
+  assert(/ego whip \(at will, ML 18, DC 26, 4d4 Cha\)/.test(kh), 'Kalaraq: "DC 26", not a bare 26');
+});
+
 (async function main() {
   let db;
   try {

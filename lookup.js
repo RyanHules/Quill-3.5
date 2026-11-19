@@ -1526,7 +1526,13 @@
   // ({ability, frequency, caster_level?, dc?}) and frequency-grouped
   // ({frequency, abilities:[...]}). Older/odd entries may still be a
   // plain string (a couple of misfiled ones). Returns ESCAPED HTML.
-  function formatSLAs(v) {
+  //
+  // `opts` (psi_likes, 2026-11-19): `levelLabel` ('ML') adds the row's level
+  // and `withCondition` its printed condition — a psi-like's manifester level
+  // and qualifiers ("cold, +2 ranged touch, 2d6+2 damage", "at 9th level") are
+  // what tell one energy ray from another. The SLAs row is unchanged.
+  function formatSLAs(v, opts) {
+    const o = opts || {};
     if (v == null) return '';
     if (typeof v === 'string') return escapeHtml(v);
     if (!Array.isArray(v)) return escapeHtml(formatValue(v));
@@ -1544,8 +1550,17 @@
       const name = escapeHtml(String(row.ability || row.spell || row.spell_name || ''));
       const bits = [];
       if (row.frequency) bits.push(escapeHtml(String(row.frequency)));
+      if (o.levelLabel && row.caster_level_formula != null && row.caster_level_formula !== '') {
+        bits.push(`${o.levelLabel} ${escapeHtml(String(row.caster_level_formula))}`);
+      }
       if (row.dc != null) bits.push('DC ' + escapeHtml(String(row.dc)));
-      else if (row.save_dc_formula) bits.push(escapeHtml(String(row.save_dc_formula)));
+      else if (row.save_dc_formula) {
+        // A bare number (SoS writes the DC as an int) needs its "DC"; a
+        // printed formula ("DC 16", "Charisma-based") already says what it is.
+        const f = String(row.save_dc_formula);
+        bits.push((/^\d+$/.test(f) ? 'DC ' : '') + escapeHtml(f));
+      }
+      if (o.withCondition && row.condition) bits.push(escapeHtml(String(row.condition)));
       return bits.length ? `${name} (${bits.join(', ')})` : name;
     }).filter(Boolean).join('; ');
   }
@@ -3283,6 +3298,12 @@
       }).join('');
       lines.push(`<b>Traits:</b>${ts}`);
     }
+    // The structured psi-likes a trait prints (DB `psi_likes`, 2026-11-19):
+    // the trait above is truncated, and this row is what the sheet's
+    // Psi-Like Abilities tab is filled from.
+    if (Array.isArray(d.psi_likes) && d.psi_likes.length) {
+      lines.push(`<b>Psi-likes:</b> ${formatSLAs(d.psi_likes, { levelLabel: 'ML', withCondition: true })}`);
+    }
     if (d.favored_class) lines.push(`<b>Favored class:</b> ${escapeHtml(d.favored_class)}`);
     return lines.length
       ? `<div class="lookup-detail-extra">${lines.join('<br>')}</div>` : '';
@@ -3354,8 +3375,22 @@
     // canonical structured spell_likes (the 2026-06 standard) so creatures
     // whose SLAs live there (e.g. Infernal Conflagration Ooze) still show.
     const slaData = d.spell_like_abilities || d.spell_likes;
+    // Psi-like abilities (DB `psi_likes`, 2026-11-19) get a row of their own.
+    // An npc's printed Sp block is kept as prose in spell_like_abilities, and
+    // when that print carries its own "Psi-Like Abilities" label the block is
+    // already on screen as printed: name the row for what it holds and skip
+    // the structured twin, so the same powers don't show twice. Read
+    // psi_likes either way, so the catch-all never dumps it raw.
+    const psi = d.psi_likes;
+    const printed = typeof d.spell_like_abilities === 'string' ? d.spell_like_abilities : '';
+    const printsPsi = /psi-like abilit/i.test(printed);
     if (slaData) {
-      lines.push(`<b>SLAs:</b> ${formatSLAs(slaData)}`);
+      const label = !printsPsi ? 'SLAs'
+        : (/spell-like abilit/i.test(printed) ? 'SLAs / Psi-likes' : 'Psi-likes');
+      lines.push(`<b>${label}:</b> ${formatSLAs(slaData)}`);
+    }
+    if (Array.isArray(psi) && psi.length && !printsPsi) {
+      lines.push(`<b>Psi-likes:</b> ${formatSLAs(psi, { levelLabel: 'ML', withCondition: true })}`);
     }
     if (d.feats)          lines.push(`<b>Feats:</b> ${escapeHtml(formatValue(d.feats))}`);
     if (d.skills)         lines.push(`<b>Skills:</b> ${escapeHtml(formatValue(d.skills))}`);
