@@ -55,6 +55,12 @@ const FeatPrereqs = (function () {
   const CAST_SPELLS_RX =
     /\b(?:ability|able)\s+to\s+(?:\w+ly\s+)?(cast|manifest)\s+(?:at\s+least\s+one\s+)?(\d+)(?:st|nd|rd|th)?[\s-]+level\s+(?:or\s+higher\s+)?(arcane|divine|psionic)?(?:\s+or\s+(?:arcane|divine|psionic))?\s*(?:spells?|powers?)/i;
 
+  // A deity's name as prereqs print it: capitalised words, which may carry
+  // diacritics, dots and hyphens ("Selûne", "St. Cuthbert", "Tem-Et-Nu").
+  const DEITY_WORD = "[A-Z\\u00C0-\\u024F][^\\s,;]*";
+  const DEITY_NAME = `${DEITY_WORD}(?:\\s+${DEITY_WORD})*`;
+  const DEITY_NAME_RX = new RegExp(`^${DEITY_NAME}$`);
+
   // Each pattern: regex + builder function (match → atom).
   const PATTERNS = [
     // "Caster level 5th" / "manifester level 3rd" / "arcane caster
@@ -157,6 +163,28 @@ const FeatPrereqs = (function () {
         };
       },
     },
+    // Patron deity (report rmvtqzce0-7ydm) — "patron deity Shar", "Your
+    // patron deity must be Hleid", Dragon Magic's bare "deity Bahamut",
+    // "Lolth as patron deity". Names keep their diacritics and dots
+    // ("Selûne", "St. Cuthbert"), hence a token class wider than \w.
+    {
+      rx: new RegExp(`^(?:[Yy]our\\s+)?[Pp]atron\\s+deity\\s+(?:must\\s+be\\s+|is\\s+)?(${DEITY_NAME})$`),
+      build: (m) => ({ kind: 'deity', names: [m[1].trim()] }),
+    },
+    {
+      rx: new RegExp(`^[Dd]eity\\s+(${DEITY_NAME})$`),
+      build: (m) => ({ kind: 'deity', names: [m[1].trim()] }),
+    },
+    {
+      rx: new RegExp(`^(${DEITY_NAME})\\s+as\\s+(?:your\\s+)?patron\\s+deity$`),
+      build: (m) => ({ kind: 'deity', names: [m[1].trim()] }),
+    },
+    // "Patron deity." alone, "Must choose a single deity to worship" —
+    // any deity will do, but you must have one.
+    {
+      rx: /^(?:[Pp]atron\s+deity|[Mm]ust\s+(?:have|choose)\s+a\s+(?:single\s+)?(?:patron\s+)?deity(?:\s+to\s+worship)?)$/,
+      build: () => ({ kind: 'deity', names: [] }),
+    },
     // Alignment — "Evil alignment" / "Chaotic alignment" / "Any chaotic"
     {
       rx: /\b(lawful|chaotic|good|evil|neutral)(?:\s+(lawful|chaotic|good|evil|neutral))?\s+alignment/i,
@@ -174,11 +202,38 @@ const FeatPrereqs = (function () {
     // weapon proficiency (Fighter, Paladin, etc.) and "unknown"
     // otherwise — the user picks the specific weapon and the check is
     // only as smart as the class taxonomy can be without DB metadata.
+    // Also "Proficiency with selected weapon" (the PHB's own wording on
+    // Greater Weapon Focus and kin, 8 feats) and "...selected piercing
+    // weapon" (PH2) — these used to fall through to the feat fallback and
+    // render "? not a known feat name".
     {
-      rx: /\bprofic(?:ient|iency)\s+with\s+(weapon|the\s+chosen\s+weapon|chosen\s+weapon)\b/i,
+      rx: /\bprofic(?:ient|iency)\s+with\s+(?:the\s+)?(?:(?:selected|chosen)\s+)?(?:(?:piercing|slashing|bludgeoning|light|reach)\s+)?weapon\b/i,
       build: () => ({ kind: 'weaponProficiency' }),
     },
   ];
+
+  // "The same specialization as the feat being checked." The books write it
+  // a dozen ways — "Weapon Focus with selected weapon", "Spell Focus in the
+  // school selected", "Spell Focus in chosen school", "Weapon Focus (chosen
+  // weapon)", "(weapon to be chosen)", "(crossbow type to be selected)" —
+  // ~45 fragments across ~30 feats. Before this they either rendered "?"
+  // ("not a known feat name") or, worse, a confident ✗: the parenthesised
+  // form was checked as if "chosen weapon" were the name of a weapon.
+  // The base name must start with a capital and hold no parens, so a
+  // lower-case clause ("specialist wizard in chosen school") never becomes
+  // an invented feat.
+  const SAME_SPEC_RXS = [
+    /^([A-Z][\w'’\- ]*?)\s+(?:with|in|for)\s+(?:the\s+)?(?:selected|chosen|same)\b[\w\s\-]*$/,
+    /^([A-Z][\w'’\- ]*?)\s+(?:with|in)\s+the\s+[\w\-]+(?:\s+[\w\-]+)?\s+(?:selected|chosen|to\s+be\s+(?:chosen|selected))$/,
+    /^([A-Z][\w'’\- ]*?)\s*\(([^)]*\b(?:selected|chosen|same)\b[^)]*)\)$/,
+  ];
+  function sameSpecAtom(frag) {
+    for (const rx of SAME_SPEC_RXS) {
+      const m = frag.match(rx);
+      if (m) return { kind: 'feat', name: m[1].trim(), sameSpec: true, raw: frag };
+    }
+    return null;
+  }
 
   // Classes that grant proficiency with all simple AND martial weapons
   // — the broad-strikes set. If the character has any of these as a
@@ -205,16 +260,51 @@ const FeatPrereqs = (function () {
     // Split on commas + semicolons. We keep the original fragment text
     // on each atom so we can show it in tooltips and so unparsed atoms
     // can carry their raw form for display.
-    const fragments = text
-      .split(/\s*[,;]\s*/)
+    const pieces = text.split(/\s*[,;]\s*/)
       // Strip trailing periods, and a leading "or " left behind when a
       // book writes an alternation across commas ("Crusader, Swordsage,
       // or Warblade level 1+") — without this the third fragment parsed
-      // as a class literally named "or Warblade".
-      .map(f => f.replace(/^or\s+/i, '').replace(/\.\s*$/, '').trim())
-      .filter(Boolean);
+      // as a class literally named "or Warblade". `or` remembers it was
+      // there: the deity-list absorption below needs to know.
+      .map(f => ({
+        raw: f,
+        or: /^\s*or\s+/i.test(f),
+        frag: f.replace(/^or\s+/i, '').replace(/\.\s*$/, '').trim(),
+      }))
+      .filter(p => p.frag);
+    const fragments = pieces.map(p => p.frag);
+    const startsWithOr = pieces.map(p => p.or);
+    const rawFragments = pieces.map(p => p.raw);
     const atoms = [];
-    for (const frag of fragments) {
+    for (let i = 0; i < fragments.length; i++) {
+      const frag = fragments[i];
+      // A deity LIST the comma split shreds: "patron deity Eldath,
+      // Mielikki, or Silvanus" arrives as three fragments. Absorb the bare
+      // names that follow, but only when the run ends in an "or <name>"
+      // fragment — that "or" is what proves it is one list ("patron deity
+      // Tyr, War domain" must not swallow the domain).
+      const head = parseFragment(frag);
+      if (head.kind === 'deity' && head.names.length) {
+        let j = i + 1;
+        while (j < fragments.length && DEITY_NAME_RX.test(fragments[j]) &&
+               !startsWithOr[j]) j++;
+        if (j < fragments.length && startsWithOr[j] && DEITY_NAME_RX.test(fragments[j])) {
+          const names = [...head.names, ...fragments.slice(i + 1, j + 1)];
+          atoms.push({ ...head, names, raw: rawFragments.slice(i, j + 1).join(', ').trim() });
+          i = j;
+          continue;
+        }
+      }
+      // "Greater Spell Focus and Spell Focus in the school selected" (ELH
+      // Epic Spell Focus; CW's Epic Weapon Focus) is two requirements joined
+      // by "and". Split ONLY when the right side is a same-specialization
+      // clause — "and" is too common inside other clauses to split blind.
+      const andM = frag.match(/^([A-Z][\w'’\- ]*?)\s+and\s+(.+)$/);
+      if (andM && sameSpecAtom(andM[2].trim())) {
+        atoms.push(parseFragment(andM[1].trim()));
+        atoms.push(parseFragment(andM[2].trim()));
+        continue;
+      }
       // "A or B" alternation — satisfied if EITHER side is. Skipped when
       // the "or" belongs to a cast-spells clause ("9th-level arcane or
       // divine spells"), which is one requirement, not two.
@@ -271,6 +361,8 @@ const FeatPrereqs = (function () {
       const m = frag.match(rx);
       if (m) return { ...build(m), raw: frag };
     }
+    const same = sameSpecAtom(frag);
+    if (same) return same;
     // Fall through to a feat-name check OR unparsed.
     // For now we emit 'feat' for any short capitalized phrase that
     // doesn't contain digits — the checker will look it up against
@@ -386,6 +478,8 @@ const FeatPrereqs = (function () {
     }
     // Alignment.
     s.alignment = (document.getElementById('char-alignment')?.value || '').toLowerCase();
+    // Patron deity — the deity picker's box.
+    s.deity = document.getElementById('char-deity')?.value || '';
     // Character level — what "Character level 6th" prereqs mean. Prefer
     // ClassPicker's own total (it counts racial HD and takes the MAX of
     // the two sides under gestalt rather than summing them); fall back to
@@ -421,6 +515,38 @@ const FeatPrereqs = (function () {
           .map(r => r.n));
     }
     return _classNameSet.has(String(name).toLowerCase());
+  }
+
+  // A prereq that must share the evaluated row's specialization: Greater
+  // Weapon Focus (longsword) needs Weapon Focus (longsword), not Weapon Focus
+  // (dagger). `state.rowSpec` is the row's own parenthetical, lower-cased;
+  // without one the sheet cannot know which choice to match, so it says so
+  // rather than guessing in either direction.
+  function checkSameSpec(featName, state) {
+    const base = featName.toLowerCase();
+    const has = state.featNames.has(base);
+    const held = (state.featSpecs && state.featSpecs.get(base)) || new Set();
+    const list = held.size ? ` (${[...held].join(', ')})` : '';
+    if (!has) {
+      // "Weapon Proficiency (crossbow type chosen)" names no real feat (it is
+      // Simple / Martial / Exotic …), so not holding it proves nothing.
+      if (window.DB && DB.isLoaded() && !DB.queryOne(
+          "SELECT 1 AS x FROM entry WHERE type='feat' AND name = ? COLLATE NOCASE LIMIT 1",
+          [featName])) {
+        return { status: 'unknown', detail: 'not a known feat name' };
+      }
+      return { status: 'unmet', detail: `${featName} not taken` };
+    }
+    const spec = state.rowSpec;
+    if (!spec) {
+      return { status: 'unknown',
+               detail: `have ${featName}${list} — name the choice on this row to check it matches` };
+    }
+    if (held.has(spec)) return { status: 'satisfied', detail: `taken (${spec})` };
+    if (held.size) {
+      return { status: 'unmet', detail: `have ${featName}${list}, not ${spec}` };
+    }
+    return { status: 'unknown', detail: `have ${featName}, no specialization chosen` };
   }
 
   function check(atoms, state) {
@@ -524,6 +650,7 @@ const FeatPrereqs = (function () {
         };
       }
       case 'feat': {
+        if (a.sameSpec) return checkSameSpec(a.name, state);
         // A parenthesised prereq names a SPECIALIZATION, and having the feat
         // in another specialization doesn't satisfy it — Spell Focus
         // (evocation) is not Spell Focus (conjuration). The books also write
@@ -552,6 +679,20 @@ const FeatPrereqs = (function () {
         }
         const want = a.name.toLowerCase();
         const have = state.featNames.has(want);
+        // The higher tier of a specialized feat applies to a choice you
+        // already made with the lower one. The PHB writes Greater Spell
+        // Focus's prereq as plain "Spell Focus" and puts the school in the
+        // Benefit ("a school of magic to which you already have applied the
+        // Spell Focus feat"), so a Greater/Epic row with a specialization
+        // checks the same specialization. Only that tier family: "Improved
+        // X" is not reliably the same choice.
+        if (have && state.rowSpec && state.rowFeat) {
+          const rowFeat = state.rowFeat.toLowerCase();
+          const tier = rowFeat === `greater ${want}` || rowFeat === `epic ${want}` ||
+                       rowFeat === `${want}, greater`;
+          const held = state.featSpecs && state.featSpecs.get(want);
+          if (tier && held && held.size) return checkSameSpec(a.name, state);
+        }
         // If the "feat" name isn't in the character's list AND isn't
         // a known feat in the DB at all, downgrade to 'unknown' so we
         // don't false-fail on free-text class-feature requirements
@@ -566,6 +707,23 @@ const FeatPrereqs = (function () {
           }
         }
         return { status: 'unmet', detail: 'not taken' };
+      }
+      case 'deity': {
+        // Against the Character tab's Deity box, which the deity picker
+        // fills. Accent- and case-blind ("Selune" is Selûne), and a typed
+        // "Shar (Mistress of the Night)" still counts as Shar. An empty box
+        // is "?", not ✗ — plenty of sheets never fill it in.
+        const have = String(state.deity || '').trim();
+        if (!have) return { status: 'unknown', detail: 'no deity set on the Character tab' };
+        if (!a.names.length) return { status: 'satisfied', detail: `patron deity ${have}` };
+        const norm = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '')
+          .toLowerCase().replace(/[’']/g, "'").trim();
+        const h = norm(have);
+        const ok = a.names.some(n => {
+          const w = norm(n);
+          return h === w || h.startsWith(w + ' (') || h.startsWith(w + ',');
+        });
+        return { status: ok ? 'satisfied' : 'unmet', detail: `have ${have}` };
       }
       case 'alignment': {
         const have = state.alignment;
@@ -647,10 +805,47 @@ const FeatPrereqs = (function () {
 
   // Convenience: parse + check + render in one shot, given a prereq
   // string. Returns { html, summary }.
-  function evaluate(prereqText, state) {
+  //
+  // `ctx` names the feat being checked — `{ feat, spec }`, as resolveFeat
+  // returns them — so a same-specialization prereq can be checked against
+  // THIS row's choice. Omitted, those prereqs report "?" honestly.
+  function withRow(state, ctx) {
+    if (!ctx) return state;
+    return { ...state, rowFeat: ctx.feat || null, rowSpec: ctx.spec || null };
+  }
+  function evaluate(prereqText, state, ctx) {
     const atoms = parse(prereqText);
-    const checked = check(atoms, state).atoms;
+    const checked = check(atoms, withRow(state || snapshot(), ctx)).atoms;
     return { html: renderAtoms(checked), summary: summary(checked), atoms: checked };
+  }
+
+  // The printing of a feat the sheet checks prereqs against, for a row's
+  // first line ("Greater Spell Focus (Necromancy)"). ONE resolver for the
+  // row badge, its breakdown, the Build Timeline audit and the ⓘ panel —
+  // they used to run their own `LIMIT 1` queries, two with no ORDER BY at
+  // all, so the badge checked ELH's 3.0 wording ("Spell Focus in the school
+  // selected" → "?") while the ⓘ showed the PHB's (report rmvtr04s9-76bx),
+  // and the audit, querying the whole line, matched nothing and silently
+  // skipped every specialized feat. Order is the sheet-wide source-recency
+  // rule: 3.5 before 3.0, then the newest book.
+  //   → { name, prereq, feat, spec } | null
+  function resolveFeat(featLine) {
+    if (!(window.DB && DB.isLoaded())) return null;
+    const line = String(featLine || '').split(/\r?\n/)[0].trim();
+    if (!line) return null;
+    const m = line.match(/^(.*?)\s*\(([^)]*)\)\s*$/);
+    const tries = m && m[1].trim() ? [[line, null], [m[1].trim(), m[2].trim().toLowerCase()]]
+                                   : [[line, null]];
+    for (const [name, spec] of tries) {
+      const row = DB.queryOne(
+        "SELECT e.name AS name, json_extract(e.data, '$.prerequisites') AS p " +
+        "FROM entry e LEFT JOIN book b ON b.name = e.source " +
+        "WHERE e.type = 'feat' AND e.name = ? COLLATE NOCASE " +
+        "ORDER BY CASE e.version WHEN '3.5' THEN 0 ELSE 1 END, " +
+        "  b.publication_date DESC LIMIT 1", [name]);
+      if (row) return { name: row.name, prereq: row.p, feat: row.name, spec: spec || null };
+    }
+    return null;
   }
 
   // ---- Phase B: history-aware snapshot ------------------------------
@@ -858,6 +1053,8 @@ const FeatPrereqs = (function () {
       abilities, classes, featNames, featSpecs, skillRanks, bab,
       alignment: (opts.currentAlignment ||
         (document.getElementById('char-alignment')?.value || '').toLowerCase()),
+      // Like alignment, not tracked per level — the current patron.
+      deity: (opts.currentDeity ?? document.getElementById('char-deity')?.value) || '',
       casterLevels,
       characterLevel,
     };
@@ -867,7 +1064,7 @@ const FeatPrereqs = (function () {
   // Mirrors `evaluate()` but pinned to the level the feat was taken.
   function evaluateAtLevel(prereqText, level, opts) {
     const atoms = parse(prereqText);
-    const state = snapshotAtLevel(level, opts);
+    const state = withRow(snapshotAtLevel(level, opts), opts && opts.row);
     const checked = check(atoms, state).atoms;
     return {
       html: renderAtoms(checked),
@@ -885,7 +1082,7 @@ const FeatPrereqs = (function () {
   function escapeAttr(s) { return escapeHtml(s); }
 
   return {
-    parse, check, snapshot, renderAtoms, summary, evaluate,
+    parse, check, snapshot, renderAtoms, summary, evaluate, resolveFeat,
     // Exposed so the test suite can build a state the same way the sheet does.
     recordFeat,
     // Phase B (history-aware):

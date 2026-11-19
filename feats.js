@@ -214,27 +214,26 @@ const Feats = (function () {
     if (!ta || !badge) return;
     const raw = (ta.value || "").trim();
     const firstLine = raw.split(/\r?\n/)[0].trim();
-    const name = firstLine.replace(/\s*\([^)]*\)\s*$/, "").trim();
     badge.dataset.status = "neutral";
     badge.textContent = "·";
     badge.title = "Prerequisite check";
-    if (!name || !(window.DB && DB.isLoaded()) ||
+    if (!firstLine || !(window.DB && DB.isLoaded()) ||
         typeof FeatPrereqs === 'undefined') return;
-    const row2 = DB.queryOne(
-      "SELECT json_extract(data, '$.prerequisites') AS p " +
-      "FROM entry WHERE type='feat' AND name = :n COLLATE NOCASE LIMIT 1",
-      { ":n": name });
-    if (!row2 || !row2.p || !row2.p.trim() ||
-        row2.p === "-" || /^none$/i.test(row2.p)) {
+    // One resolver for badge, breakdown, audit and ⓘ — see
+    // FeatPrereqs.resolveFeat for why (report rmvtr04s9-76bx).
+    const resolved = FeatPrereqs.resolveFeat(firstLine);
+    if (!resolved) return;   // homebrew / unknown: stay neutral
+    const p = resolved.prereq;
+    if (!p || !p.trim() || p === "-" || /^none$/i.test(p)) {
       badge.dataset.status = "none";
       badge.textContent = "—";
       badge.title = "No prerequisites";
       return;
     }
-    const ev = FeatPrereqs.evaluate(row2.p);
+    const ev = FeatPrereqs.evaluate(p, null, resolved);
     badge.dataset.status = ev.summary.status;
     badge.textContent = ev.summary.label;
-    badge.title = `Prereq: ${row2.p}\n` +
+    badge.title = `Prereq: ${p}\n` +
       ev.atoms.map(a =>
         `  ${a.status === 'satisfied' ? '✓' : a.status === 'unmet' ? '✗' : '?'} ${a.raw}${a.detail ? ` — ${a.detail}` : ''}`
       ).join('\n');
@@ -246,19 +245,16 @@ const Feats = (function () {
     const ta = row.querySelector(".feat-entry");
     const raw = (ta?.value || "").trim();
     const firstLine = raw.split(/\r?\n/)[0].trim();
-    const name = firstLine.replace(/\s*\([^)]*\)\s*$/, "").trim();
-    if (!name || !(window.DB && DB.isLoaded()) ||
+    if (!firstLine || !(window.DB && DB.isLoaded()) ||
         typeof FeatPrereqs === 'undefined') return;
-    const r = DB.queryOne(
-      "SELECT json_extract(data, '$.prerequisites') AS p " +
-      "FROM entry WHERE type='feat' AND name = :n COLLATE NOCASE LIMIT 1",
-      { ":n": name });
+    const resolved = FeatPrereqs.resolveFeat(firstLine);
+    const r = resolved ? { p: resolved.prereq } : null;
     const detail = document.createElement("div");
     detail.className = "feat-prereq-detail";
     if (!r || !r.p || !r.p.trim() || r.p === "-" || /^none$/i.test(r.p)) {
       detail.innerHTML = '<i style="opacity:.7">No prerequisites.</i>';
     } else {
-      const ev = FeatPrereqs.evaluate(r.p);
+      const ev = FeatPrereqs.evaluate(r.p, null, resolved);
       detail.innerHTML =
         `<b>Prereq:</b> ${r.p.replace(/[<>&]/g, c =>
           ({'<':'&lt;','>':'&gt;','&':'&amp;'})[c])}<br>` +
@@ -330,9 +326,12 @@ const Feats = (function () {
       "  json_extract(e.data, '$.special')       AS special, " +
       "  json_extract(e.data, '$.description')   AS description, " +
       "  json_extract(e.data, '$.tables')        AS tables_json " +
-      "FROM entry e " +
+      "FROM entry e LEFT JOIN book b ON b.name = e.source " +
       "WHERE e.type IN " + TYPES + " AND LOWER(e.name) = LOWER(?) " +
-      "ORDER BY CASE e.version WHEN '3.5' THEN 0 ELSE 1 END LIMIT 1",
+      // Same order as FeatPrereqs.resolveFeat, so the ⓘ shows the printing
+      // the prereq badge checks.
+      "ORDER BY CASE e.version WHEN '3.5' THEN 0 ELSE 1 END, " +
+      "  b.publication_date DESC LIMIT 1",
       [name]
     );
     if (!row) {
@@ -347,9 +346,10 @@ const Feats = (function () {
           "  json_extract(e.data, '$.special')       AS special, " +
           "  json_extract(e.data, '$.description')   AS description, " +
           "  json_extract(e.data, '$.tables')        AS tables_json " +
-          "FROM entry e " +
+          "FROM entry e LEFT JOIN book b ON b.name = e.source " +
           "WHERE e.type IN " + TYPES + " AND LOWER(e.name) = LOWER(?) " +
-          "ORDER BY CASE e.version WHEN '3.5' THEN 0 ELSE 1 END LIMIT 1",
+          "ORDER BY CASE e.version WHEN '3.5' THEN 0 ELSE 1 END, " +
+          "  b.publication_date DESC LIMIT 1",
           [stripped]
         );
       }
@@ -1280,9 +1280,11 @@ const Feats = (function () {
   function hasFeat(name) {
     const target = String(name || "").trim().toLowerCase();
     if (!target) return false;
+    // The NAME line only: a row can carry the player's notes below it, and
+    // every other reader (prereqs, focus bonuses) already keys on line one.
     return Array.from(document.querySelectorAll("#feats-container .feat-entry"))
-      .some((ta) => String(ta.value || "").trim().toLowerCase()
-        .replace(/\s*\([^)]*\)\s*$/, "") === target);
+      .some((ta) => String(ta.value || "").trim().split(/\r?\n/)[0].trim()
+        .toLowerCase().replace(/\s*\([^)]*\)\s*$/, "") === target);
   }
 
   function getWeaponFocusBonuses() {

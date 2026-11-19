@@ -527,24 +527,32 @@ const Audit = (function () {
       for (const featName of (e.feats_taken || [])) {
         const name = String(featName || '').trim();
         if (!name) continue;
-        const row = DB.queryOne(
-          "SELECT json_extract(data, '$.prerequisites') AS p " +
-          "FROM entry WHERE type='feat' AND name = :n COLLATE NOCASE LIMIT 1",
-          { ':n': name });
+        // The shared resolver: it strips a specialization ("Greater Spell
+        // Focus (Necromancy)") and picks the same printing the Feats tab
+        // checks. Querying the whole line matched nothing for any
+        // specialized feat, so the audit silently skipped all of them.
+        const resolved = (typeof FeatPrereqs.resolveFeat === 'function')
+          ? FeatPrereqs.resolveFeat(name) : null;
+        const row = resolved ? { p: resolved.prereq } : null;
         if (!row || !row.p) continue;  // homebrew / unknown
         // History-aware evaluation: snapshot rewound to the moment
         // BEFORE level e.level's feats are picked.
         const result = FeatPrereqs.evaluateAtLevel(row.p, e.level,
-          { history });
+          { history, row: resolved });
         const sameLevelFeats = (e.feats_taken || [])
           .map(s => String(s).trim().toLowerCase());
+        // Base names too: a same-specialization prereq names the bare feat
+        // ("Spell Focus") while the timeline holds "Spell Focus (necromancy)".
+        const sameLevelBases = sameLevelFeats
+          .map(s => s.replace(/\s*\([^)]*\)\s*$/, '').trim());
         for (const a of result.atoms) {
           if (a.status === 'satisfied') continue;
           if (a.status === 'unknown') continue;  // warn-only; skip
           // Special case: same-level feat prereq.
           if (a.kind === 'feat') {
             const need = a.name.toLowerCase();
-            if (sameLevelFeats.includes(need)) {
+            if (sameLevelFeats.includes(need) ||
+                (a.sameSpec && sameLevelBases.includes(need))) {
               issues.push({
                 id: `history:prereq-same-level:${e.level}:${name}:${a.name}`,
                 severity: 'info',
@@ -555,13 +563,20 @@ const Audit = (function () {
               });
               continue;
             }
+            // Held, but for a different choice ("have Weapon Focus
+            // (dagger), not longsword") — say that, not "never taken".
+            const wrongChoice = /^have /.test(a.detail || '');
             issues.push({
               id: `history:prereq-not-taken:${e.level}:${name}:${a.name}`,
               severity: 'error',
-              message: `L${e.level}: ${name} requires ${a.name} as a feat ` +
-                       `prereq, but ${a.name} was not taken in any prior ` +
-                       `level. Re-order via the Build Timeline, or dismiss ` +
-                       `if a DM ruling allows it.`,
+              message: wrongChoice
+                ? `L${e.level}: ${name} requires ${a.name} for the same ` +
+                  `choice, but the timeline has ${a.detail.replace(/^have /, '')}. ` +
+                  `Re-order via the Build Timeline, or dismiss if a DM ruling allows it.`
+                : `L${e.level}: ${name} requires ${a.name} as a feat ` +
+                  `prereq, but ${a.name} was not taken in any prior ` +
+                  `level. Re-order via the Build Timeline, or dismiss ` +
+                  `if a DM ruling allows it.`,
             });
             continue;
           }

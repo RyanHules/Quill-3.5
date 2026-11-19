@@ -7354,6 +7354,52 @@
   });
 
   // Feat rows read through the real Feats tab: badge + resolver + deity box.
+  function featBadge(prefix) {
+    const row = $$('#feats-container .feat-row').find(r =>
+      r.querySelector('.feat-entry').value.split('\n')[0] === prefix);
+    if (!row) fail(`feat row "${prefix}" not found`);
+    return row.querySelector('.btn-feat-prereq').textContent;
+  }
+
+  regression('RQ5: Greater Spell Focus checks the PHB printing, in the same school', async () => {
+    // Report rmvtr04s9-76bx: the badge resolved ELH's 3.0 printing and read "?".
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 10, CON: 10, INT: 16, WIS: 10, CHA: 10 });
+    await applyClass('Wizard', 8);
+    Feats.addFeat('Spell Focus (Necromancy)');
+    Feats.addFeat('Greater Spell Focus (Necromancy)');
+    Feats.addFeat('Greater Spell Focus (Evocation)');
+    set('int-score', '16');   // any recalc refreshes the badges
+    await wait(300);
+    expect(featBadge('Greater Spell Focus (Necromancy)'), '✓', 'RQ5: same school');
+    expect(featBadge('Greater Spell Focus (Evocation)'), '✗', 'RQ5: a different school');
+    await newCharacter();
+  });
+
+  regression('RQ6: a patron-deity prereq reads the Deity box, and Shadow Weave shows its note', async () => {
+    // Reports rmvtqzce0-7ydm and rmw5ydwik-17fc.
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 10, CON: 10, INT: 16, WIS: 10, CHA: 10 });
+    await applyClass('Wizard', 5);
+    Feats.addFeat('Spell Focus (Necromancy)');
+    Feats.addFeat('Shadow Weave Magic');
+    set('char-deity', '');
+    await wait(300);
+    expect(featBadge('Shadow Weave Magic'), '?', 'RQ6: no deity is "?" (Wis 10 alone fails)');
+    set('char-deity', 'Mystra');
+    await wait(300);
+    expect(featBadge('Shadow Weave Magic'), '✗', 'RQ6: Mystra does not satisfy it');
+    set('char-deity', 'Shar');
+    await wait(300);
+    expect(featBadge('Shadow Weave Magic'), '✓', 'RQ6: Shar does');
+    const note = expectExists('#caster-0 .sc-focus-note', 'RQ6: the school note');
+    expectIncludes(note.textContent, '+1 DC: Enchantment, Illusion', 'RQ6: Shadow Weave\'s three schools');
+    expectIncludes(note.textContent, '+2 DC: Necromancy', 'RQ6: stacks with Spell Focus');
+    expectIncludes(note.textContent, '−1 caster level for evocation and transmutation',
+      'RQ6: and the cost half');
+    await newCharacter();
+  });
+
   // Exhaustive variant — round-trips EVERY library save. Slow; run on
   // demand from the console, not part of the default suite.
   async function runSaveRoundTrip() {

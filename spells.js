@@ -2376,9 +2376,19 @@ const Spells = (function () {
   // table (idempotent — created once, re-textured each recalc, hidden when
   // the note is empty). Uses text nodes for the dynamic part so user-entered
   // school text can't inject markup.
-  function applySpellFocusNote(panel, note) {
+  // Shadow Weave Magic, as the sheet resolves it (Player's Guide to Faerun,
+  // the 3.5 printing): "The saving throw for every spell you cast from the
+  // schools of enchantment, illusion, and necromancy increases by +1."
+  // FRCS's 3.0 wording also covered spells with the darkness descriptor;
+  // the tooltip says so rather than guessing which one a table uses.
+  const SHADOW_WEAVE_SCHOOLS = ["enchantment", "illusion", "necromancy"];
+
+  function applySpellFocusNote(panel, info) {
+    // `info` is the object recalc builds; a bare string is still accepted.
+    const note = typeof info === "string" ? info : (info && info.dc) || "";
+    const shadowWeave = !!(info && info.shadowWeave);
     let el = panel.querySelector(".sc-focus-note");
-    if (!note) { if (el) el.style.display = "none"; return; }
+    if (!note && !shadowWeave) { if (el) el.style.display = "none"; return; }
     if (!el) {
       el = document.createElement("div");
       el.className = "sc-focus-note";
@@ -2391,11 +2401,30 @@ const Spells = (function () {
     }
     el.style.display = "";
     el.textContent = "";
-    const label = document.createElement("span");
-    label.className = "sc-focus-note-label";
-    label.textContent = "Spell Focus:";
-    el.appendChild(label);
-    el.appendChild(document.createTextNode(" " + note));
+    el.title = (info && info.sources) ? `Sources: ${info.sources}` : "";
+    if (note) {
+      const label = document.createElement("span");
+      label.className = "sc-focus-note-label";
+      label.textContent = (info && info.label) || "Spell Focus:";
+      el.appendChild(label);
+      el.appendChild(document.createTextNode(" " + note));
+    }
+    // The cost half of the feat, which is just as load-bearing at the table.
+    if (shadowWeave) {
+      const line = document.createElement("div");
+      line.className = "sc-shadow-weave-note";
+      const label = document.createElement("span");
+      label.className = "sc-focus-note-label";
+      label.textContent = "Shadow Weave:";
+      line.appendChild(label);
+      line.appendChild(document.createTextNode(
+        " −1 caster level for evocation and transmutation (not darkness spells)" +
+        " · light spells fail"));
+      line.title = "Shadow Weave Magic (PGtF). The FRCS 3.0 printing also gives " +
+        "+1 DC to spells with the darkness descriptor, and costs 2 Wisdom " +
+        "unless you take Shar as your patron.";
+      el.appendChild(line);
+    }
   }
 
   // ---- raging: spellcasting is off, with two printed exceptions ------------
@@ -2559,7 +2588,25 @@ const Spells = (function () {
     const spellFocus = (bonuses && bonuses.spellFocus)
       || (typeof Feats !== "undefined" && Feats.getSpellFocusBonuses
           ? Feats.getSpellFocusBonuses() : {});
-    const spellFocusNote = formatSpellFocusNote(spellFocus);
+    // Shadow Weave Magic (report rmw5ydwik-17fc) adds its own untyped +1 to
+    // three schools, which stacks with Spell Focus, so the note shows the
+    // per-school TOTAL — the number you actually use at the table — and
+    // names the sources in its tooltip.
+    const shadowWeave = typeof Feats !== "undefined" && Feats.hasFeat
+      && Feats.hasFeat("Shadow Weave Magic");
+    const schoolDc = { ...spellFocus };
+    if (shadowWeave) {
+      for (const s of SHADOW_WEAVE_SCHOOLS) schoolDc[s] = (schoolDc[s] || 0) + 1;
+    }
+    const spellFocusNote = {
+      dc: formatSpellFocusNote(schoolDc),
+      label: shadowWeave ? "School DCs:" : "Spell Focus:",
+      sources: [
+        Object.keys(spellFocus).length ? "Spell Focus / Greater Spell Focus" : "",
+        shadowWeave ? "Shadow Weave Magic (+1 enchantment, illusion, necromancy)" : "",
+      ].filter(Boolean).join(" + "),
+      shadowWeave,
+    };
 
     // Item Familiar bonus spell slots (UA p.171): collect once per
     // recalc since the same global pool applies to all panels (matched

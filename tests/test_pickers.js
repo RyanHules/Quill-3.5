@@ -4957,6 +4957,155 @@ test('FeatPrereqs: a parenthesised prereq checks the SPECIALIZATION', () => {
     'unspecialized prereqs unaffected');
 });
 
+// ---- tests: report queue 2026-11-19 (feat prereqs) -------------------------
+
+const fpState = (FP, opts, ...feats) => {
+  const s = { abilities: { WIS: 10 }, classes: [], featNames: new Set(),
+              featSpecs: new Map(), skillRanks: new Map(), bab: 0,
+              alignment: '', deity: '', characterLevel: 8,
+              casterLevels: { arcane: 0, divine: 0, psionic: 0, any: 0 },
+              ...opts };
+  for (const f of feats) FP.recordFeat(s, f);
+  return s;
+};
+
+test('FeatPrereqs: "the same choice" phrasings check the ROW\'s specialization', () => {
+  // ~45 fragments across ~30 feats write "the specialization this feat is
+  // for" a dozen ways. They used to render "?" (not a known feat name) or a
+  // confident ✗ (the parenthesised form checked "chosen weapon" as a weapon).
+  const FP = loadFeatPrereqs();
+  const rowFor = (spec) => ({ rowFeat: 'Greater Weapon Focus', rowSpec: spec });
+  for (const phr of ['Weapon Focus with selected weapon', 'Weapon Focus (chosen weapon)',
+                     'Weapon Focus (weapon to be chosen)', 'Weapon Focus with the weapon chosen',
+                     'Weapon Focus in the weapon to be chosen']) {
+    const a = FP.parse(phr);
+    assertEq(a.length, 1, `${phr}: one atom`);
+    assertEq(a[0].kind + ':' + a[0].name + ':' + !!a[0].sameSpec,
+      'feat:Weapon Focus:true', `${phr}: a same-spec Weapon Focus atom`);
+    const st = fpState(FP, rowFor('longsword'), 'Weapon Focus (Longsword)');
+    assertEq(FP.check(a, st).atoms[0].status, 'satisfied', `${phr}: same weapon satisfies`);
+    const wrong = fpState(FP, rowFor('longsword'), 'Weapon Focus (Dagger)');
+    const w = FP.check(a, wrong).atoms[0];
+    assertEq(w.status, 'unmet', `${phr}: a different weapon does not`);
+    assert(/dagger/i.test(w.detail) && /longsword/i.test(w.detail),
+      `${phr}: detail names both, got "${w.detail}"`);
+    // No choice named on the row → "?", never a guess either way.
+    const noSpec = fpState(FP, { rowFeat: 'Greater Weapon Focus', rowSpec: null },
+      'Weapon Focus (Dagger)');
+    assertEq(FP.check(a, noSpec).atoms[0].status, 'unknown', `${phr}: no row choice is "?"`);
+  }
+  for (const phr of ['Spell Focus in the school selected', 'Spell Focus in chosen school']) {
+    assertEq(FP.parse(phr)[0].sameSpec, true, `${phr}: same-spec`);
+  }
+  // "Proficiency with selected weapon" is the proficiency atom, not a feat.
+  assertEq(FP.parse('Proficiency with selected weapon')[0].kind, 'weaponProficiency',
+    'PHB wording routes to weaponProficiency');
+  assertEq(FP.parse('Proficiency with selected piercing weapon')[0].kind, 'weaponProficiency',
+    'PH2 wording too');
+  // "X and Y-in-the-school-selected" is two requirements.
+  const two = FP.parse('Greater Spell Focus and Spell Focus in the school selected');
+  assertEq(two.map(a => a.name).join(' | '), 'Greater Spell Focus | Spell Focus',
+    'the "and" pair splits into two atoms');
+  // Must NOT invent a feat out of a lower-case clause or a deity's weapon.
+  const deityWeapon = FP.parse('Weapon Focus with deity’s chosen weapon')[0];
+  assert(!deityWeapon.sameSpec, 'a deity\'s chosen weapon is not "the same choice"');
+});
+
+test('FeatPrereqs: a Greater/Epic tier checks the SAME choice as its base feat', () => {
+  // PHB Greater Spell Focus prints its prereq as plain "Spell Focus"; the
+  // same-school rule is in its Benefit ("a school of magic to which you
+  // already have applied the Spell Focus feat").
+  const FP = loadFeatPrereqs();
+  const a = FP.parse('Spell Focus');
+  const st = (spec, ...f) => fpState(FP, { rowFeat: 'Greater Spell Focus', rowSpec: spec }, ...f);
+  assertEq(FP.check(a, st('necromancy', 'Spell Focus (Necromancy)')).atoms[0].status,
+    'satisfied', 'same school');
+  assertEq(FP.check(a, st('evocation', 'Spell Focus (Necromancy)')).atoms[0].status,
+    'unmet', 'different school');
+  // Only that tier family: an unrelated row with a choice is unaffected.
+  const other = fpState(FP, { rowFeat: 'Augment Summoning', rowSpec: 'x' },
+    'Spell Focus (Necromancy)');
+  assertEq(FP.check(a, other).atoms[0].status, 'satisfied', 'non-tier rows unaffected');
+});
+
+test('FeatPrereqs: patron deity prereqs read the Deity box', () => {
+  const FP = loadFeatPrereqs();
+  const sw = FP.parse('Wisdom 13+ or patron deity Shar.');
+  assertEq(sw[0].kind, 'anyOf', 'Shadow Weave Magic is an alternation');
+  const st = (deity) => fpState(FP, { deity });
+  assertEq(FP.check(sw, st('')).atoms[0].status, 'unknown', 'no deity set: "?", not ✗');
+  assertEq(FP.check(sw, st('Shar')).atoms[0].status, 'satisfied', 'Shar satisfies');
+  assertEq(FP.check(sw, st('Mystra')).atoms[0].status, 'unmet', 'Mystra with Wis 10 does not');
+  // The comma split used to shred a deity list into three fragments.
+  const nature = FP.parse('Cleric or druid level 5th, patron deity Eldath, Mielikki, or Silvanus.');
+  const d = nature.find(x => x.kind === 'deity');
+  assertEq((d && d.names.join('|')), 'Eldath|Mielikki|Silvanus', 'the list is one atom');
+  assertEq(nature.length, 2, 'and nothing else was invented from it');
+  assertEq(FP.check([d], st('Mielikki')).atoms[0].status, 'satisfied', 'any listed deity');
+  // …but a following non-deity requirement is never swallowed.
+  const tyr = FP.parse('Cleric level 7th, patron deity Tyr, War domain.');
+  assertEq(tyr.find(x => x.kind === 'deity').names.join('|'), 'Tyr', 'War domain stays out');
+  // Accents, dots, and the other phrasings.
+  assertEq(FP.check(FP.parse('patron deity Selûne.'), st('Selune')).atoms[0].status,
+    'satisfied', 'accent-blind');
+  for (const [phr, who] of [['Your patron deity must be Hleid.', 'Hleid'],
+                            ['Patron deity St. Cuthbert', 'St. Cuthbert'],
+                            ['deity Bahamut', 'Bahamut']]) {
+    const at = FP.parse(phr)[0];
+    assertEq(at.kind + ':' + at.names.join('|'), 'deity:' + who, phr);
+  }
+  const any = FP.parse('Patron deity.')[0];
+  assertEq(any.kind + ':' + any.names.length, 'deity:0', 'bare "Patron deity" = any deity');
+  assertEq(FP.check([any], st('Pelor')).atoms[0].status, 'satisfied', 'any deity satisfies');
+});
+
+test('FeatPrereqs.resolveFeat: one printing, by the sheet\'s recency rule', (db) => {
+  // Report rmvtr04s9-76bx: the row badge ran `LIMIT 1` with no ORDER BY and
+  // got ELH's 3.0 Greater Spell Focus ("Spell Focus in the school
+  // selected"), so the badge read "?" while the ⓘ showed the PHB's.
+  const FP = loadFeatPrereqs({ DB: {
+    isLoaded: () => true,
+    queryOne: (sql, params) => execOne(db, sql, params),
+  } });
+  const r = FP.resolveFeat('Greater Spell Focus (Necromancy)');
+  assert(r, 'resolves');
+  assertEq(r.prereq, 'Spell Focus', 'the PHB 3.5 printing');
+  assertEq(r.spec, 'necromancy', 'the row\'s choice comes back with it');
+  assertEq(FP.resolveFeat('Not A Real Feat (x)'), null, 'unknown stays null');
+});
+
+test('FeatPrereqs: every DB "selected/chosen" prereq parses without inventing a feat', (db) => {
+  // DB-wide guard for the phrasing family above: no atom may carry the
+  // words "selected"/"chosen" inside a FEAT NAME — that is the parser
+  // mistaking a placeholder for a name.
+  const FP = loadFeatPrereqs();
+  const rows = execAll(db,
+    "SELECT name, json_extract(data,'$.prerequisites') AS p FROM entry " +
+    "WHERE type='feat' AND (json_extract(data,'$.prerequisites') LIKE '%selected%' " +
+    "OR json_extract(data,'$.prerequisites') LIKE '%chosen%')");
+  assertNotEmpty(rows, 'the family exists');
+  // Known residuals, each a different thing and each an honest "?" today:
+  const KNOWN = new Set([
+    'Insidious Terror: Chosen',          // a real prereq NAME (Eberron), not a placeholder
+    'Quori Dread: Chosen',               // same
+    'Efficient Item Creation: Item creation feat to be selected',  // "any item creation feat"
+    'Weapon Supremacy: Weapon Mastery with damage type of selected weapon',  // a damage TYPE, not the weapon
+    'Chosen Weapon Specialization: Weapon Focus with deity’s chosen weapon', // the DEITY's weapon
+  ]);
+  const bad = [];
+  const walk = (atoms, feat) => {
+    for (const a of atoms) {
+      if (a.kind === 'anyOf') { walk(a.options, feat); continue; }
+      if (a.kind === 'feat' && /\b(selected|chosen)\b/i.test(a.name) &&
+          !/specialist wizard/i.test(a.name) && !KNOWN.has(`${feat}: ${a.name}`)) {
+        bad.push(`${feat}: ${a.name}`);
+      }
+    }
+  };
+  for (const r of rows) walk(FP.parse(r.p), r.name);
+  assert(!bad.length, `placeholders parsed as feat names:\n  ${bad.join('\n  ')}`);
+});
+
 test('FeatPrereqs: spelled-out ability names normalize to the 3-letter key', () => {
   const FP = loadFeatPrereqs();
   const want = { Strength: 'STR', Dexterity: 'DEX', Constitution: 'CON',
