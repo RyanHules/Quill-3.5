@@ -10603,6 +10603,26 @@ test('lookup: every declared Common Power shows its base spell, in the right pri
     'Hardening, Psionic must name Spell Compendium\'s printing, as the book says');
 });
 
+// `spell_likes` is the structured twin of the printed Sp line. A creature or npc carrying
+// both showed the SLAs row AND a raw catch-all dump of the same spells ("Spell likes:
+// spell name animate objects, frequency at will, caster level formula 20, ...", the
+// Cityscape zeitgeist, 2026-11-17). Checked over EVERY such entry.
+test('lookup: an Sp line shows once, as the SLAs row, never as a raw spell_likes dump', (db) => {
+  const L = loadLookupReqRenderer(db);
+  const rows = execAll(db,
+    "SELECT name, type, data FROM entry WHERE type IN ('creature', 'npc') " +
+    "AND json_extract(data, '$.spell_likes') IS NOT NULL " +
+    "AND json_extract(data, '$.spell_like_abilities') IS NOT NULL");
+  assert(rows.length > 100, `expected the creature/npc Sp carriers, found ${rows.length}`);
+  const bad = [];
+  for (const r of rows) {
+    const html = L.renderDetailHtml(JSON.parse(r.data), r.type);
+    if (/Spell likes/i.test(html)) bad.push(`${r.name}: raw spell_likes row`);
+    else if (!/SLAs/.test(html)) bad.push(`${r.name}: no SLAs row`);
+  }
+  assert(!bad.length, `${bad.length} of ${rows.length}: ${bad.slice(0, 5).join('; ')}`);
+});
+
 // A magical location's printed qualifier is its `category` (DB 2026-11-15, Ryan's ruling:
 // Teeth of the Three's "(MAJOR ARTIFACT)", as item artifacts carry it). It used to open the
 // description; moved into a field the type's meta row did not show, it showed NOWHERE.

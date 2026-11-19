@@ -569,6 +569,11 @@
     damage_reduction: 'parse of Special Qualities', resistances: 'parse of Special Qualities',
     immunities: 'parse of Special Qualities', spell_resistance: 'parse of Special Qualities',
     fast_healing: 'parse of Special Qualities', regeneration: 'parse of Special Qualities',
+    // The structured twin of the printed Sp line. The SLAs row renders the printed
+    // `spell_like_abilities` and falls back to this when an entry has no printed
+    // line; the catch-all used to dump it raw beside the SLAs row (2026-11-17:
+    // "spell name animate objects, frequency at will, caster level formula 20, ...").
+    spell_likes: 'parse of the Sp line (the SLAs row)',
   };
   const HIDDEN_FIELDS_BY_TYPE = Object.fromEntries(Object.entries({
     rule: { summary: EXTRACTOR_SUMMARY },
