@@ -2136,6 +2136,14 @@ tr.gear-stowed .gear-weight {
   transition: background 0.1s, border-color 0.1s;
 }
 .condition-chip:hover { background: rgba(255, 255, 255, 0.08); }
+/* Negative-level count on the Energy drained chip. */
+.condition-chip .condition-count {
+  width: 3.2em;
+  padding: 0 0.2rem;
+  margin-left: 0.2rem;
+  font-size: 0.95em;
+  line-height: 1.3;
+}
 .condition-chip:has(input:checked) {
   background: rgba(244, 67, 54, 0.15);
   border-color: rgba(244, 67, 54, 0.5);

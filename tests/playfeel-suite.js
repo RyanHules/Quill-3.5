@@ -7570,6 +7570,35 @@
     if (x) x.click();
   }
 
+  regression('RQ13: Energy drained carries a negative-level count that scales its penalties', async () => {
+    // Report rmvvyr5es-4z21.
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 });
+    await applyClass('Fighter', 6);
+    const fortBefore = $('#fort-total').textContent.trim();
+    const chip = $('.condition-toggle[data-condition="Energy drained"]');
+    chip.checked = true;
+    chip.dispatchEvent(new Event('change', { bubbles: true }));
+    const count = $('.condition-count[data-condition="Energy drained"]');
+    expect(count.hidden, false, 'RQ13: the count appears with the chip');
+    count.value = '3';
+    count.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(300);
+    expect(parseInt($('#fort-total').textContent, 10), parseInt(fortBefore, 10) - 3,
+      'RQ13: three negative levels are -3 on saves');
+    const summary = $('#conditions-summary').textContent;
+    expectIncludes(summary, 'hit points -15', 'RQ13: -5 hp each');
+    expectIncludes(summary, 'attack -3', 'RQ13: -1 attack each');
+    expectIncludes(summary, '3 highest-level spells lost', 'RQ13: a slot each');
+    const blob = appCollect();
+    expect(blob.conditionCounts && blob.conditionCounts['Energy drained'], 3, 'RQ13: count saved');
+    await newCharacter();
+    appLoad(blob);
+    await wait(300);
+    expectValue('.condition-count[data-condition="Energy drained"]', '3', 'RQ13: count restored');
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

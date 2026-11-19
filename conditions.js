@@ -138,10 +138,29 @@ const Conditions = (function () {
     'Confused': {
       description: 'Random behavior each round (d% table: 01-10 attack caster, 11-20 act normally, 21-50 nothing but babble, 51-70 flee at top speed, 71-100 attack nearest creature).',
     },
+    // DMG p.293, "for each negative level": –1 on skill checks and ability
+    // checks, –1 on attack rolls and saving throws, –5 hit points, –1
+    // effective level; a caster also loses a highest-level spell (and a slot
+    // at the next preparation). So the effects are PER LEVEL, and the chip
+    // carries a count (report rmvvyr5es-4z21). The save penalty goes through
+    // the bonus layer like every condition's; the rest join the "apply
+    // manually" line, scaled by the count.
     'Energy drained': {
-      description: 'Per negative level: -1 attack / saves / skill checks / ability checks / effective level. After 24h, Fort save (DC 10 + ½ HD + Cha mod) vs each to remove; failed = permanent.',
+      perCount: 'negative level',
+      attack: -1, save: -1, skill: -1, abilityCheck: -1,
+      hp: -5, effectiveLevel: -1, highestSpellSlot: -1,
+      description: 'Per negative level: -1 attack / saves / skill checks / ability checks / effective level, -5 hp, and a caster loses one highest-level spell. After 24h, a Fort save (DC 10 + ½ the attacker\'s HD + its Cha mod) for each: success removes it, failure removes it and costs a character level.',
     },
   };
+
+  // How many of a counted condition you have. 1 for every other condition.
+  function countOf(name) {
+    if (!CATALOG[name] || !CATALOG[name].perCount) return 1;
+    const el = document.querySelector(
+      `.condition-count[data-condition="${CSS.escape(name)}"]`);
+    const n = parseInt(el && el.value, 10);
+    return n > 0 ? n : 1;
+  }
 
   // Render chips into the host container.
   function build() {
@@ -161,6 +180,22 @@ const Conditions = (function () {
       cb.addEventListener('change', onChange);
       label.appendChild(cb);
       label.appendChild(document.createTextNode(' ' + name));
+      if (CATALOG[name].perCount) {
+        const n = document.createElement('input');
+        n.type = 'number';
+        n.min = '1';
+        n.value = '1';
+        n.className = 'condition-count';
+        n.dataset.condition = name;
+        n.title = `How many ${CATALOG[name].perCount}s`;
+        n.setAttribute('aria-label', `${name}: number of ${CATALOG[name].perCount}s`);
+        n.hidden = true;
+        // An input inside a <label> is interactive content, so clicking it
+        // does not toggle the chip's checkbox.
+        n.addEventListener('input', onChange);
+        cb.addEventListener('change', () => { n.hidden = !cb.checked; });
+        label.appendChild(n);
+      }
       grid.appendChild(label);
     }
     host.appendChild(grid);
@@ -200,7 +235,10 @@ const Conditions = (function () {
     }
     const lines = active.map(name => {
       const c = CATALOG[name];
-      return `<div class="condition-line"><b>${escapeHtml(name)}:</b> ` +
+      const n = countOf(name);
+      const counted = c.perCount
+        ? ` <b>(${n} ${escapeHtml(c.perCount)}${n === 1 ? '' : 's'})</b>` : '';
+      return `<div class="condition-line"><b>${escapeHtml(name)}:</b>${counted} ` +
              `${escapeHtml(c.description)}</div>`;
     });
     // Aggregate manual-apply notes (attack / skill / damage etc.)
@@ -219,19 +257,33 @@ const Conditions = (function () {
   function aggregateManualNotes() {
     const out = [];
     let attack = 0, damage = 0, skill = 0, initiative = 0;
+    let abilityCheck = 0, hp = 0, effLevel = 0, slots = 0;
     let speedMul = 1;
     for (const name of getActive()) {
       const c = CATALOG[name];
-      if (c.attack)      attack += c.attack;
-      if (c.damage)      damage += c.damage;
-      if (c.skill)       skill += c.skill;
-      if (c.initiative)  initiative += c.initiative;
+      const n = countOf(name);
+      if (c.attack)      attack += c.attack * n;
+      if (c.damage)      damage += c.damage * n;
+      if (c.skill)       skill += c.skill * n;
+      if (c.initiative)  initiative += c.initiative * n;
+      // Only the counted condition reports these — the fear conditions'
+      // ability-check penalty has always been in their description.
+      if (c.perCount) {
+        if (c.abilityCheck)     abilityCheck += c.abilityCheck * n;
+        if (c.hp)               hp += c.hp * n;
+        if (c.effectiveLevel)   effLevel += c.effectiveLevel * n;
+        if (c.highestSpellSlot) slots += c.highestSpellSlot * n;
+      }
       if (c.speedMultiplier !== undefined)
         speedMul = Math.min(speedMul, c.speedMultiplier);
     }
     if (attack)     out.push(`attack ${signed(attack)}`);
     if (damage)     out.push(`weapon damage ${signed(damage)}`);
     if (skill)      out.push(`all skill checks ${signed(skill)}`);
+    if (abilityCheck) out.push(`ability checks ${signed(abilityCheck)}`);
+    if (hp)         out.push(`hit points ${signed(hp)}`);
+    if (effLevel)   out.push(`effective level (caster level etc.) ${signed(effLevel)}`);
+    if (slots)      out.push(`${-slots} highest-level spell${slots === -1 ? '' : 's'} lost`);
     if (initiative) out.push(`initiative ${signed(initiative)}`);
     if (speedMul !== 1)
       out.push(`speed ${speedMul === 0 ? 'immobile' : `×${speedMul}`}`);
@@ -268,9 +320,11 @@ const Conditions = (function () {
       if (c.strToZero) out.strToZero = true;
       if (c.ac)        out.ac += c.ac;
       if (c.save) {
+        const n = countOf(name);
         for (const s of ['fort', 'ref', 'will']) {
-          out.saveBonuses.push({ save: s, amount: c.save,
-                                 bonus_category: c.saveType || 'untyped' });
+          out.saveBonuses.push({ save: s, amount: c.save * n,
+                                 bonus_category: c.saveType || 'untyped',
+                                 source: c.perCount ? `${name} ×${n}` : name });
         }
       }
       if (c.loseDexToAC) out.loseDexToAC = true;
@@ -280,13 +334,27 @@ const Conditions = (function () {
 
   // ---- Save / Load ----
   function collectData() {
-    return { activeConditions: getActive() };
+    const out = { activeConditions: getActive() };
+    // Counts only for counted conditions that are on — absent means 1, so an
+    // older save loads unchanged.
+    const counts = {};
+    for (const name of out.activeConditions) {
+      if (CATALOG[name] && CATALOG[name].perCount) counts[name] = countOf(name);
+    }
+    if (Object.keys(counts).length) out.conditionCounts = counts;
+    return out;
   }
 
   function loadData(data) {
     const active = new Set(data?.activeConditions || []);
+    const counts = data?.conditionCounts || {};
     for (const el of document.querySelectorAll('.condition-toggle')) {
       el.checked = active.has(el.dataset.condition);
+    }
+    for (const el of document.querySelectorAll('.condition-count')) {
+      const n = parseInt(counts[el.dataset.condition], 10);
+      el.value = String(n > 0 ? n : 1);
+      el.hidden = !active.has(el.dataset.condition);
     }
     refreshSummary();
   }

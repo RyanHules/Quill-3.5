@@ -1017,6 +1017,10 @@
       pools: pools(),
       spells: repertoire(),
       conditions: conditions(),
+      // Additive (2026-11-19): how many of a COUNTED condition — today only
+      // "Energy drained" (negative levels). Absent key = 1, like the save.
+      condition_counts: (typeof Conditions !== 'undefined' && Conditions.collectData)
+        ? (Conditions.collectData().conditionCounts || {}) : {},
       // Null when nothing is shaped — an incarnum character with no melds up
       // and a character who has never heard of incarnum are different states,
       // but neither is one a consumer needs to distinguish, and null is the
