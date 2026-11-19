@@ -7709,6 +7709,41 @@
     await newCharacter();
   });
 
+  regression('RQ19: a sha\'ir\'s retrieval table computes the Diplomacy need and search time', async () => {
+    // Report rmtuongi1-kuiy (Ryan: the DC math and time formulas, no dice).
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 16 });
+    await applyClass("Sha'ir", 5);
+    const panel = $$('[data-caster-type="spellcasting"]')
+      .find(p => /^sha.?ir/i.test(p.querySelector('.caster-notes')?.value || ''));
+    if (!panel) fail("RQ19: no sha'ir panel");
+    const host = expectExists('#' + panel.id + ' .shair-retrieval', 'RQ19: retrieval panel');
+    const dip = $$('#skills-body-left tr, #skills-body-right tr')
+      .find(r => r.querySelector('.skill-name')?.textContent.trim() === 'Diplomacy');
+    const dipTotal = parseInt(dip.querySelector('.skill-total').textContent, 10);
+    // 1st level, known arcane: Diplomacy + 5 (level) + 2 (known) - 2 (level 1).
+    const row1 = [...host.querySelectorAll('tbody tr')].find(r => r.cells[0].textContent === '1');
+    const want = dipTotal + 5 + 2 - 2;
+    expectIncludes(row1.cells[1].textContent, (want >= 0 ? '+' : '') + want, 'RQ19: known arcane modifier');
+    expectIncludes(row1.cells[1].textContent, '1d4+1 rounds', 'RQ19: known arcane time');
+    expectIncludes(row1.cells[4].textContent, '1d6+1 hours', 'RQ19: divine time');
+    // Unknown divine is 8 worse than known arcane (+2 vs -6).
+    const ud = dipTotal + 5 - 6 - 2;
+    expectIncludes(row1.cells[4].textContent, (ud >= 0 ? '+' : '') + ud, 'RQ19: unknown divine modifier');
+    // Knobs move it, round-trip, and a rest clears the failed count.
+    const failed = host.querySelector('.shr-failed');
+    failed.value = '2';
+    failed.dispatchEvent(new Event('input', { bubbles: true }));
+    expectIncludes(row1.cells[1].textContent, String(want - 4), 'RQ19: two failed tries are -4');
+    const blob = appCollect();
+    const saved = (blob.casters || []).find(c => /^sha.?ir/i.test(c.notes || ''));
+    expect(saved && saved.shairFailed, '2', 'RQ19: failed count saved');
+    $('#btn-rest').click();
+    await wait(200);
+    expect(host.querySelector('.shr-failed').value, '0', 'RQ19: a rest is a new day');
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

@@ -2919,6 +2919,8 @@ const Spells = (function () {
     if (typeof SLA !== "undefined" && SLA.resetUses) {
       $$("[data-caster-type='sla']").forEach((p) => SLA.resetUses(p));
     }
+    // A sha'ir's failed-retrieval count is per day.
+    if (typeof ShairRetrieval !== "undefined" && ShairRetrieval.rest) ShairRetrieval.rest();
     recalc();
   }
   function recalcEpicAndBinding() {
@@ -2998,6 +3000,9 @@ const Spells = (function () {
     if (typeof Shadowcaster !== "undefined" && Shadowcaster.refreshDCs) {
       $$("[data-caster-type='shadowcaster']").forEach((panel) => Shadowcaster.refreshDCs(panel, _getAbilityMod));
     }
+
+    // Sha'ir spell retrieval: Diplomacy modifiers and search times, per level.
+    if (typeof ShairRetrieval !== "undefined") ShairRetrieval.refresh();
   }
 
   // No-op stub for app.js backward compat
@@ -3048,6 +3053,13 @@ const Spells = (function () {
         // Shaman). Empty string means "use the main spellcasting
         // ability" (the common case); see recalc().
         caster.bonusAbility = panel.querySelector(".sc-bonus-ability")?.value || "";
+        // Sha'ir retrieval calculator knobs (shair-retrieval.js), read back
+        // from panel._casterData when the panel is rebuilt.
+        const shr = panel.querySelector(".shair-retrieval");
+        if (shr) {
+          caster.shairMetamagic = shr.querySelector(".shr-mm")?.value || "0";
+          caster.shairFailed = shr.querySelector(".shr-failed")?.value || "0";
+        }
         caster.conditional = panel.querySelector(".sc-conditional").value;
         caster.specialist = panel.querySelector(".sc-specialist-toggle")?.checked || false;
         caster.showPrepared = panel.querySelector(".sc-show-prepared")?.checked ?? true;

@@ -2074,6 +2074,18 @@ input.atk-bonus-auto { background: var(--calc-bg); color: var(--calc-text); font
 .sh-mystery-row .sh-myst-info-btn,
 .sh-mystery-row .sh-myst-edit-btn { align-self: center; }
 
+/* === Sha'ir spell retrieval (shair-retrieval.js) === */
+.shair-retrieval { margin-top: 0.5rem; font-size: 0.85rem; }
+.shair-retrieval > summary { cursor: pointer; font-weight: 600; color: var(--text-muted); }
+.shr-knobs { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.35rem 0; }
+.shr-knobs .field-sm { width: 7rem; }
+.shr-head, .shr-foot { color: var(--text-muted); font-size: 0.8rem; margin: 0.25rem 0; }
+.shr-table { border-collapse: collapse; width: 100%; }
+.shr-table th, .shr-table td { padding: 0.2rem 0.4rem; text-align: left; vertical-align: top; }
+.shr-table th { font-size: 0.75rem; color: var(--text-muted); font-weight: 600; }
+.shr-time { font-size: 0.75rem; opacity: 0.75; }
+.shr-cell.shr-impossible { opacity: 0.5; }
+
 /* === Coins stored in containers (container-coins.js) === */
 .container-coins { margin-top: 0.6rem; }
 .cc-head {
