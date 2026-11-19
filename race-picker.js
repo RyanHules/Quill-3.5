@@ -424,9 +424,9 @@
     // "does fire hurt this character". defense-riders.js takes the DB's shapes
     // through unchanged. Ownership is per-source, so re-applying or removing
     // the race takes exactly its rows.
-    if (race.spell_resistance != null) {
-      raceSetOwned('spell-resistance', String(race.spell_resistance), 'input', true);
-    }
+    // SR is NOT written here any more: Character.syncSpellResistance pulls
+    // the race's (racialSpellResistance) and every class's on each recalc
+    // and keeps the highest, since SR does not stack.
     // DR only goes to the legacy text box when the structured store is absent
     // — otherwise it would be written twice, and two writers for one number is
     // the collision the ownership split exists to prevent.
@@ -954,6 +954,54 @@
     return (typeof na === 'number' && na > 0) ? na : 0;
   }
 
+  // The current race's spell resistance at the character's CURRENT levels —
+  // pulled, never pushed, so it is right after a load, a level-up or a class
+  // removal without anyone remembering to re-apply the race (reports
+  // rmvtqub2b-2d1u and r-sr-two-sources). The DB canon (SCHEMA.md) is "int
+  // when flat, verbatim formula string when scaling": 14 races hold
+  // "11 + class level" and kin, which the old writer put straight into a
+  // number input, where the browser threw it away — so a drow never had SR.
+  //   → { amount, from } | { amount: null, from, why } | null
+  function racialSpellResistance() {
+    const el = document.getElementById('char-race');
+    if (!el || !(window.DB && DB.isLoaded())) return null;
+    const key = String(el.value || '').trim().toLowerCase()
+      .replace(/\s*\(3\.0\)\s*$/, '')
+      .replace(/\s*\(3\.5\)\s*$/, '');
+    const raceId = raceIndex.get(key);
+    if (raceId === undefined) return null;
+    const row = DB.queryOne('SELECT name, data FROM entry WHERE id = ?', [raceId]);
+    if (!row) return null;
+    let parsed = {};
+    try { parsed = JSON.parse(row.data || '{}'); } catch (e) { return null; }
+    const base = resolveVariantBase(parsed);
+    const sr = parsed.spell_resistance != null ? parsed.spell_resistance
+      : (base && base.data.spell_resistance != null ? base.data.spell_resistance : null);
+    if (sr == null || sr === '') return null;
+    const from = row.name;
+    if (typeof sr === 'number') return { amount: sr, from };
+    const rule = (typeof DND35 !== 'undefined' && DND35.parseSpellResistance)
+      ? DND35.parseSpellResistance(`spell resistance ${sr}`) : null;
+    if (!rule) return { amount: null, from, why: `"${sr}" — enter it by hand` };
+    if (!rule.per) return { amount: rule.base, from };
+    const CP = window.ClassPicker;
+    const state = CP && CP.getState ? CP.getState() : [];
+    const charLevel = CP && CP.totalCharacterLevel ? CP.totalCharacterLevel() : 0;
+    if (rule.per === 'level') {
+      // A racial class's levels are not all class levels (Drow 4th is class
+      // 2nd), and the DB lost the column that says how many are; a guessed
+      // number is worse than none.
+      if (state.some(e => /\sracial class$/i.test(e.className || ''))) {
+        return { amount: null, from,
+                 why: `${sr} — a racial class's class levels aren't in the DB yet` };
+      }
+      const racialHD = state.filter(e => e.racialHD)
+        .reduce((n, e) => n + (Number(e.level) || 0), 0);
+      return { amount: rule.base + Math.max(0, charLevel - racialHD), from: `${from} (${sr})` };
+    }
+    return { amount: rule.base + charLevel, from: `${from} (${sr})` };
+  }
+
   // Ownership helpers for SHARED fields (#ac-natural is also touched by
   // equipment, monster-class extensions, and manual entry). Write only when
   // the field is empty or already race-owned; mark ownership so resetWrites
@@ -1455,7 +1503,7 @@
   window.RacePicker = {
     resetWrites, applyByName: onRaceChosen, variantBaseName, getActiveSkillBonuses,
     getActiveSaveBonuses, getActiveACBonuses, getActiveSpeedBonuses,
-    getActiveSenses, formatSenses, racialNaturalArmor,
+    getActiveSenses, formatSenses, racialNaturalArmor, racialSpellResistance,
   };
 
   // Wait for DB to load, then init.

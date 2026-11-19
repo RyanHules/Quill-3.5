@@ -983,6 +983,10 @@
         // and a best-effort parse. Verbatim first and always — the parse is a
         // convenience that may be null, never the source of truth.
         spell_resistance: txt('spell-resistance'),
+        // Additive (2026-11-19), so no schema bump: a consumer that does not
+        // know these keys loses nothing it had.
+        spell_resistance_reflective: !!document.getElementById('sr-reflective')?.checked,
+        power_resistance: txt('power-resistance'),
         notes: txt('ac-defense-notes'),
         ...riders()
       },

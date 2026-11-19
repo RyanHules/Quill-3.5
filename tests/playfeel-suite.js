@@ -7400,6 +7400,69 @@
     await newCharacter();
   });
 
+  regression('RQ7: spell resistance keeps the BEST source, scales, and survives removal and New', async () => {
+    // Reports rmvtqub2b-2d1u (a drow's "11 + class level" never arrived: a
+    // formula string into a number box) and r-sr-two-sources (first writer
+    // won; removing either source blanked it).
+    const srMarked = () => $('#spell-resistance').dataset.fromSr === '1';
+    await newCharacter();
+    set('char-race', 'Drow');
+    await wait(300);
+    expectValue('#spell-resistance', '11', 'RQ7: Drow with no class levels');
+    await applyClass('Wizard', 5);
+    expectValue('#spell-resistance', '16', 'RQ7: 11 + 5 class levels');
+    await applyClass('Wizard', 7);
+    expectValue('#spell-resistance', '18', 'RQ7: follows the level');
+    expect(srMarked(), true, 'RQ7: marked as the sheet\'s');
+    // The filed case: race Keeper (13) and class Azer 4 (13), Azer removed.
+    await newCharacter();
+    expectValue('#spell-resistance', '', 'RQ7: New clears it');
+    set('char-race', 'Keeper');
+    await wait(300);
+    await applyClass('Azer', 4);
+    ClassPicker.removeClass('Azer');
+    await wait(200);
+    set('wis-score', '11');   // any recalc
+    await wait(150);
+    expectValue('#spell-resistance', '13', 'RQ7: the race still grants 13 after Azer goes');
+    // A save keeps the marker, so a loaded drow keeps scaling.
+    await newCharacter();
+    set('char-race', 'Drow');
+    await wait(300);
+    await applyClass('Wizard', 3);
+    const blob = appCollect();
+    expect(blob._srDerived, true, 'RQ7: the save records the SR as derived');
+    await newCharacter();
+    appLoad(blob);
+    await wait(300);
+    expect(srMarked(), true, 'RQ7: and the load restores that');
+    // A player's own number is never adopted or changed.
+    const el = $('#spell-resistance');
+    el.value = '30';
+    delete el.dataset.fromSr;          // what a trusted keystroke does
+    await applyClass('Wizard', 6);
+    expectValue('#spell-resistance', '30', 'RQ7: a typed SR stays');
+    await newCharacter();
+  });
+
+  regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
+    // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
+    await newCharacter();
+    set('power-resistance', '19');
+    $('#sr-reflective').checked = true;
+    const blob = appCollect();
+    expect(blob['power-resistance'], '19', 'RQ8: PR collected');
+    expect(blob['sr-reflective'], true, 'RQ8: tick collected');
+    await newCharacter();
+    expectValue('#power-resistance', '', 'RQ8: New clears PR');
+    expect($('#sr-reflective').checked, false, 'RQ8: New clears the tick');
+    appLoad(blob);
+    await wait(200);
+    expectValue('#power-resistance', '19', 'RQ8: PR restored');
+    expect($('#sr-reflective').checked, true, 'RQ8: tick restored');
+    await newCharacter();
+  });
+
   // Exhaustive variant — round-trips EVERY library save. Slow; run on
   // demand from the console, not part of the default suite.
   async function runSaveRoundTrip() {

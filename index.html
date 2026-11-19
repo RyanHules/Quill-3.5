@@ -554,7 +554,8 @@
           <div class="ac-secondary">
             <div class="field"><label>Touch AC</label><span id="ac-touch" class="calc-field">10</span></div>
             <div class="field"><label>Flat-Footed AC</label><span id="ac-flatfooted" class="calc-field">10</span></div>
-            <div class="field"><label>Spell Resistance</label><input type="number" id="spell-resistance" min="0"><span id="sr-effective" class="derived-note" hidden></span></div>
+            <div class="field"><label for="spell-resistance">Spell Resistance</label><input type="number" id="spell-resistance" min="0"><label class="worn-toggle sr-reflective-toggle" title="Reflective spell resistance (the nerras of Fiend Folio, among others): a spell that fails to overcome your SR is turned back on its caster, rather than simply failing."><input type="checkbox" id="sr-reflective"> Reflective</label><span id="sr-effective" class="derived-note" hidden></span></div>
+            <div class="field" title="Power resistance (XPH p.62): to affect you, a resisted power needs a manifester level check (d20 + manifester level) at least equal to this number. The book treats spell resistance and power resistance as equivalent unless your table uses the Psionics Is Different option; this box is for PR granted as such."><label>Power Resistance</label><input type="number" id="power-resistance" min="0"></div>
             <div class="field" title="Turn resistance (MM p.317): added to your effective Hit Dice when a cleric tries to turn, rebuke, command or bolster you. Only matters for undead — including an undead PC, and living characters a necrocarnum effect is protecting."><label>Turn Resistance</label><input type="number" id="turn-resistance" min="0"><span id="tr-effective" class="derived-note" hidden></span></div>
             <!-- Legacy free-text DR. Structured DR rows live below; this box
                  holds only what could not be migrated automatically (a string

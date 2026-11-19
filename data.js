@@ -427,6 +427,10 @@ const DND35 = {
       if ((m = rest.match(/^(?:its )?class level ?\+ ?(\d+)/i))) return { base: +m[1], per: 'level' };
       if ((m = rest.match(/^(\d+) ?\+ ?(?:its )?(?:HD|Hit Dice)\b/i))) return { base: +m[1], per: 'hd' };
       if ((m = rest.match(/^(?:its )?(?:HD|Hit Dice)\b[^+.]*\+ ?(\d+)/i))) return { base: +m[1], per: 'hd' };
+      // Race fields print it as "11 + character level" (FRCS Drow, Deep
+      // Gnome, UE Hagspawn) and "5 + 1 per character level" (MotP gith).
+      if ((m = rest.match(/^(\d+) ?\+ ?(?:1 per )?(?:its )?character level/i))) return { base: +m[1], per: 'character' };
+      if ((m = rest.match(/^(?:its )?character level ?\+ ?(\d+)/i))) return { base: +m[1], per: 'character' };
       if ((m = rest.match(/^(\d+)\b(?! ?\+)/))) return { base: +m[1], per: null };
     }
     return null;

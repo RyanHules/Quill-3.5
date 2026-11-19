@@ -52,6 +52,78 @@ const Character = (function () {
   // dropped: Fellmist Robe's concealment really does not apply to an adjacent
   // attacker, and Displacer Mantle's really does apply generally — the sheet
   // cannot tell those apart, so it says which it is and lets the player judge.
+  // ---- Spell resistance from the race and the classes ---------------------
+  //
+  // SR does not stack: the single highest source applies. The race and the
+  // monster classes used to WRITE the box, each only when it was empty, so the
+  // box kept whichever ran first rather than the higher, and removing either
+  // one blanked it while the other still granted SR (report r-sr-two-sources).
+  // A drow's "11 + class level" never arrived at all (rmvtqub2b-2d1u).
+  //
+  // Now every source is PULLED from current state on each recalc — so a load,
+  // a level-up and a removal all come out right without anyone re-applying
+  // anything — and the box holds the best of them, marked data-from-sr. A
+  // value the player typed has no marker and is never touched; clear the box
+  // to hand it back to the sheet (type 0 to say "none").
+  const _classSRCache = new Map();
+  function spellResistanceSources() {
+    const out = [];
+    const RP = window.RacePicker;
+    const race = RP && RP.racialSpellResistance ? RP.racialSpellResistance() : null;
+    if (race) out.push(race);
+    const CP = window.ClassPicker;
+    if (CP && CP.getState && CP.spellResistanceAt) {
+      for (const e of CP.getState()) {
+        if (!e || !e.classId || e.racialHD) continue;
+        const k = `${e.classId}|${e.level}`;
+        if (!_classSRCache.has(k)) {
+          let v = null;
+          try { v = CP.spellResistanceAt(e.classId, e.level); } catch (err) { v = null; }
+          _classSRCache.set(k, v);
+        }
+        const v = _classSRCache.get(k);
+        if (v != null && v > 0) out.push({ amount: v, from: `${e.className} ${e.level}` });
+      }
+    }
+    return out;
+  }
+
+  function syncSpellResistance() {
+    const el = $("#spell-resistance");
+    if (!el) return;
+    if (!el._srWired) {
+      el._srWired = true;
+      // A player's own edit takes the box over (synthetic events do not).
+      el.addEventListener("input", (ev) => {
+        if (ev.isTrusted) { delete el.dataset.fromSr; el.title = ""; }
+      });
+    }
+    // Saves written before this tracked ownership with the race's or the
+    // class's own marker; either one means "the sheet wrote this".
+    const derivedOwned = el.dataset.fromSr === "1" ||
+      !!el.dataset.raceOwned || !!el.dataset.fromClass;
+    if (!derivedOwned && String(el.value).trim() !== "") return;
+    const sources = spellResistanceSources();
+    const counted = sources.filter(s => s.amount != null);
+    const best = counted.reduce((b, s) => (!b || s.amount > b.amount ? s : b), null);
+    const pending = sources.filter(s => s.amount == null);
+    delete el.dataset.raceOwned;
+    delete el.dataset.fromClass;
+    if (best) {
+      if (el.value !== String(best.amount)) el.value = String(best.amount);
+      el.dataset.fromSr = "1";
+      el.title = [`${best.amount} from ${best.from} — the highest source; SR does not stack.`,
+        ...counted.filter(s => s !== best).map(s => `Also: ${s.amount} from ${s.from}.`),
+        ...pending.map(s => `${s.from}: ${s.why}.`),
+        "Type over it to set your own."].join("\n");
+    } else {
+      if (derivedOwned && el.value !== "") el.value = "";
+      delete el.dataset.fromSr;
+      el.title = pending.length
+        ? pending.map(s => `${s.from}: ${s.why}.`).join("\n") : "";
+    }
+  }
+
   function renderDerivedDefense() {
     const SME = (typeof SoulmeldEffects !== "undefined") ? SoulmeldEffects : null;
     const show = (elId, fieldId, best, unit, parseManual) => {
@@ -598,6 +670,7 @@ const Character = (function () {
     // effective figure is shown beside the box rather than written into it:
     // the box is the player's, and a value that changes every time an essentia
     // pip moves has no business overwriting what they typed.
+    syncSpellResistance();
     renderDerivedDefense();
 
     // Senses and the light source. Recomputed here rather than pushed, because
@@ -1291,6 +1364,11 @@ const Character = (function () {
     data["bab-1"] = $("#bab-1").value;
     data["grapple-misc"] = $("#grapple-misc").value;
     data["spell-resistance"] = $("#spell-resistance").value;
+    // Whether the sheet derived that SR (and may keep updating it) or the
+    // player typed it — the marker must survive the save (save-stability #2).
+    data._srDerived = $("#spell-resistance").dataset.fromSr === "1";
+    data["sr-reflective"] = !!$("#sr-reflective")?.checked;
+    data["power-resistance"] = $("#power-resistance")?.value ?? "";
     data["turn-resistance"] = $("#turn-resistance").value;
 
     // Attacks
@@ -1339,11 +1417,25 @@ const Character = (function () {
       "hp-total", "hp-current", "hp-temp", "hp-nonlethal",
       "ac-natural", "ac-misc", "ac-miss-chance", "ac-defense-notes",
       "save-conditional", "init-misc", "bab-1", "grapple-misc",
-      "spell-resistance", "turn-resistance", "languages",
+      "spell-resistance", "turn-resistance", "languages", "power-resistance",
     ].forEach((id) => {
       const el = $(`#${id}`);
       if (el && data[id] !== undefined) el.value = data[id];
     });
+    // SR ownership (absent on older saves: their value reads as typed, and a
+    // cleared box hands it back to the sheet).
+    const srEl = $("#spell-resistance");
+    if (srEl) {
+      // No key at all (New Character passes {}) means no SR. Clearing the
+      // VALUE matters, not just the marker: a recalc can fire mid-reset while
+      // the class picker still holds the previous character's classes, write
+      // their SR, and leave it orphaned as if typed — found by the round trip.
+      if (data["spell-resistance"] === undefined) srEl.value = "";
+      if (data._srDerived) srEl.dataset.fromSr = "1";
+      else delete srEl.dataset.fromSr;
+    }
+    const reflEl = $("#sr-reflective");
+    if (reflEl) reflEl.checked = !!data["sr-reflective"];
 
     // Abilities (base, racial adjustment, temp)
     DND35.abilities.forEach((ab) => {

@@ -3037,23 +3037,12 @@
         }
       }
     }
-    // Spell resistance → #spell-resistance (SS monster classes; report
-    // rmsfg9i54). SR is an ABSOLUTE value (it doesn't stack), so unlike the
-    // additive ability / NA channels this uses the owned-or-empty setter:
-    // fresh fill, re-sync on level-up, but never clobber a user-typed SR.
-    // If a re-apply drops below the class's SR level, ext.spellResistance is
-    // null → clear the value if it's still ours.
-    if (ext.spellResistance != null) {
-      makeClassFieldSetter(document, entry.className)(
-        '#spell-resistance', String(ext.spellResistance));
-    } else {
-      const srEl = document.getElementById('spell-resistance');
-      if (srEl && srEl.dataset.fromClass === entry.className) {
-        srEl.value = '';
-        delete srEl.dataset.fromClass;
-        srEl.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-    }
+    // Spell resistance (SS monster classes; report rmsfg9i54) is no longer
+    // written here. Two writers each filling an empty box kept whichever ran
+    // FIRST, not the higher, and either one's removal blanked the box while
+    // the other still granted SR (report r-sr-two-sources). Character's
+    // syncSpellResistance now pulls ext.spellResistance for every class
+    // (via spellResistanceAt) plus the race's, and keeps the best.
   }
 
   // ============================================================
@@ -3212,13 +3201,8 @@
         sizeSel.dispatchEvent(new Event('change', { bubbles: true }));
       }
     }
-    // Spell resistance — clear #spell-resistance if this class set it.
-    const srEl = document.getElementById('spell-resistance');
-    if (srEl && srEl.dataset.fromClass === removedEntry.className) {
-      srEl.value = '';
-      delete srEl.dataset.fromClass;
-      srEl.dispatchEvent(new Event('input', { bubbles: true }));
-    }
+    // Spell resistance: nothing to clear — Character.syncSpellResistance
+    // recomputes from the classes that remain on the next recalc.
   }
 
   // Detect spell-advancing PrC. Returns { types: [...], levels: N } or null.
