@@ -333,6 +333,16 @@ const Equipment = (function () {
     // Load existing skill bonuses
     if (data.skillBonuses) data.skillBonuses.forEach(sb => addSkillBonus(div, sb));
 
+    // Re-stamp what the item's NAME filled, so a later rename still updates
+    // it (the rows carry their own flag; inputs are listed by class token).
+    restoreItemMarks(div, data._fromItem);
+    const markLast = (sel, flags) => {
+      const rows = [...div.querySelectorAll(sel)];
+      (flags || []).forEach((b, i) => { if (b && b.fromItem && rows[i]) rows[i].dataset.fromItem = "1"; });
+    };
+    if (data.acBonuses && data.acBonuses.length) markLast(".mi-ac-bonus-row", data.acBonuses);
+    if (data.skillBonuses) markLast(".mi-skill-bonus-row", data.skillBonuses);
+
     // Initial slot sync
     if (data.slot) syncSlot(div);
   }
@@ -351,6 +361,35 @@ const Equipment = (function () {
   //   - marks what it wrote with data-from-item, and drops the mark the
   //     moment the player edits that field, so their override sticks
   //   - re-running on a renamed item clears only its own leftovers
+  // Mark a field as the item's (so a rename may rewrite it) and wire the
+  // player's first edit to take it back. Shared by the auto-fill and by the
+  // loader, which re-stamps the marks a save recorded.
+  function claimItemField(el) {
+    if (!el) return null;
+    el.dataset.fromItem = "1";
+    if (!el.dataset.fromItemWired) {
+      el.dataset.fromItemWired = "1";
+      el.addEventListener("input", () => { delete el.dataset.fromItem; });
+    }
+    return el;
+  }
+
+  // The marks must survive a save (save-stability rule #2). Without them a
+  // reloaded "Cloak of Resistance +3" renamed to "+5" kept +3 on every save,
+  // because the sheet could no longer tell its own 3 from the player's
+  // (report rmtk877mb-fysw). Returns the class token of each marked input.
+  const ITEM_FIELD_TOKENS = ["mi-save-fort", "mi-save-ref", "mi-save-will",
+    ...["str", "dex", "con", "int", "wis", "cha"].map(a => `mi-ab-${a}`)];
+  function markedItemFields(entry) {
+    return ITEM_FIELD_TOKENS.filter(t => entry.querySelector(`.${t}`)?.dataset.fromItem === "1");
+  }
+  function restoreItemMarks(entry, tokens) {
+    for (const t of (tokens || [])) {
+      if (!ITEM_FIELD_TOKENS.includes(t)) continue;
+      claimItemField(entry.querySelector(`.${t}`));
+    }
+  }
+
   function autoFillItemBonuses(itemDiv) {
     if (typeof ItemBonuses === "undefined") return;
     const nameInput = itemDiv.querySelector(".mi-name");
@@ -364,15 +403,7 @@ const Equipment = (function () {
     const hint = ensureAutoHint(itemDiv);
     if (!spec) { hint.style.display = "none"; hint.textContent = ""; return; }
 
-    const claim = (el) => {
-      if (!el) return null;
-      el.dataset.fromItem = "1";
-      if (!el.dataset.fromItemWired) {
-        el.dataset.fromItemWired = "1";
-        el.addEventListener("input", () => { delete el.dataset.fromItem; });
-      }
-      return el;
-    };
+    const claim = claimItemField;
     const fillIfEmpty = (el, value) => {
       if (!el || String(el.value).trim() !== "") return false;
       el.value = value;
@@ -1540,13 +1571,18 @@ const Equipment = (function () {
       // AC bonuses
       item.acBonuses = [];
       entry.querySelectorAll(".mi-ac-bonus-row").forEach(row => {
-        item.acBonuses.push({
+        const b = {
           ac: row.querySelector(".mi-ac-val").value,
           type: row.querySelector(".mi-ac-type").value,
           touch: row.querySelector(".mi-ac-touch").checked,
           flatfooted: row.querySelector(".mi-ac-ff").checked,
-        });
+        };
+        if (row.dataset.fromItem === "1") b.fromItem = true;
+        item.acBonuses.push(b);
       });
+      // Which inputs the name filled (and a rename may therefore rewrite).
+      const marked = markedItemFields(entry);
+      if (marked.length) item._fromItem = marked;
       // Ability bonuses
       if (item.hasAbilityBonuses) {
         item.abilityBonuses = {};
@@ -1562,7 +1598,11 @@ const Equipment = (function () {
         entry.querySelectorAll(".mi-skill-bonus-row").forEach(row => {
           const skill = row.querySelector(".mi-skill-name")?.value || "";
           const bonus = row.querySelector(".mi-skill-val")?.value || "0";
-          if (skill) item.skillBonuses.push({ skill, bonus });
+          if (skill) {
+            const sb = { skill, bonus };
+            if (row.dataset.fromItem === "1") sb.fromItem = true;
+            item.skillBonuses.push(sb);
+          }
         });
       }
       // Save bonuses (e.g. Cloak of Resistance): per-save amount + one type.

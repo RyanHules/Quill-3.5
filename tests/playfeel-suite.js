@@ -7492,6 +7492,51 @@
   });
 
   // A magic item row with a typed name, through the real Possessions UI.
+  async function addNamedItem(name, worn = true) {
+    const btn = $$('button').find(b => /add magic item/i.test(b.textContent));
+    btn.click();
+    await wait(100);
+    const entry = $$('.magic-item-entry').pop();
+    const nm = entry.querySelector('.mi-name');
+    nm.value = name;
+    nm.dispatchEvent(new Event('input', { bubbles: true }));
+    nm.dispatchEvent(new Event('change', { bubbles: true }));
+    const w = entry.querySelector('.mi-worn');
+    if (w.checked !== worn) { w.checked = worn; w.dispatchEvent(new Event('change', { bubbles: true })); }
+    await wait(200);
+    return entry;
+  }
+
+  regression('RQ11: an item\'s auto-filled bonus follows a rename AFTER a reload', async () => {
+    // Report rmtk877mb-fysw: the data-from-item marks were never saved, so
+    // a reloaded Cloak of Resistance +3 renamed to +5 kept +3.
+    await newCharacter();
+    await addNamedItem('Cloak of Resistance +3');
+    const blob = appCollect();
+    expect(JSON.stringify(blob.magicItems[0]._fromItem || []),
+      JSON.stringify(['mi-save-fort', 'mi-save-ref', 'mi-save-will']), 'RQ11: the marks are saved');
+    await newCharacter();
+    appLoad(blob);
+    await wait(300);
+    const entry = $$('.magic-item-entry').find(e => /Cloak/.test(e.querySelector('.mi-name').value));
+    const nm = entry.querySelector('.mi-name');
+    // The auto-fill runs on `change` (a blur), as it does when a player types.
+    const rename = (v) => { nm.value = v;
+      nm.dispatchEvent(new Event('input', { bubbles: true }));
+      nm.dispatchEvent(new Event('change', { bubbles: true })); };
+    rename('Cloak of Resistance +5');
+    await wait(200);
+    expect(entry.querySelector('.mi-save-fort').value, '5', 'RQ11: the rename reaches the save boxes');
+    // A value the player typed over stays theirs (the first edit drops the mark).
+    const ref = entry.querySelector('.mi-save-ref');
+    delete ref.dataset.fromItem;
+    ref.value = '2';
+    rename('Cloak of Resistance +1');
+    await wait(200);
+    expect(ref.value, '2', 'RQ11: a player-owned box is never rewritten');
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();
