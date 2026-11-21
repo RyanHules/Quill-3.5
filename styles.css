@@ -2912,6 +2912,23 @@ tr.gear-stowed .gear-weight {
 .cf-replaced {
   cursor: help;
 }
+/* A feature a substitution level traded only part of (one bonus feat of five,
+   the 3/day smite step): it stays, marked rather than struck. */
+.cf-partial {
+  cursor: help;
+  text-decoration: underline dotted rgba(200, 100, 100, 0.6);
+  text-underline-offset: 2px;
+}
+.cf-partial-tag {
+  margin-left: 0.25rem;
+  padding: 0 0.3rem;
+  font-size: 0.78em;
+  font-style: italic;
+  color: #d9a3a3;
+  background: rgba(200, 100, 100, 0.14);
+  border-radius: 3px;
+  white-space: nowrap;
+}
 
 /* ==================== Class Customizations list ==================== */
 /* Structured rows on the Class Features tab. Populated via the

@@ -4907,6 +4907,144 @@ test('class-picker: the longest matching token wins', () => {
     'the base label still resolves to the base token');
 });
 
+// ---- Substitution-level strikes (2026-11-21, Planar Handbook `replaces`) ----
+// The strike kit: the cumulative list, the replaced map and the matcher, lifted
+// from the shipped source with the DB-facing globals injected.
+function loadStrikeKit(customs, table) {
+  const src = readSource('class-picker.js');
+  const grab = (re, what) => {
+    const m = src.match(re);
+    if (!m) throw new Error(`could not lift ${what} out of class-picker.js`);
+    return m[0];
+  };
+  const fn = name => grab(new RegExp(`function ${name}\\s*\\([\\s\\S]*?\\n  \\}`), name);
+  const parts = ['cleanDisplay', 'stemOf', 'isJunkEntry', 'splitSpecial', 'dedupSpecials',
+    'buildReplacedMap', 'alignsAsPrefix', 'isTierUpgradeOf', 'findReplacement',
+    'replacementExtent', 'printedFeatureSet'].map(fn);
+  parts.push(grab(/const TIER_QUALIFIER\s*=[\s\S]*?;/, 'TIER_QUALIFIER'));
+  return new Function('ClassFeatures', 'ClassVariants', 'fetchClassTable', parts.join('\n') +
+    '\nreturn {dedupSpecials, buildReplacedMap, findReplacement, replacementExtent, printedFeatureSet};')(
+    { getCustomizations: () => customs }, undefined, () => table);
+}
+
+// What the info panel marks for `className` at `level`: label -> '~~' (struck),
+// 'k of N' or 'partly'. Mirrors the render loop's three calls.
+function strikeMarks(db, className, level, customs) {
+  const row = execAll(db, "SELECT data FROM entry WHERE type='class' AND name = ? " +
+    "AND source LIKE 'Player''s Handbook%'", [className])[0];
+  const table = JSON.parse(row.data).class_table;
+  const K = loadStrikeKit(customs, table);
+  const map = K.buildReplacedMap(className);
+  const printed = K.printedFeatureSet('x');
+  const cum = K.dedupSpecials(table.filter(r => r.level <= level)
+    .map(r => ({ level: r.level, special: r.special || '' })));
+  const out = {};
+  for (const c of cum) {
+    const ext = K.replacementExtent(c, K.findReplacement(c.label, map, printed), level);
+    if (ext) out[c.label] = ext.full ? '~~' : (ext.of ? `${ext.replaced} of ${ext.of}` : 'partly');
+  }
+  return out;
+}
+
+// A sub level's customization, built as "+ To Customizations" builds it.
+function subCustom(db, CV, name) {
+  const r = execAll(db, "SELECT name, json_extract(data,'$.class') AS cls, " +
+    "json_extract(data,'$.level') AS level, json_extract(data,'$.replaces') AS replaces " +
+    "FROM entry WHERE type='subst_level' AND name = ?", [name])[0];
+  assert(r, `no subst_level ${name}`);
+  const ri = CV.replaceInfo({ replaces: r.replaces, levels_json: null });
+  return { kind: 'Sub Level', name: r.name, class: r.cls, level: r.level,
+           replaces: ri.display, replacesFeatures: ri.features.join('|') };
+}
+
+test('class-picker: a leading article and a one-word qualifier match as printed', () => {
+  const findReplacement = loadFindReplacement();
+  // class-variants drops the article from its tokens; the label keeps it.
+  const faces = new Map([['thousand faces', { kind: 'Sub Level', name: 'Counter Summoning' }]]);
+  assert(findReplacement('a thousand faces', faces), '"A thousand faces" must be strikable');
+  // "(adamantine)" picks one of three qualified labels the monk holds together.
+  const ki = new Map([['ki strike (adamantine)', { kind: 'Sub Level', name: 'Ki Strike (Cold Iron)' }]]);
+  assert(findReplacement('ki strike (adamantine)', ki), 'the adamantine tier is struck');
+  for (const l of ['ki strike (magic)', 'ki strike (lawful)']) {
+    assert(!findReplacement(l, ki), `"${l}" must not be struck by an adamantine token`);
+  }
+  // Against an unqualified label the qualifier is set aside (UA's "Favored Enemy (option)").
+  const fe = new Map([['favored enemy (option)', { kind: 'ACF', name: 'Urban Ranger' }]]);
+  assert(findReplacement('1st favored enemy', fe), 'an unqualified label still matches');
+});
+
+test('class-picker: a longer token that is itself a printed feature strikes only itself', () => {
+  const findReplacement = loadFindReplacement();
+  const map = new Map([['combat style mastery', { kind: 'Sub Level', name: 'Indomitable Mind' }]]);
+  const printed = new Set(['combat style', 'improved combat style', 'combat style mastery']);
+  assert(findReplacement('combat style mastery', map, printed), 'its own label is struck');
+  assert(!findReplacement('combat style', map, printed),
+    '"Combat style mastery" must not strike "Combat style"');
+  // A longer PROSE token still names its label (ACF "Replaces" text).
+  const prose = new Map([['special mount.', { kind: 'ACF', name: 'Charging Smite' }]]);
+  assert(findReplacement('special mount', prose, new Set(['special mount'])),
+    'prose after a feature name still strikes it');
+});
+
+test('class-picker: a substitution level marks only its own level\'s share', () => {
+  const src = readSource('class-picker.js');
+  const ext = new Function(src.match(/function replacementExtent\s*\([\s\S]*?\n  \}/)[0] +
+    '\nreturn replacementExtent;')();
+  const sub = (name, level) => ({ kind: 'Sub Level', name, level });
+  const meta = (...all) => ({ ...all[0], all });
+  const bonus = { label: 'Bonus feat ×5', levels: [1, 2, 4, 6, 8], stacking: true };
+  assertEq(JSON.stringify(ext(bonus, meta(sub('Align Puissance', 8)), 8)),
+    JSON.stringify({ full: false, replaced: 1, of: 5 }), 'one bonus feat of five');
+  const seven = { label: 'Bonus feat ×7', levels: [1, 2, 4, 6, 8, 10, 12], stacking: true };
+  assertEq(ext(seven, meta(sub('Planar Study', 4), sub('Align Puissance', 8),
+    sub('Aura of Stability', 12)), 12).replaced, 3, 'three sub levels trade three');
+  assertEq(ext(bonus, meta(sub('Aura of Stability', 12)), 8), null,
+    'a sub level above the previewed level has traded nothing yet');
+  const smite = { label: 'Smite evil 3/day', levels: [1, 5, 10], stacking: false };
+  assertEq(ext(smite, meta(sub('Alignment Purity', 10)), 10).full, false,
+    'the 3/day step only: 1/day and 2/day stay');
+  assertEq(ext(smite, meta(sub('Bird of Prey', 1)), 20).full, true,
+    'Bird of Prey (L1) takes smite evil entirely (CoV: "never gains any smite evil attacks")');
+  assertEq(ext(bonus, { kind: 'ACF', name: 'X', level: 1 }, 20).full, true,
+    'an ACF keeps the full strike: its extent is not in the data');
+});
+
+test('class-picker: Planar Handbook sub levels mark what they trade, on the DB', (db) => {
+  const CV = loadClassVariants(db);
+  const marks = (cls, level, ...names) => strikeMarks(db, cls, level, names.map(n => subCustom(db, CV, n)));
+  assertEq(JSON.stringify(marks('Fighter', 8, 'Align Puissance (Fighter Planar Substitution Level 8)')),
+    JSON.stringify({ 'Bonus feat ×5': '1 of 5' }), 'Fighter 8');
+  assertEq(JSON.stringify(marks('Fighter', 12, 'Planar Study (Fighter Planar Substitution Level 4)',
+    'Align Puissance (Fighter Planar Substitution Level 8)',
+    'Aura of Stability (Fighter Planar Substitution Level 12)')),
+    JSON.stringify({ 'Bonus feat ×7': '3 of 7' }), 'Fighter 12 with all three');
+  assertEq(JSON.stringify(marks('Monk', 16, 'Ki Strike (Cold Iron) (Monk Planar Substitution Level 16)')),
+    JSON.stringify({ 'Ki strike (adamantine)': '~~' }), 'only the adamantine tier');
+  assertEq(JSON.stringify(marks('Druid', 13, 'Counter Summoning (Druid Planar Substitution Level 13)')),
+    JSON.stringify({ 'A thousand faces': '~~' }), 'A thousand faces');
+  assertEq(JSON.stringify(marks('Paladin', 4, 'Smite Evil Outsider (Paladin Planar Substitution Level 4)')),
+    JSON.stringify({ 'Turn undead': '~~' }), 'Paladin 4');
+  assertEq(JSON.stringify(marks('Paladin', 10, 'Alignment Purity (Paladin Planar Substitution Level 10)')),
+    JSON.stringify({ 'Smite evil 3/day': 'partly' }), 'Paladin 10');
+  assertEq(JSON.stringify(marks('Ranger', 11,
+    'Indomitable Mind (Moon-Warded Ranger Substitution Level 11)')),
+    JSON.stringify({ 'Combat style mastery': '~~' }), 'Combat style stays');
+  // Avor's Bird of Prey (Champions of Valor, L1): smite evil, struck whole, at every level.
+  assertEq(JSON.stringify(marks('Paladin', 20,
+    'Bird of Prey (Claw of the Sun and the Ankh Substitution Level 1)')),
+    JSON.stringify({ 'Smite evil 5/day': '~~' }), 'Bird of Prey');
+});
+
+test('class-variants: replaceInfo keeps a one-word tier qualifier, drops noise', (db) => {
+  const CV = loadClassVariants(db);
+  const f = s => CV.replaceInfo({ replaces: s, levels_json: null }).features;
+  assertEq(JSON.stringify(f('Ki strike (adamantine)')), JSON.stringify(['ki strike (adamantine)']));
+  assertEq(JSON.stringify(f('Smite evil (Su)')), JSON.stringify(['smite evil']),
+    'an ability designator is not a qualifier');
+  assertEq(JSON.stringify(f('Trap sense (gained by a standard barbarian at 3rd level)')),
+    JSON.stringify(['trap sense']));
+});
+
 test('FeatPrereqs: "Character level 6th" is a characterLevel atom, not a class', () => {
   const FP = loadFeatPrereqs();
   for (const text of ['Character level 6th', 'character level 3rd']) {

@@ -345,9 +345,21 @@ const ClassVariants = (function () {
   // usually empty); ACFs carry a single prose `replaces` + `benefit`.
 
   const _NON_REPLACE = /\b(?:does not replace|alters|augments)\b/i;
+  // A parenthetical is usually noise ("(gained by a standard monk at 16th
+  // level)", "(1st, 2nd, and 6th level monk bonus feats)") and goes. A ONE-WORD
+  // qualifier stays, because it names a distinct table entry: the monk holds
+  // "Ki strike (magic)", "(lawful)" and "(adamantine)" together, and dropping
+  // "(adamantine)" made Planar Handbook's Ki Strike (Cold Iron) strike all three
+  // (featureWords already keeps them, for the variant-placement path). Ability
+  // designators (Ex)/(Su)/(Sp)/(Ps) are not identity and still go.
+  function _dropNoiseParens(s) {
+    return String(s || '').replace(/\(([^()]*)\)/g, (m, inner) => {
+      const w = inner.trim();
+      return /^[A-Za-z][A-Za-z'-]*$/.test(w) && !/^(?:ex|su|sp|ps)$/i.test(w) ? m : '';
+    });
+  }
   function _cleanFeatureName(s) {
-    return String(s || '')
-      .replace(/\([^)]*\)/g, '')
+    return _dropNoiseParens(s)
       .replace(/\b(?:the|a|an|standard|normal|class features?|features?)\b/gi, '')
       .replace(/\s+/g, ' ').trim();
   }
@@ -361,7 +373,7 @@ const ClassVariants = (function () {
       displayParts.push(label ? `${label}: ${text}` : text);
       if (_NON_REPLACE.test(text)) return;           // altered/augmented ≠ replaced
       const m = String(text).match(/give up (?:both )?(.+?)(?:\.|$)/i);
-      const src = (m ? m[1] : text).replace(/\([^)]*\)/g, '');   // drop parens BEFORE split
+      const src = _dropNoiseParens(m ? m[1] : text);   // drop noise parens BEFORE split
       for (const piece of src.split(/\s*(?:,|;|\band\b|\bor\b|\bin exchange for\b)\s*/i)) {
         const f = _cleanFeatureName(piece);
         if (f.length >= 3) features.push(f.toLowerCase());

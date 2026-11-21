@@ -4648,6 +4648,9 @@
     const out = [];
     for (const entries of groups.values()) {
       const originals = new Set(entries.map(e => e.original.toLowerCase()));
+      // Every level the group was gained at, so a substitution level's strike can
+      // tell "the one bonus feat it trades" from "all five" (replacementExtent).
+      const levels = entries.map(e => Number(e.level)).sort((a, b) => a - b);
       if (originals.size === 1) {
         // Stacking — same text repeated. Use canonical-cased original.
         const e = entries[0];
@@ -4656,11 +4659,13 @@
             ? `${e.original} ×${entries.length}`
             : e.original,
           firstLevel: e.level,
+          levels, stacking: entries.length > 1,
         });
       } else {
         // Scaling — keep latest.
         const latest = entries.reduce((a, b) => a.level >= b.level ? a : b);
-        out.push({ label: latest.original, firstLevel: latest.level });
+        out.push({ label: latest.original, firstLevel: latest.level,
+                   levels, stacking: false });
       }
     }
     out.sort((a, b) =>
@@ -4755,12 +4760,56 @@
       } else {
         continue;
       }
+      // `level` and `all` feed replacementExtent: several substitution levels can
+      // trade the same feature (Planar Handbook's Fighter 4, 8 and 12 each trade
+      // one bonus feat), and each trades only what its own level grants.
+      const lvl = (c.level === '' || c.level == null) ? null : Number(c.level);
+      const one = { kind: c.kind, name: c.name, level: Number.isFinite(lvl) ? lvl : null };
       for (const t of tokens) {
         const key = t.toLowerCase();
-        if (!map.has(key)) map.set(key, { kind: c.kind, name: c.name });
+        if (!map.has(key)) map.set(key, { ...one, all: [one] });
+        else if (!map.get(key).all.some(m => m.name === one.name)) map.get(key).all.push(one);
       }
     }
     return map;
+  }
+
+  // How much of a matched feature label a customization actually takes.
+  // → null (nothing in effect at this level), { full: true }, or
+  //   { full: false, replaced, of } (stacking) / { full: false } (scaling).
+  //
+  // A SUBSTITUTION LEVEL IS ONE LEVEL, so it can only trade what that level
+  // grants. The deduped list shows a feature once, though: "Bonus feat ×5" for
+  // five bonus feats, "Smite evil 3/day" for three steps of one feature. Striking
+  // that whole label when Planar Handbook's Align Puissance trades the 8th-level
+  // bonus feat said the fighter had lost all five. So a sub level's mark is:
+  //   - stacking ("×N"): full only if every instance is traded, else "k of N";
+  //   - scaling / single: full if the feature is first gained at or after the
+  //     trading level (Champions of Valor's Bird of Prey, L1, takes smite evil
+  //     entirely), partial if it was gained earlier (Alignment Purity, L10, takes
+  //     the 3/day step; 1/day and 2/day stay; Planar Dismissal, L4, only lowers
+  //     turning).
+  // A sub level above `atLevel` has traded nothing yet. ACFs keep the full strike:
+  // their trades span different numbers of levels and nothing in the data says
+  // how many, so the level cannot bound them.
+  function replacementExtent(entry, meta, atLevel) {
+    if (!meta) return null;
+    const all = Array.isArray(meta.all) && meta.all.length ? meta.all : [meta];
+    const isSub = m => m.kind === 'Sub Level' && Number.isFinite(m.level);
+    if (!all.every(isSub)) return { full: true };
+    const at = Number(atLevel);
+    const active = Number.isFinite(at) ? all.filter(m => m.level <= at) : all;
+    if (!active.length) return null;
+    const levels = entry && Array.isArray(entry.levels) ? entry.levels : null;
+    if (!levels || !levels.length) return { full: true };
+    const traded = new Set(active.map(m => m.level));
+    if (entry.stacking) {
+      const replaced = levels.filter(l => traded.has(l)).length;
+      if (replaced === levels.length) return { full: true };
+      if (replaced === 0) return null;     // its instance is not in this list
+      return { full: false, replaced, of: levels.length };
+    }
+    return levels[0] >= Math.min(...traded) ? { full: true } : { full: false };
   }
 
   // Does `shorter` align to the START of `longer`, ending on a word
@@ -4804,21 +4853,57 @@
   // we prefer the LONGEST matching token so an "improved uncanny dodge"
   // token isn't beaten to the punch by a bare "uncanny dodge" one.
   // Returns the matching customization meta or null.
-  function findReplacement(featureLabel, replacedMap) {
+  // `printedEntries` (optional): every feature entry the class's table prints,
+  // lowercased, from printedFeatureSet. Without it the longer-token rule below
+  // is not applied, which is the old behaviour.
+  function findReplacement(featureLabel, replacedMap, printedEntries) {
     if (!replacedMap || replacedMap.size === 0) return null;
-    const label = String(featureLabel || '').toLowerCase().trim();
+    // A leading article is part of a printed name ("A thousand faces"), but
+    // class-variants' token cleaning drops it ("thousand faces"), so neither
+    // side may count it.
+    const bare = s => s.replace(/^(?:a|an|the)\s+/, '');
+    const label = bare(String(featureLabel || '').toLowerCase().trim());
     if (!label) return null;
     // Exact match first (fastest, most accurate).
     if (replacedMap.has(label)) return replacedMap.get(label);
+    // A one-word qualifier on a token ("ki strike (adamantine)") only tells
+    // apart labels that carry one: the monk prints "Ki strike (magic)",
+    // "(lawful)" and "(adamantine)" and holds all three. Against a label with
+    // none ("1st favored enemy") it is set aside, so UA's "Favored Enemy
+    // (option)" still finds the ranger's favored enemies.
+    const labelQualified = /\([^()]*\)/.test(label);
     let best = null, bestLen = 0;
-    for (const [token, meta] of replacedMap) {
+    for (const [rawToken, meta] of replacedMap) {
+      let token = bare(rawToken);
+      if (!labelQualified) token = token.replace(/\s*\([A-Za-z][A-Za-z'-]*\)\s*$/, '');
       if (token.length < 4) continue;
-      if (!alignsAsPrefix(label, token) &&
-          !alignsAsPrefix(token, label) &&
+      if (token === label) return meta;
+      // A token LONGER than the label usually carries prose ("special mount.",
+      // "woodland stride at 2nd level", "track->urban tracking") and still names
+      // the label's feature. But a token that is itself a feature this class
+      // prints ("combat style mastery") names THAT feature, and must not also
+      // strike its prefix ("Combat style": Dragon #340's Indomitable Mind did).
+      const longer = alignsAsPrefix(token, label) &&
+        !(printedEntries && printedEntries.has(token));
+      if (!alignsAsPrefix(label, token) && !longer &&
           !isTierUpgradeOf(label, token)) continue;
       if (token.length > bestLen) { best = meta; bestLen = token.length; }
     }
     return best;
+  }
+
+  // Every feature entry a class's table prints, at any level, lowercased and
+  // without a leading article: the set findReplacement checks a long token
+  // against.
+  function printedFeatureSet(classId) {
+    const out = new Set();
+    for (const row of fetchClassTable(classId)) {
+      for (const piece of splitSpecial(row.special || '')) {
+        const t = cleanDisplay(piece).toLowerCase().trim().replace(/^(?:a|an|the)\s+/, '');
+        if (t && !isJunkEntry(t)) out.add(t);
+      }
+    }
+    return out;
   }
 
   // Build label -> boost for the cumulative list of `cls` at `level`, given
@@ -4971,10 +5056,13 @@
       // swap in just the affected feature's tier, leaving everything else at
       // the real class level.
       const stacked = applyLevelStacking(cls, level, cumulative);
-      const marked = cumulative.map(c => ({
-        c, replacedBy: findReplacement(c.label, replacedMap),
-        boost: stacked.map.get(c.label) || null,
-      }));
+      const printed = replacedMap.size ? printedFeatureSet(cls.class_id) : null;
+      const marked = cumulative.map(c => {
+        const meta = findReplacement(c.label, replacedMap, printed);
+        const extent = replacementExtent(c, meta, level);
+        return { c, replacedBy: extent ? meta : null, extent,
+                 boost: stacked.map.get(c.label) || null };
+      });
       // Features the effective level grants that the real level hasn't
       // reached — they belong in the list even though the class table at
       // this level never mentions them.
@@ -4988,7 +5076,21 @@
       const shown = marked.slice(0, 8);
       const rescued = marked.slice(8).filter(m => m.replacedBy);
       const visible = shown.concat(rescued);
-      const head = visible.map(({ c, replacedBy, boost }) => {
+      const head = visible.map(({ c, replacedBy, extent, boost }) => {
+        if (replacedBy && extent && !extent.full) {
+          // A substitution level traded only its own level's share of this
+          // feature (see replacementExtent): the feature stays, marked.
+          const subs = (replacedBy.all || [replacedBy])
+            .filter(m => m.level == null || m.level <= Number(level))
+            .map(m => `${m.name} (level ${m.level})`).join('; ');
+          const tag = extent.of
+            ? `${extent.replaced} of ${extent.of} replaced` : 'partly replaced';
+          return `<span class="cf-partial" title="Partly replaced by ` +
+            `${escapeHtml(replacedBy.kind)}: ${escapeHtml(subs)}. A ` +
+            `substitution level trades only what its own level grants; ` +
+            `the rest of this feature stays.">${escapeHtml(c.label)}` +
+            `<span class="cf-partial-tag">${escapeHtml(tag)}</span></span>`;
+        }
         if (replacedBy) {
           return `<span class="cf-replaced" title="Replaced by ` +
             `${escapeHtml(replacedBy.kind)}: ${escapeHtml(replacedBy.name)} ` +
@@ -7592,6 +7694,9 @@
     // Class-feature replacement matching (ACF / sub-level strikethrough).
     // Pure over (label, Map<token, meta>) — exposed for the test suite.
     findReplacement,
+    // How much of a matched label a substitution level takes (full / k of N /
+    // partly), pure over (cumulative entry, meta, level). Also for the suite.
+    replacementExtent,
     // Creature-as-race racial Hit Dice (see creature-race-picker.js).
     addRacialHD,
     removeRacialHD,
