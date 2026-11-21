@@ -751,11 +751,14 @@
       if (full.price)        bits.push(`<b>Price:</b> ${escapeHtml(full.price)}`);
       if (full.weight)       bits.push(`<b>Weight:</b> ${escapeHtml(full.weight)}`);
       if (full.cost)         bits.push(`<b>Cost:</b> ${escapeHtml(full.cost)}`);
+      // The whole description, paragraphs kept. It was cut at 400 characters
+      // (report rmwq0462m-fzot), and never collapsed: a toggle hiding the rest
+      // reads as the same truncation.
       if (full.description) {
-        const trimmed = full.description.length > 400
-          ? full.description.slice(0, 400) + '…'
-          : full.description;
-        bits.push(`<b>Description:</b> ${escapeHtml(trimmed)}`);
+        const prose = (window.RichText && RichText.formatFeatureText)
+          ? RichText.formatFeatureText(full.description, { collapseAt: Infinity })
+          : escapeHtml(full.description).replace(/\n/g, '<br>');
+        bits.push(`<b>Description:</b> ${prose}`);
       }
       // Structured data tables (Bag of Holding types, Ioun Stones,
       // Rod of Wonder effects, material cost-modifier tables, …).
@@ -808,14 +811,15 @@
       const entry = itemIndex.get(typed.toLowerCase());
       if (entry) {
         const full = fullItemRow(entry.primaryRow.item_id);
+        // No copy of the description into the row: it was the first 200
+        // characters and an ellipsis (report rmwq0462m-fzot), and the Magic
+        // Items row has its own ⓘ that shows the whole rules text from the DB
+        // — the name-plus-ⓘ pattern the mystery and vestige rows use (report
+        // rmvtqiluq-430i). The Special box is left for the player's notes.
         return {
           name: entry.displayName,
           weight: parseWeight(full?.weight),
-          special: full?.description
-            ? (full.description.length > 200
-                ? full.description.slice(0, 200) + '…'
-                : full.description)
-            : '',
+          special: '',
           slot: inferItemSlot(full, entry.displayName),
         };
       }

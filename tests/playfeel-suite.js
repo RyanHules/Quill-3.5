@@ -7995,6 +7995,113 @@
     await newCharacter();
   });
 
+  // ---- 2026-11-21 report queue --------------------------------------------
+  const textOf = (html) => {
+    const d = document.createElement('div');
+    d.innerHTML = html || '';
+    return (d.textContent || '').replace(/\s+/g, ' ');
+  };
+  // The last words of a text's last line, whitespace-normalised: present only
+  // if the panel printed the text to its end.
+  const tailOf = (s, n = 5) => String(s || '').trim().split('\n').pop().trim()
+    .split(/\s+/).slice(-n).join(' ');
+  const showTab = async (tab) => {
+    document.querySelector(`.tab[data-tab="${tab}"]`).click();
+    await wait(120);
+  };
+
+  regression('RQ26: a mystery\'s ⓘ is laid out like a spell\'s, and never cut', async () => {
+    // Report rmwpxxksp-4415, flag fmwpypvnj-5rvx. It cut the rules at 350
+    // characters (43 of 78 mysteries run longer), printed the stat values
+    // unlabelled, and never printed Area, Effect, subschool or descriptor.
+    const { row } = await shadowcasterWithBlackFire();
+    row.querySelector('.sh-myst-info-btn').click();
+    const t = (row.querySelector('.feat-rules')?.textContent || '').replace(/\s+/g, ' ');
+    for (const label of ['Path:', 'Level:', 'School:', 'Range:', 'Area:', 'Duration:', 'Save:', 'SR:']) {
+      expectIncludes(t, label, `RQ26: "${label}" labelled, as a spell's is`);
+    }
+    expectIncludes(t, 'Area: One 5-ft. square/level', 'RQ26: Black Fire\'s Area shows');
+    expectIncludes(t, 'School: Evocation [Cold]', 'RQ26: school with its descriptor');
+    const long = DB.queryOne("SELECT name, json_extract(data,'$.description') AS d FROM entry "
+      + "WHERE type='mystery' ORDER BY length(json_extract(data,'$.description')) DESC LIMIT 1");
+    expectIncludes(textOf(MysteryPicker.renderInfoHtml(long.name)), tailOf(long.d),
+      `RQ26: ${long.name} (${long.d.length} chars) is printed to its last words`);
+    // Ephemeral Image's range is Project Image's: marked as inherited.
+    expect(/lookup-meta-inherited/.test(MysteryPicker.renderInfoHtml('Ephemeral Image')), true,
+      'RQ26: an inherited stat is marked');
+    // The lookup: the whole stat block above the rules text, each line once.
+    const id = DB.queryOne("SELECT id FROM entry WHERE type='mystery' AND name='Black Fire'").id;
+    const lt = textOf(Lookup.renderDetailHtml(Lookup.fetchDetail(id), 'mystery'));
+    expect(lt.indexOf('Area:') >= 0 && lt.indexOf('Area:') < lt.indexOf('You open a conduit'), true,
+      'RQ26: the lookup prints Area above the prose');
+    expect(lt.split('Area:').length - 1, 1, 'RQ26: and only once');
+    expect(lt.split('Range:').length - 1, 1, 'RQ26: Range only once');
+    await newCharacter();
+  });
+
+  regression('RQ27: item descriptions and the lookup\'s race traits are never cut', async () => {
+    // Report rmwq0462m-fzot. The item picker cut descriptions at 400, the
+    // lookup's race traits at 200, and "+ Magic Item" copied 200 characters
+    // and an ellipsis into the row's Special box.
+    await newCharacter();
+    await showTab('tab-equipment');
+    // A long item printed under one name only, so the picker cannot show a
+    // different printing's text than the one checked here.
+    const long = DB.queryOne("SELECT name, json_extract(data,'$.description') AS d FROM entry "
+      + "WHERE type='item' AND length(json_extract(data,'$.description')) BETWEEN 1500 AND 4000 "
+      + "AND name IN (SELECT name FROM entry WHERE type IN ('item','weapon','armor','gear') "
+      + "GROUP BY name HAVING COUNT(*) = 1) "
+      + "ORDER BY length(json_extract(data,'$.description')) DESC LIMIT 1");
+    const input = expectExists('#item-lookup');
+    input.value = long.name;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(250);
+    const info = $('#item-info').textContent.replace(/\s+/g, ' ');
+    expectIncludes(info, tailOf(long.d), `RQ27: the picker prints all of ${long.name}`);
+    // Added as a magic item: the Special box is the player's, the ⓘ is whole.
+    $('#item-add-magic').click();
+    await wait(250);
+    const mi = [...document.querySelectorAll('.magic-item-entry')]
+      .find(e => e.querySelector('.mi-name').value === long.name);
+    if (!mi) fail('RQ27: the magic item row was not added');
+    expect(mi.querySelector('.mi-special').value, '', 'RQ27: no cut copy in Special');
+    mi.querySelector('.mi-info-btn').click();
+    await wait(80);
+    expectIncludes(mi.textContent.replace(/\s+/g, ' '), tailOf(long.d),
+      'RQ27: the row\'s ⓘ prints the whole description');
+    // A race trait longer than the old cut, printed whole in the lookup.
+    const race = DB.query("SELECT id, data FROM entry WHERE type='race'")
+      .map(r => ({ id: r.id, d: JSON.parse(r.data) }))
+      .find(r => (r.d.traits || []).some(t => (t.description || '').length > 400));
+    const trait = race.d.traits.find(t => (t.description || '').length > 400);
+    expectIncludes(textOf(Lookup.renderDetailHtml(Lookup.fetchDetail(race.id), 'race')),
+      tailOf(trait.description), `RQ27: ${race.d.name}'s ${trait.name} is printed whole`);
+    await newCharacter();
+  });
+
+  regression('RQ33: lookup bonuses read as the book words them; chips show printed extras', async () => {
+    // Flags fmtd2l8qd-46ky (Spectral Savant), fmtkadqqb-an7r (Psychic
+    // Reformation), fmtlyr5st-kimw (Temporal Stasis).
+    const det = (type, name, src) => {
+      const r = DB.queryOne("SELECT id FROM entry WHERE type = ? AND name = ?"
+        + (src ? " AND source LIKE ?" : ""), src ? [type, name, src] : [type, name]);
+      return textOf(Lookup.renderDetailHtml(Lookup.fetchDetail(r.id), type));
+    };
+    const ss = det('template', 'Spectral Savant');
+    expectIncludes(ss, '+8 racial bonus on Hide, Listen, Move Silently, Search, Sense Motive, and Spot checks',
+      'RQ33: the template\'s skill bonuses, worded');
+    expect(/amount 8|bonus category/.test(ss), false, 'RQ33: no raw field dump');
+    expectIncludes(det('race', 'Dwarf', "Player%"), '+2 racial bonus on saving throws',
+      'RQ33: a race\'s bonus names its TYPE (racial), not its target kind');
+    expectIncludes(textOf(Spells.renderPowerRules('Psychic Reformation')), 'XP cost: This power costs 50 XP',
+      'RQ33: the power ⓘ shows its XP cost');
+    const ts = det('spell', 'Temporal Stasis');
+    expect(ts.split('diamond, emerald, ruby, and sapphire dust').length - 1, 1,
+      'RQ33: a material component the prose already prints is not printed twice');
+    expect(textOf(Spells.renderSpellRules('Temporal Stasis')).split('sapphire dust').length - 1, 1,
+      'RQ33: nor on the spell row\'s ⓘ');
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

@@ -146,11 +146,13 @@ const Equipment = (function () {
       "  json_extract(e.data, '$.damage_medium')   AS damage_medium, " +
       "  json_extract(e.data, '$.damage_small')    AS damage_small, " +
       "  json_extract(e.data, '$.critical')        AS critical, " +
-      "  json_extract(e.data, '$.range_increment') AS range_increment " +
-      "FROM entry e " +
+      "  json_extract(e.data, '$.range_increment') AS range_increment, " +
+      "  json_extract(e.data, '$.tables')          AS tables_json " +
+      "FROM entry e LEFT JOIN book b ON b.name = e.source " +
       "WHERE e.type IN ('item','weapon','armor','gear') " +
       "  AND LOWER(e.name) = LOWER(?) " +
-      "ORDER BY CASE e.version WHEN '3.5' THEN 0 ELSE 1 END LIMIT 1";
+      "ORDER BY CASE e.version WHEN '3.5' THEN 0 ELSE 1 END, " +
+      "  b.publication_date DESC LIMIT 1";
     let row = DB.queryOne(select, [name]);
     if (!row) {
       const stripped = name
@@ -196,7 +198,21 @@ const Equipment = (function () {
     if (has(row.price))         bits.push(`<b>Price:</b> ${escapeHtml(row.price)}`);
     if (has(row.weight))        bits.push(`<b>Weight:</b> ${escapeHtml(row.weight)}`);
     if (has(row.cost))          bits.push(`<b>Cost:</b> ${escapeHtml(row.cost)}`);
-    if (has(row.description))   bits.push(`<b>Description:</b> ${escapeHtml(row.description)}`);
+    // Paragraphs kept and the item's tables shown: this panel is where a
+    // picked item's rules live now that the picker no longer copies a cut of
+    // them into the row (report rmwq0462m-fzot).
+    if (has(row.description)) {
+      const prose = (window.RichText && RichText.formatFeatureText)
+        ? RichText.formatFeatureText(row.description, { collapseAt: Infinity })
+        : escapeHtml(row.description).replace(/\n/g, "<br>");
+      bits.push(`<b>Description:</b> ${prose}`);
+    }
+    if (row.tables_json && window.RichText) {
+      try {
+        const t = RichText.renderTables(JSON.parse(row.tables_json));
+        if (t) bits.push(t);
+      } catch (e) { /* malformed tables JSON: skip */ }
+    }
     return { html: bits.join("<br>"), entryId: row.id, version: row.version };
   }
 

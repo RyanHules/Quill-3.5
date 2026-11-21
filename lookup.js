@@ -647,14 +647,32 @@
     gp_limit: 'gp limit',
   };
 
+  // Whitespace, case and typographic-quote/dash differences only: two texts
+  // that differ in nothing else are the same printed words.
+  function dedupeNorm(s) {
+    return String(s || '')
+      .replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
+      .replace(/[–—]/g, '-')
+      .replace(/\s+/g, ' ').trim().toLowerCase();
+  }
+
   function renderRemainingFields(d, type, read) {
     // renderTemplateExtra has its own catch-all (it reads every key).
     if (type === 'template') return '';
     const own = HIDDEN_FIELDS_BY_TYPE[type];
     const lines = [];
+    // A text field the description already prints word for word is not shown
+    // a second time. 453 spells carry "Material Component: …" in their prose
+    // AND a material_component field, and the panel printed it twice
+    // (Temporal Stasis, flag fmtlyr5st-kimw). Only WHOLE containment counts,
+    // so nothing that differs by a single word is dropped.
+    const descNorm = dedupeNorm(d.description);
     for (const k of Object.keys(d)) {
       if (read.has(k) || HIDDEN_FIELDS.has(k) || (own && own.has(k))) continue;
-      const html = formatFieldValue(d[k]);
+      const v = d[k];
+      if (typeof v === 'string' && descNorm && v.trim().length > 20
+          && descNorm.includes(dedupeNorm(v))) continue;
+      const html = formatFieldValue(v);
       if (!html) continue;
       lines.push(`<b>${escapeHtml(FIELD_LABELS[k] || humanizeField(k))}:</b> ${html}`);
     }
@@ -662,7 +680,23 @@
       ? `<div class="lookup-detail-extra lookup-detail-more">${lines.join('<br>')}</div>` : '';
   }
 
-  function renderDetailHtml(d, type) {
+  // For a picker's own compact panel (the spell / power rows' ⓘ, the spell
+  // and power pickers' info lines): every printed field it does NOT lay out
+  // itself, through the same hide lists and labels the lookup uses. Those
+  // panels used to print a fixed handful of fields, so a spell's material
+  // component, focus or XP cost (Psychic Reformation, flag fmtkadqqb-an7r)
+  // never reached them when the description did not repeat it.
+  function renderUnshownFields(d, type, shownKeys) {
+    if (!d || typeof d !== 'object') return '';
+    return renderRemainingFields(d, type, new Set(shownKeys || []));
+  }
+
+  // `opts.embedded`: the same panel for a sheet surface outside this modal (a
+  // skill row's ⓘ). It leaves out the two parts that only work INSIDE the
+  // modal: the browse-by-tag chips and the ⚑ review-flag row, whose clicks
+  // the modal's own handler serves.
+  function renderDetailHtml(d, type, opts) {
+    const embedded = !!(opts && opts.embedded);
     const bits = [];
     // Renderers get `t`, which records every field they read; whatever no one
     // read renders in the catch-all below (renderRemainingFields).
@@ -691,8 +725,10 @@
     bits.push(tables);
     // Cross-links: rule and deity render theirs inside their own renderer.
     if (type !== 'rule' && type !== 'deity') bits.push(renderEntrySeeAlso(d, type));
-    bits.push(renderTags(d));
-    bits.push(renderFlagRow({ name: d.name || '', source: d.source || '', type }));
+    if (!embedded) {
+      bits.push(renderTags(d));
+      bits.push(renderFlagRow({ name: d.name || '', source: d.source || '', type }));
+    }
     return bits.filter(Boolean).join('');
   }
 
@@ -1399,10 +1435,10 @@
       // / Descriptor rows that would otherwise duplicate the info.
       // Powers print the same shape: "Discipline: Metacreativity
       // (Creation) [Fire]" (XPH).
-      if ((type === 'spell' && label === 'School') ||
+      if (((type === 'spell' || type === 'mystery') && label === 'School') ||
           (type === 'power' && label === 'Discipline')) {
-        const head = type === 'spell' ? d.school : d.discipline;
-        const sub = type === 'spell' ? d.subschool : d.subdiscipline;
+        const head = type === 'power' ? d.discipline : d.school;
+        const sub = type === 'power' ? d.subdiscipline : d.subschool;
         if (!head) continue;
         let v = String(head);
         if (sub) v += ` (${sub})`;
@@ -1752,19 +1788,27 @@
       ['Save',       ['saving_throw']],
       ['PR',         ['power_resistance']],
     ],
+    // The whole stat block, in the strip and in a spell's order (flag
+    // fmwpypvnj-5rvx, "layout for mysteries should mirror that of spells").
+    // It used to render BELOW the description through renderMysteryExtra,
+    // which also never printed Effect (10 mysteries) or Subschool (29). That
+    // renderer is gone, so nothing prints twice (the 2026-08-23 trap: adding
+    // these here while it still existed doubled every line). Inherited values
+    // are marked by renderMeta like a spell's.
     mystery: [
       ['Path',       ['path']],
       ['Progression',['level_in_progression']],
       ['Level',      ['mystery_level']],
       ['Type',       ['type']],
       ['School',     ['school']],
-      // NB the rest of a mystery's stat block — range, area, target,
-      // duration, save, SR, casting time — is rendered by
-      // renderMysteryExtra() BELOW the description, not here. I briefly added
-      // it to this strip on 2026-08-23 having "found" it missing; I had
-      // checked this list and not the type-specific renderer, so the claim
-      // was wrong and the change printed everything twice (Ryan spotted it
-      // immediately). Inherited values are rendered by that same function.
+      ['Casting',    ['casting_time']],
+      ['Range',      ['range']],
+      ['Target',     ['target']],
+      ['Area',       ['area']],
+      ['Effect',     ['effect']],
+      ['Duration',   ['duration']],
+      ['Save',       ['saving_throw']],
+      ['SR',         ['spell_resistance']],
     ],
     // Tome of Magic's stat block; the Normal / Reverse effects render below
     // (renderUtteranceExtra). None of this showed until 2026-11-15.
@@ -1878,7 +1922,6 @@
       return renderItemExtra(d);
     if (type === 'legacy_item') return renderLegacyItemExtra(d);
     if (type === 'skill')       return renderSkillExtra(d);
-    if (type === 'mystery')     return renderMysteryExtra(d);
     if (type === 'rule')        return renderRuleExtra(d);
     if (type === 'acf' || type === 'subst_level'
         || type === 'skill_trick') {
@@ -3270,6 +3313,93 @@
       `</div>`;
   }
 
+  // The DB's structured `bonuses` rows ({amount, bonus_category, bonus_type,
+  // target, condition, scaling}) as the books word them: "+8 racial bonus on
+  // Hide, Listen, Move Silently, Search, Sense Motive, and Spot checks".
+  // Adjacent rows that differ only in target are one sentence. Returns plain
+  // strings (the caller escapes). Until 2026-11-21 a template's rows reached
+  // the panel through the raw catch-all ("amount 8, bonus category racial,
+  // bonus type skill, target Hide, …", flag fmtd2l8qd-46ky), and a race's
+  // read "+2 skill to Listen", printing the target KIND where the bonus TYPE
+  // belonged.
+  function formatBonuses(list) {
+    const rows = (Array.isArray(list) ? list : []).filter(b => b && typeof b === 'object');
+    const groups = [];
+    for (const b of rows) {
+      const key = JSON.stringify([b.amount ?? null, b.bonus_category || '', b.bonus_type || '',
+        b.condition || '', b.scaling || null]);
+      const last = groups[groups.length - 1];
+      if (last && last.key === key) last.targets.push(b.target);
+      else groups.push({ key, b, targets: [b.target] });
+    }
+    const listOf = (ts) => {
+      const t = ts.filter(x => x != null && String(x).trim() !== '').map(String);
+      if (t.length <= 1) return t.join('');
+      if (t.length === 2) return `${t[0]} and ${t[1]}`;
+      return `${t.slice(0, -1).join(', ')}, and ${t[t.length - 1]}`;
+    };
+    const ord = (n) => `${n}${(n % 100 >= 11 && n % 100 <= 13) ? 'th'
+      : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th')}`;
+    const signed = (n) => (n < 0 ? '−' + Math.abs(n) : '+' + n);
+    return groups.map(({ b, targets }) => {
+      let amt = '';
+      if (typeof b.amount === 'number') amt = signed(b.amount);
+      else if (b.amount != null && String(b.amount).trim()) amt = String(b.amount).trim();
+      const sc = b.scaling;
+      let scaleNote = '';
+      if (sc && sc.kind === 'table' && Array.isArray(sc.rows) && sc.rows.length) {
+        const steps = sc.rows.filter(r => r && r.amount != null)
+          .map(r => `${signed(r.amount)} at ${ord(r.level)}`);
+        if (!amt) amt = signed(sc.rows[0].amount);
+        scaleNote = ` (${steps.join(', ')})`;
+      } else if (sc && sc.kind === 'ability' && sc.ability) {
+        // "a deflection bonus equal to its Charisma modifier (minimum +1)".
+        scaleNote = ` equal to its ${sc.ability} modifier` +
+          (sc.minimum != null ? ` (minimum ${signed(sc.minimum)})` : '');
+      } else if (sc && sc.kind === 'per_level' && sc.per) {
+        scaleNote = ` (${signed(sc.step || 1)} per ${sc.per} levels)`;
+      } else if (sc && typeof sc === 'object') {
+        scaleNote = ` (${Object.entries(sc).filter(([, v]) => v != null && typeof v !== 'object')
+          .map(([k, v]) => `${k.replace(/_/g, ' ')} ${v}`).join(', ')})`;
+      }
+      const negative = typeof b.amount === 'number' ? b.amount < 0 : /^[-−]/.test(amt);
+      let cat = String(b.bonus_category || '').toLowerCase().replace(/_armor$/, '');
+      if (cat === 'untyped' || cat === 'none') cat = '';
+      const what = `${cat ? cat + ' ' : ''}${negative ? 'penalty' : 'bonus'}`;
+      const t = listOf(targets);
+      const all = !t || /^all$/i.test(t);
+      // A target that already names its noun ("…, and grapple checks",
+      // "Fortitude saves") is not given a second one.
+      const noun = (word) => (new RegExp(`\\b${word}\\w*$`, 'i').test(t) ? '' : ` ${word}`);
+      let on;
+      switch (String(b.bonus_type || '').toLowerCase()) {
+        case 'skill':
+          on = all ? 'on skill checks' : `on ${t}${noun('checks')}`; break;
+        case 'save': case 'base save': case 'save_bonus':
+          on = all ? 'on saving throws'
+            : `on ${t}${/sav(e|ing)/i.test(t) ? '' : ' saves'}`; break;
+        case 'ability_check':
+          on = all ? 'on ability checks' : `on ${t}${noun('checks')}`; break;
+        case 'ac':
+          on = (all || /^ac$/i.test(t)) ? 'to Armor Class' : `to ${t}`; break;
+        case 'attack':
+          on = (all || /^attack rolls?$/i.test(t)) ? 'on attack rolls' : `on attack rolls (${t})`; break;
+        case 'damage':
+          on = (all || /^damage/i.test(t)) ? 'on damage rolls' : `on damage rolls (${t})`; break;
+        case 'initiative':
+          on = 'on initiative checks'; break;
+        case 'caster_level':
+          on = 'to caster level'; break;
+        case 'spell_dc':
+          on = all ? 'to spell save DCs' : `to the save DCs of ${t} spells`; break;
+        default:
+          on = t ? `to ${t}` : (b.bonus_type ? `to ${String(b.bonus_type).replace(/_/g, ' ')}` : '');
+      }
+      const head = [amt, what, on].filter(Boolean).join(' ');
+      return head + scaleNote + (b.condition ? ` (${b.condition})` : '');
+    }).filter(Boolean);
+  }
+
   function renderRaceExtra(d) {
     const lines = [];
     if (Array.isArray(d.ability_mods) && d.ability_mods.length) {
@@ -3290,23 +3420,21 @@
       lines.push(`<b>Languages:</b> ${escapeHtml(parts.join('; '))}`);
     }
     if (Array.isArray(d.bonuses) && d.bonuses.length) {
-      const bs = d.bonuses.map(b => {
-        const amt = (b.amount >= 0 ? '+' : '') + (b.amount ?? '');
-        return `${amt} ${b.bonus_type || ''} to ${b.target}` +
-               (b.condition ? ` (${b.condition})` : '');
-      }).join('; ');
-      lines.push(`<b>Bonuses:</b> ${escapeHtml(bs)}`);
+      const bs = formatBonuses(d.bonuses);
+      if (bs.length) lines.push(`<b>Bonuses:</b> ${escapeHtml(bs.join('; '))}`);
     }
     if (Array.isArray(d.traits) && d.traits.length) {
+      // Every trait's text in full. It was cut at 200 characters (report
+      // rmwq0462m-fzot: "info chips in general shouldn't truncate").
       const ts = d.traits.map(t => {
-        const desc = t.description ? `: ${truncate(t.description, 200)}` : '';
-        return `<div style="margin-left:0.5rem"><b>${escapeHtml(t.name)}</b>${escapeHtml(desc)}</div>`;
+        const desc = t.description
+          ? ': ' + escapeHtml(String(t.description).trim()).replace(/\n/g, '<br>') : '';
+        return `<div style="margin-left:0.5rem"><b>${escapeHtml(t.name)}</b>${desc}</div>`;
       }).join('');
       lines.push(`<b>Traits:</b>${ts}`);
     }
     // The structured psi-likes a trait prints (DB `psi_likes`, 2026-11-19):
-    // the trait above is truncated, and this row is what the sheet's
-    // Psi-Like Abilities tab is filled from.
+    // this row is what the sheet's Psi-Like Abilities tab is filled from.
     if (Array.isArray(d.psi_likes) && d.psi_likes.length) {
       lines.push(`<b>Psi-likes:</b> ${formatSLAs(d.psi_likes, { levelLabel: 'ML', withCondition: true })}`);
     }
@@ -3597,6 +3725,11 @@
     row('Senses',                    ['senses']);
     row('Saves',                     ['saves_change', 'saves_changes', 'saves_bonus', 'save_dc_note']);
     row('Skills',                    ['skill_changes', 'skills_change', 'skills_bonus', 'skills_note', 'skills', 'strips_racial_skill_bonuses']);
+    // The structured bonuses, worded (they used to fall to the raw catch-all
+    // below; flag fmtd2l8qd-46ky). For four templates this is the only place
+    // a printed line survives, so it is shown rather than hidden as a parse.
+    row('Bonuses',                   ['bonuses'],
+        (v) => escapeHtml(formatBonuses(v).join('; ')));
     row('Feats',                     ['feat_changes', 'feats_change', 'feats']);
     row('Languages',                 ['languages_added']);
     row('Challenge Rating',          ['challenge_rating', 'challenge_rating_change', 'cr_modifier']);
@@ -3719,38 +3852,6 @@
       ? `<div class="lookup-detail-extra">${lines.join('<br>')}</div>` : '';
   }
 
-  function renderMysteryExtra(d) {
-    const lines = [];
-    // A shadowcaster mystery that is a delta of a PHB spell prints only what
-    // it CHANGES, so 19 of the 20 that resolve are missing part of this
-    // block. Fill those from the base, italicised and naming their source —
-    // same contract as the spell/power meta strip. `level` is deliberately
-    // NOT inheritable (0 of 78 mysteries carry one); see XREF_INHERIT.
-    const inh = inheritedStatBlock(d, 'mystery');
-    const put = (label, key, val) => {
-      if (val) { lines.push(`<b>${label}:</b> ${escapeHtml(val)}`); return; }
-      const got = inh && inh.fields[key];
-      if (!got) return;
-      lines.push(`<span class="lookup-meta-inherited" title="Inherited from ` +
-        `${escapeHtml(got.from)}"><b>${label}:</b> ` +
-        `${escapeHtml(String(got.value))}</span>`);
-    };
-    put('Range', 'range', d.range);
-    put('Area', 'area', d.area);
-    put('Target', 'target', d.target);
-    put('Duration', 'duration', d.duration);
-    put('Save', 'saving_throw', d.saving_throw);
-    put('SR', 'spell_resistance', d.spell_resistance);
-    if (d.casting_time)     lines.push(`<b>Casting time:</b> ${escapeHtml(d.casting_time)}`);
-    if (d.descriptor)       lines.push(`<b>Descriptor:</b> ${escapeHtml(d.descriptor)}`);
-    if (inh && Object.keys(inh.fields).length) {
-      const froms = [...new Set(Object.values(inh.fields).map(f => f.from))];
-      lines.push(`<span class="lookup-meta-inherit-note">italic values are ` +
-        `inherited from ${escapeHtml(froms.join(' → '))}</span>`);
-    }
-    return lines.length
-      ? `<div class="lookup-detail-extra">${lines.join('<br>')}</div>` : '';
-  }
 
   // Rules: render mechanics, tables, see_also cross-links, page ref,
   // and raw_text (collapsed). The 2026-05-24 Core rules pass added
@@ -4165,12 +4266,6 @@
     const tableTop = (type === 'class' || type === 'prc') ? renderClassTableBlock(data) : '';
     return `<div class="lookup-nested-expansion" data-nested-name="${escapeHtml(name)}">` +
       head + tableTop + desc + extras + `</div>`;
-  }
-
-  function truncate(s, n) {
-    if (!s) return '';
-    s = String(s);
-    return s.length > n ? s.slice(0, n - 1) + '…' : s;
   }
 
   function renderTags(d) {
@@ -5749,6 +5844,14 @@
     renderSeeAlsoPill,
     renderSeeAlsoRow,
     renderSiblingsRow,
+    renderUnshownFields,
+    formatBonuses,
+    // An entry's whole panel, as this modal draws it, for a sheet surface
+    // elsewhere (the Skills tab's ⓘ). `null` when the id does not resolve.
+    renderEntryRules: (id, type) => {
+      const d = fetchDetail(id);
+      return d ? renderDetailHtml(d, type || d.entry_type, { embedded: true }) : null;
+    },
     renderPrereqWithPills,
     renderRequirementsWithPills,
     renderEntryRequirements,

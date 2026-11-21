@@ -11023,6 +11023,54 @@ test('lookup: every field the DB ships is visible in its panel, or hidden for a 
   assert(!leaks.length, `extractor commentary shown in ${leaks.length} panels: ${leaks.slice(0, 5).join('; ')}`);
 });
 
+// Flag fmtd2l8qd-46ky: a template's `bonuses` reached the panel through the raw catch-all
+// ("amount 8, bonus category racial, bonus type skill, target Hide, ..."), and a race's line
+// printed the target KIND where the bonus TYPE belongs ("+2 skill to Listen"). One wording
+// for both, checked over every race and template row the DB ships.
+test('lookup: formatBonuses words bonus rows the way the books do (fmtd2l8qd-46ky)', (db) => {
+  const L = loadLookupWithRichText(db);
+  assert(typeof L.formatBonuses === 'function', 'Lookup.formatBonuses is not exposed');
+  const ss = JSON.parse(execOne(db, "SELECT json_extract(data,'$.bonuses') AS b FROM entry "
+    + "WHERE type='template' AND name='Spectral Savant'").b);
+  assertEq(L.formatBonuses(ss).join('; '),
+    '+8 racial bonus on Hide, Listen, Move Silently, Search, Sense Motive, and Spot checks');
+  const bad = [];
+  let n = 0;
+  for (const r of execAll(db, "SELECT type, name, json_extract(data,'$.bonuses') AS b FROM entry "
+      + "WHERE type IN ('race','template') AND json_extract(data,'$.bonuses') IS NOT NULL")) {
+    for (const line of L.formatBonuses(JSON.parse(r.b))) {
+      n++;
+      if (/undefined|null|\[object|checks checks|saves saves|  /.test(line)) bad.push(`${r.name}: ${line}`);
+    }
+  }
+  assertGE(n, 500, 'bonus lines worded');
+  assert(!bad.length, `${bad.length} badly worded: ${bad.slice(0, 5).join(' | ')}`);
+  // The panel uses it: no raw dump on the template.
+  const id = execOne(db, "SELECT id FROM entry WHERE type='template' AND name='Spectral Savant'").id;
+  const html = L.renderDetailHtml(L.fetchDetail(id), 'template');
+  assert(!/bonus category|amount 8/.test(html), 'the template panel still dumps the raw rows');
+});
+
+// Flag fmtlyr5st-kimw's panel printed Temporal Stasis's material component twice: once in the
+// prose, once as the field. A text field the description already prints WHOLE is skipped; one
+// that differs by a word is not (the near-miss control).
+test('lookup: a field the description prints whole is not printed again', (db) => {
+  const L = loadLookupWithRichText(db);
+  const id = execOne(db, "SELECT id FROM entry WHERE type='spell' AND name='Temporal Stasis'").id;
+  const html = L.renderDetailHtml(L.fetchDetail(id), 'spell');
+  assertEq(html.split('sapphire dust').length - 1, 1, 'material component printed once');
+  const d = L.fetchDetail(id);
+  const near = Object.assign({}, d, { material_component: d.material_component.replace('5,000', '6,000') });
+  assertEq(L.renderDetailHtml(near, 'spell').split('sapphire dust').length - 1, 2,
+    'a field that differs from the prose is still shown');
+  // And the chip helper uses the same rule.
+  assert(typeof L.renderUnshownFields === 'function', 'Lookup.renderUnshownFields is not exposed');
+  const blob = JSON.parse(execOne(db, "SELECT data FROM entry WHERE type='power' "
+    + "AND name='Psychic Reformation'").data);
+  assert(/XP cost/.test(L.renderUnshownFields(blob, 'power', ['description'])),
+    'the XP cost a chip leaves out reaches it through renderUnshownFields');
+});
+
 // fetchDetail laid the index columns OVER the blob until 2026-11-15, so a NULL column blanked the
 // blob's value (all 78 mystery schools, 747 npc alignments, 175 poison prices) and the entry type
 // replaced a printed one (208 maneuvers' "Stance" read "maneuver"). Over EVERY entry: no non-empty

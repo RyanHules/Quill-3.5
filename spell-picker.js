@@ -951,8 +951,27 @@
       // Description (rules text) on its own line below the meta strip.
       let html = bits.join(' &nbsp;·&nbsp; ');
       if (full.description) {
+        // Paragraphs kept, never collapsed (report rmwq0462m-fzot).
+        const prose = (window.RichText && RichText.formatFeatureText)
+          ? RichText.formatFeatureText(full.description, { collapseAt: Infinity })
+          : escapeHtml(full.description).replace(/\n/g, '<br>');
         html += `<div class="sp-info-desc" style="margin-top:0.4rem;` +
-                `line-height:1.4">${escapeHtml(full.description)}</div>`;
+                `line-height:1.4">${prose}</div>`;
+        // Every printed field this panel does not lay out itself — a material
+        // component, focus or XP cost the description does not repeat — via
+        // the lookup's labels and hide lists (the row ⓘ does the same).
+        if (window.Lookup && Lookup.renderUnshownFields && full.spell_id != null) {
+          const r = DB.queryOne('SELECT data FROM entry WHERE id = ?', [full.spell_id]);
+          let blob = null;
+          try { blob = r && JSON.parse(r.data); } catch (e) { blob = null; }
+          if (blob) {
+            html += Lookup.renderUnshownFields(blob, 'spell', [
+              'name', 'school', 'subschool', 'descriptor', 'level', 'components',
+              'casting_time', 'range', 'target', 'area', 'effect', 'duration',
+              'saving_throw', 'spell_resistance', 'description', 'tables',
+            ]);
+          }
+        }
         // "As lesser spirit binding, except…" — a spell defined as a delta
         // against another one. The book puts the base a page-turn away; a
         // picker never does, so it is offered inline, collapsed.

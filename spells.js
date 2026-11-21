@@ -1225,6 +1225,49 @@ const Spells = (function () {
     infoBtn.classList.add("active");
   }
 
+  // ---- shared by the spell and power ⓘ panels -------------------------------
+  //
+  // The full rules prose with its paragraphs kept. The .feat-rules panel does
+  // not pre-wrap, so a bare escape ran every paragraph of a spell into one
+  // block. Never collapsed: a toggle that hides the second half reads as a
+  // truncation (report rmwq0462m-fzot).
+  function rulesProse(text) {
+    if (!text) return "";
+    const body = (window.RichText && RichText.formatFeatureText)
+      ? RichText.formatFeatureText(text, { collapseAt: Infinity })
+      : escapeAttr(text).replace(/\n/g, "<br>");
+    return `<div style="margin-top:0.4rem">${body}</div>`;
+  }
+
+  // Every printed field the panel does not lay out itself — a material
+  // component, focus or XP cost the description does not repeat — through the
+  // lookup's own labels and hide lists, then the entry's tables. These panels
+  // used to print a fixed handful of fields, so Psychic Reformation's XP cost
+  // (flag fmtkadqqb-an7r) and 268 spells' material components never showed.
+  const SPELL_PANEL_FIELDS = [
+    "name", "school", "subschool", "descriptor", "level", "components",
+    "casting_time", "range", "target", "area", "effect", "duration",
+    "saving_throw", "spell_resistance", "description", "tables",
+  ];
+  const POWER_PANEL_FIELDS = [
+    "name", "discipline", "level", "display", "manifesting_time", "range",
+    "target", "area", "effect", "duration", "saving_throw", "power_resistance",
+    "power_points", "description", "augment", "tables",
+  ];
+  function rulesExtras(d, type, shown) {
+    let html = "";
+    if (window.Lookup && Lookup.renderUnshownFields) {
+      html += Lookup.renderUnshownFields(d, type, shown);
+    }
+    if (Array.isArray(d.tables) && d.tables.length && window.RichText) {
+      try {
+        const t = RichText.renderTables(d.tables);
+        if (t) html += `<div style="margin-top:0.4rem">${t}</div>`;
+      } catch (e) { /* malformed tables: skip */ }
+    }
+    return html;
+  }
+
   function renderSpellRules(name) {
     if (!window.DB || !DB.isLoaded()) {
       return `<i>DB not loaded — pickers unavailable.</i>`;
@@ -1263,6 +1306,14 @@ const Spells = (function () {
     } else {
       bits.push(`<b>${escapeAttr(name)}</b>`);
     }
+    // Level and Components, as the spell picker's panel prints them (report
+    // rmwpxxksp-4415 asked mysteries to mirror spells; this row's own panel
+    // did not match the picker's either).
+    if (d.level && typeof d.level === "object") {
+      const lvls = Object.entries(d.level).map(([c, l]) => `${c} ${l}`).join(", ");
+      if (lvls) bits.push(`<b>Level:</b> ${escapeAttr(lvls)}`);
+    }
+    if (d.components)       bits.push(`<b>Components:</b> ${escapeAttr(d.components)}`);
     if (d.casting_time)     bits.push(`<b>Time:</b> ${escapeAttr(d.casting_time)}`);
     if (d.range)            bits.push(`<b>Range:</b> ${escapeAttr(d.range)}`);
     if (d.target)           bits.push(`<b>Target:</b> ${escapeAttr(d.target)}`);
@@ -1272,9 +1323,8 @@ const Spells = (function () {
     if (d.saving_throw)     bits.push(`<b>Save:</b> ${escapeAttr(d.saving_throw)}`);
     if (d.spell_resistance) bits.push(`<b>SR:</b> ${escapeAttr(d.spell_resistance)}`);
     let html = bits.join(" &nbsp;·&nbsp; ");
-    if (d.description) {
-      html += `<div style="margin-top:0.4rem">${escapeAttr(d.description)}</div>`;
-    }
+    html += rulesProse(d.description);
+    html += rulesExtras(d, "spell", SPELL_PANEL_FIELDS);
     // "As lesser spirit binding, except…" — the same inline base-spell
     // reference the spell picker offers, now on the Known / Prepared rows'
     // ⓘ too (report rmtkitahu-bgvh). The inherited stat block first, then
@@ -1821,15 +1871,19 @@ const Spells = (function () {
     }
     // Strip a trailing parenthetical (e.g. "Energy Bolt (Fire)" →
     // retry without if first lookup misses) and try case-insensitive.
-    let row = DB.queryOne(
-      "SELECT id, data FROM entry WHERE type='power' " +
-      "AND name = :n COLLATE NOCASE LIMIT 1", { ":n": name });
+    // Ordered by the sheet's source-recency rule, as renderSpellRules is: a
+    // bare LIMIT 1 showed whichever printing SQLite met first, and 20 powers
+    // are printed in more than one book (measured 2026-11-21).
+    const BY_NAME =
+      "SELECT e.id, e.data FROM entry e LEFT JOIN book b ON b.name = e.source " +
+      "WHERE e.type='power' AND e.name = :n COLLATE NOCASE " +
+      "ORDER BY CASE e.version WHEN '3.5' THEN 0 ELSE 1 END, " +
+      "  b.publication_date DESC LIMIT 1";
+    let row = DB.queryOne(BY_NAME, { ":n": name });
     if (!row) {
       const stripped = name.replace(/\s*\([^)]*\)\s*$/, "").trim();
       if (stripped && stripped !== name) {
-        row = DB.queryOne(
-          "SELECT id, data FROM entry WHERE type='power' " +
-          "AND name = :n COLLATE NOCASE LIMIT 1", { ":n": stripped });
+        row = DB.queryOne(BY_NAME, { ":n": stripped });
       }
     }
     if (!row) {
@@ -1868,13 +1922,12 @@ const Spells = (function () {
     // rms3qhc3r-gedx) and this one — the ⓘ panel on a Powers Known ROW — was
     // left the other way round, which is why the report says "and any other
     // display for powers". Same fix, second surface.
-    if (d.description) {
-      html += `<div style="margin-top:0.4rem">${escapeAttr(d.description)}</div>`;
-    }
+    html += rulesProse(d.description);
     if (d.augment) {
       html += `<div style="margin-top:0.4rem"><b>Augment:</b> ` +
               `${escapeAttr(d.augment)}</div>`;
     }
+    html += rulesExtras(d, "power", POWER_PANEL_FIELDS);
     return html;
   }
 

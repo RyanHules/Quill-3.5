@@ -627,7 +627,12 @@
     // description IS the power's mechanics (every one of them matters at
     // the table), so a 350-char cut silently hid the back half of most
     // powers. Report rms3qhc3r-gedx.
-    if (rec.description) bits.push(escapeHtml(rec.description));
+    // Paragraphs kept (an escape alone ran them together), never collapsed.
+    if (rec.description) {
+      bits.push((window.RichText && RichText.formatFeatureText)
+        ? RichText.formatFeatureText(rec.description, { collapseAt: Infinity })
+        : escapeHtml(rec.description).replace(/\n/g, '<br>'));
+    }
     // "As energy stun (EPH 104), except as noted here." — 25 XPH and 13
     // Complete Psionic powers are a DELTA against another entry, and in a
     // picker the base is not a page-turn away the way it is in the book
@@ -657,6 +662,23 @@
       if (baseRef) bits.push(baseRef);
     }
     if (rec.augment) bits.push(`<b>Augment:</b> ${escapeHtml(rec.augment)}`);
+    // Every printed field this panel does not lay out itself — an XP cost
+    // above all (Psychic Reformation, flag fmtkadqqb-an7r: 16 powers print one
+    // only in that field) — via the lookup's labels and hide lists.
+    if (window.Lookup && Lookup.renderUnshownFields && rec.id != null) {
+      const r = DB.queryOne('SELECT data FROM entry WHERE id = ?', [rec.id]);
+      let blob = null;
+      try { blob = r && JSON.parse(r.data); } catch (e) { blob = null; }
+      if (blob) {
+        const extra = Lookup.renderUnshownFields(blob, 'power', [
+          'name', 'discipline', 'level', 'display',
+          'manifesting_time', 'range', 'target', 'area', 'effect', 'duration',
+          'saving_throw', 'power_resistance', 'power_points', 'description',
+          'augment', 'tables',
+        ]);
+        if (extra) bits.push(extra);
+      }
+    }
     // Structured data tables (Object Reading study times, Remote
     // Viewing save modifiers).
     if (rec.tables_json && window.RichText) {

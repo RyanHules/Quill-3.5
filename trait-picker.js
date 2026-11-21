@@ -257,10 +257,11 @@ const TraitPicker = (function () {
     if (d.effect)   parts.push(`Effect: ${d.effect}`);
     if (!parts.length && d.description) parts.push(d.description);
     if (!parts.length) return a.kind === 'flaw' ? 'Flaw' : 'Trait';
-    // Native tooltips don't scroll, so cap the length rather than render a
-    // wall of text the player can't dismiss.
-    const text = parts.join('\n');
-    return text.length > 600 ? text.slice(0, 597) + '…' : text;
+    // Whole text. There was a 600-character cap with an ellipsis (native
+    // tooltips do not scroll), but no trait or flaw in the DB comes near it
+    // (measured 2026-11-21) and a cut is the one thing these must not do
+    // (report rmwq0462m-fzot).
+    return parts.join('\n');
   }
 
   function showInfo(c) {

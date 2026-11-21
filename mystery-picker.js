@@ -38,13 +38,19 @@
       + "json_extract(data, '$.level_in_progression') AS progression, "
       + "json_extract(data, '$.type')                 AS type, "
       + "json_extract(data, '$.school')               AS school, "
+      + "json_extract(data, '$.subschool')            AS subschool, "
+      + "json_extract(data, '$.descriptor')           AS descriptor, "
       + "json_extract(data, '$.components')           AS components, "
       + "json_extract(data, '$.casting_time')         AS casting_time, "
       + "json_extract(data, '$.range')                AS range, "
       + "json_extract(data, '$.target')               AS target, "
+      + "json_extract(data, '$.area')                 AS area, "
+      + "json_extract(data, '$.effect')               AS effect, "
       + "json_extract(data, '$.duration')             AS duration, "
       + "json_extract(data, '$.saving_throw')         AS saving_throw, "
       + "json_extract(data, '$.spell_resistance')     AS spell_resistance, "
+      + "json_extract(data, '$.inherited_fields')     AS inherited_fields, "
+      + "json_extract(data, '$.tables')               AS tables_json, "
       + "json_extract(data, '$.description')          AS description "
       + "FROM entry WHERE type = 'mystery' "
       + "ORDER BY name COLLATE NOCASE, "
@@ -137,10 +143,35 @@
   }
 
   // Everything the ⓘ panel and the picker's own info line show for one
-  // mystery: the summary, its path siblings, the inherited stat block and
-  // the base spell a delta mystery points at. One builder, two callers.
+  // mystery. One builder, two callers (this picker's info line and the
+  // Shadowcasting row's ⓘ), laid out the way the spell picker lays out a
+  // spell (report rmwpxxksp-4415, flag fmwpypvnj-5rvx): the stat block in
+  // one strip, the FULL rules text under it, then the base spell a delta
+  // mystery points at, then any tables. The path siblings close it.
   function buildInfoHtml(m) {
     let html = renderInfo(m);
+    // "This mystery functions like the spell summon monster I, except…" —
+    // 20 of the shadowcaster mysteries are deltas of a PHB spell (and
+    // Greater Flesh Fails of its own lesser mystery). Offered inline. The
+    // stat-block fields the pipeline inherited are already in the strip,
+    // marked; renderInheritedMeta is not called because it would print
+    // them a second time.
+    if (window.Lookup && Lookup.renderBaseReference) {
+      const baseRef = Lookup.renderBaseReference({
+        id: m.mystery_id, name: m.name, source: m.source,
+        description: m.description, range: m.range, area: m.area,
+        target: m.target, effect: m.effect, duration: m.duration,
+        saving_throw: m.saving_throw, spell_resistance: m.spell_resistance,
+      }, 'mystery');
+      if (baseRef) html += baseRef;
+    }
+    // Structured tables (two mysteries carry them).
+    if (m.tables_json && window.RichText) {
+      try {
+        const t = RichText.renderTables(JSON.parse(m.tables_json));
+        if (t) html += `<div style="margin-top:0.4rem">${t}</div>`;
+      } catch (e) { /* malformed tables JSON: skip */ }
+    }
     // Other mysteries in the same path — clickable pills.
     // Shadowcaster paths typically have ~10 mysteries each across
     // Fundamental/Apprentice/Initiate/Master tiers; useful to see
@@ -150,27 +181,6 @@
         `Other ${m.path} mysteries`,
         'mystery', 'path', m.path, m.name
       );
-    }
-    // "This mystery functions like the spell summon monster I, except…" —
-    // 20 of the shadowcaster mysteries are deltas of a PHB spell (and
-    // Greater Flesh Fails of its own lesser mystery). Offered inline.
-    if (window.Lookup && Lookup.renderBaseReference) {
-      const stub = {
-        id: m.mystery_id, name: m.name, source: m.source,
-        description: m.description, range: m.range, area: m.area,
-        target: m.target, duration: m.duration,
-        saving_throw: m.saving_throw, spell_resistance: m.spell_resistance,
-      };
-      // The stat-block half: a delta mystery prints only what it changes,
-      // so range / duration / save / SR are often absent. renderInherited
-      // Meta emits ONLY fields this entry lacks, so it cannot duplicate
-      // whatever renderInfo already printed above.
-      if (Lookup.renderInheritedMeta) {
-        const inherited = Lookup.renderInheritedMeta(stub, 'mystery');
-        if (inherited) html += inherited;
-      }
-      const baseRef = Lookup.renderBaseReference(stub, 'mystery');
-      if (baseRef) html += baseRef;
     }
     return html;
   }
@@ -394,28 +404,65 @@
     refresh();
   }
 
+  // The stat block, as the spell picker builds a spell's: one labelled strip
+  // in the book's order (Tome of Magic prints "Apprentice, Dark Terrain /
+  // Level/School: 2nd/Evocation [Cold] / Range / Area / Duration / Saving
+  // Throw / Spell Resistance"), then the WHOLE rules text. It used to cut the
+  // text at 350 characters and print the stat values unlabelled, without
+  // area, effect, subschool or descriptor — 43 of 78 mysteries run longer
+  // than that cut, and Black Fire's Area never showed at all.
   function renderInfo(m) {
     const verBadge = (window.VersionBadge ? VersionBadge.html(m.version) : '');
-    const head = `<b>${escapeHtml(m.name)}</b>${verBadge} ` +
-      `<span style="opacity:.7">(${escapeHtml(m.source || '?')})</span>`;
-    const bits = [head];
+    const srcSuffix = m.source
+      ? ` <span style="opacity:.7; font-size:0.9em">— ${escapeHtml(m.source)}</span>` : '';
+    const bits = [`<b>${escapeHtml(m.name)}</b>${verBadge}${srcSuffix}`];
+    // A value the pipeline filled from the base spell ("functions like
+    // project image, except…") is marked the way the lookup marks it, since
+    // the book does not print it on this entry.
+    let inherited = {};
+    try {
+      inherited = (typeof m.inherited_fields === 'string'
+        ? JSON.parse(m.inherited_fields) : m.inherited_fields) || {};
+    } catch (e) { inherited = {}; }
+    const put = (label, key, val) => {
+      if (val == null || val === '') return;
+      const from = inherited[key];
+      bits.push(from
+        ? `<span class="lookup-meta-inherited" title="Inherited from ${escapeHtml(from)}">` +
+          `<b>${label}:</b> ${escapeHtml(val)}</span>`
+        : `<b>${label}:</b> ${escapeHtml(val)}`);
+    };
+    put('Path', 'path', m.path);
+    put('Progression', 'level_in_progression', m.progression);
     const lvl = printedLevel(m);
-    const meta = [
-      m.path, m.progression, lvl != null ? `L${lvl}` : null,
-      m.school, m.type,
-    ].filter(Boolean).map(escapeHtml).join(' · ');
-    if (meta) bits.push(meta);
-    const cast = [
-      m.components, m.casting_time, m.range, m.duration,
-      m.saving_throw, m.spell_resistance,
-    ].filter(Boolean).map(escapeHtml).join(' · ');
-    if (cast) bits.push(cast);
-    if (m.description) {
-      const d = m.description.length > 350
-        ? m.description.slice(0, 350) + '…' : m.description;
-      bits.push(escapeHtml(d));
+    if (lvl != null) bits.push(`<b>Level:</b> ${lvl}`);
+    if (m.school) {
+      let school = escapeHtml(m.school);
+      if (m.subschool) school += ` (${escapeHtml(m.subschool)})`;
+      if (m.descriptor) school += ` [${escapeHtml(m.descriptor)}]`;
+      bits.push(`<b>School:</b> ${school}`);
     }
-    return bits.join('<br>');
+    put('Components', 'components', m.components);
+    put('Cast', 'casting_time', m.casting_time);
+    put('Range', 'range', m.range);
+    put('Target', 'target', m.target);
+    put('Effect', 'effect', m.effect);
+    put('Area', 'area', m.area);
+    put('Duration', 'duration', m.duration);
+    put('Save', 'saving_throw', m.saving_throw);
+    put('SR', 'spell_resistance', m.spell_resistance);
+    let html = bits.join(' &nbsp;·&nbsp; ');
+    if (m.description) html += descriptionHtml(m.description);
+    return html;
+  }
+
+  // Full rules text, paragraphs kept. Never collapsed: a toggle that hides
+  // the second half reads as the truncation this replaced.
+  function descriptionHtml(text) {
+    const body = (window.RichText && RichText.formatFeatureText)
+      ? RichText.formatFeatureText(text, { collapseAt: Infinity })
+      : escapeHtml(text).replace(/\n/g, '<br>');
+    return `<div class="sp-info-desc" style="margin-top:0.4rem;line-height:1.4">${body}</div>`;
   }
 
   function escapeHtml(s) {
