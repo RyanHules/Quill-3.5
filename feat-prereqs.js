@@ -852,16 +852,25 @@ const FeatPrereqs = (function () {
   //
   // `snapshotAtLevel(level, opts)` returns the same shape as
   // `snapshot()` but rewound to the character's state AT the moment a
-  // level-N feat is being picked. Per RAW the picking order within a
-  // level is class → HP → skills → feats → ability boost (if HD%4),
-  // so feats see "after this level's class, before this level's
-  // boost." Concretely:
-  //   - classes: cumulative through level (inclusive — class taken
-  //     AT this level counts)
-  //   - featNames: cumulative through level-1 (we're CHECKING level-N
-  //     feats; the audit special-cases same-level prereqs)
-  //   - skillRanks: cumulative through level-1
-  //   - abilities: current totals minus boosts at level >= N. Doesn't
+  // level-N feat is being picked. Two PHB rules decide what that is, both
+  // read in the corpus (players_handbook_premium_edition.txt):
+  //   - Level Advancement (pp.58-59, L6997-7076) orders a new level: 1 class,
+  //     2 base attack, 3 saves, 4 ABILITY SCORE, 5 hit points, 6 SKILL
+  //     POINTS, 7 FEATS. The boost and the ranks come before the feat.
+  //   - Prerequisites (p.87, L10704-10712): "A character can gain a feat at
+  //     the same level at which he or she gains the prerequisite", with
+  //     Krusk buying his first Ride rank at 3rd level and taking Mounted
+  //     Combat at the same time.
+  // So everything gained AT level N counts, including the level's other
+  // feats (Spell Focus and Greater Spell Focus on one level, report
+  // rmwq08z66-glzd), but never the feat being checked. Until 2026-11-21
+  // this said "feats → ability boost" and left out the level's own ranks,
+  // boost and feats, so a legal build drew errors. Concretely:
+  //   - classes: cumulative through level (inclusive)
+  //   - featNames: cumulative through level, minus ONE copy of
+  //     opts.excludeFeat at level N (the feat under check)
+  //   - skillRanks: cumulative through level (inclusive)
+  //   - abilities: current totals minus boosts at levels ABOVE N. Doesn't
   //     account for unrelated mid-build ability shifts (item swaps,
   //     re-rolls) since history doesn't track those — but the
   //     boost case is the common one.
@@ -872,7 +881,8 @@ const FeatPrereqs = (function () {
   // `opts` shape:
   //   { history: [...] | undefined,    // CharacterHistory.get() result
   //     currentAbilities: {STR:.., ..}, // defaults to live #*-total
-  //     currentAlignment: 'lawful good' }
+  //     currentAlignment: 'lawful good',
+  //     excludeFeat: 'Greater Spell Focus (Evocation)' } // the feat checked
   //
   // Falls back to the live `snapshot()` when `history` is empty (so
   // callers don't have to guard).
@@ -981,33 +991,44 @@ const FeatPrereqs = (function () {
     }
     const classes = [...classLevels].map(([name, lvl]) => ({ name, level: lvl }));
 
-    // Feats: through level - 1 (the feat we're checking is AT this
-    // level; the audit handles same-level prereqs separately).
+    // Feats: through level N, the level's own included (PHB p.87), less one
+    // copy of the feat under check — a feat never satisfies itself.
     // Same shape as the live snapshot, so the spec-aware feat check works
     // when replaying history too (recordFeat fills featNames + featSpecs).
     const histFeats = { featNames: new Set(), featSpecs: new Map() };
+    const exclude = (opts.excludeFeat != null)
+      ? String(opts.excludeFeat).trim().toLowerCase() : null;
+    let excluded = false;
     for (const e of hist) {
-      if (e.level >= level) continue;
-      for (const fn of (e.feats_taken || [])) recordFeat(histFeats, fn);
+      if (e.level > level) continue;
+      for (const fn of (e.feats_taken || [])) {
+        if (e.level === level && exclude != null && !excluded
+            && String(fn).trim().toLowerCase() === exclude) {
+          excluded = true;
+          continue;
+        }
+        recordFeat(histFeats, fn);
+      }
     }
     const featNames = histFeats.featNames;
     const featSpecs = histFeats.featSpecs;
 
-    // Skill ranks: through level - 1.
+    // Skill ranks: through level N. Skill points are step 6 of a new level
+    // and feats step 7 (PHB pp.58-59).
     const skillRanks = new Map();
     for (const e of hist) {
-      if (e.level >= level) continue;
+      if (e.level > level) continue;
       for (const [name, ranks] of Object.entries(e.skills_purchased || {})) {
         const key = name.toLowerCase();
         skillRanks.set(key, (skillRanks.get(key) || 0) + (parseFloat(ranks) || 0));
       }
     }
 
-    // Abilities: subtract boosts at levels >= N (those happened AFTER
-    // this level's feat was picked).
+    // Abilities: subtract only the boosts from levels ABOVE N. The level's
+    // own boost is step 4, before its feats (step 7).
     const abilities = { ...currentAbilities };
     for (const e of hist) {
-      if (e.level < level) continue;
+      if (e.level <= level) continue;
       const boost = e.ability_boost;
       if (boost && typeof abilities[boost] === 'number') {
         abilities[boost] = abilities[boost] - 1;

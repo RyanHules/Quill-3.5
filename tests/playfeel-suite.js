@@ -8164,6 +8164,30 @@
     await newCharacter();
   });
 
+  regression('RQ31: a prerequisite gained on the same level satisfies the feat', async () => {
+    // Report rmwq08z66-glzd. PHB p.87 (L10704-10712): "A character can gain a
+    // feat at the same level at which he or she gains the prerequisite." And
+    // a level's boost and ranks come before its feats (pp.58-59).
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 10, CON: 10, INT: 16, WIS: 10, CHA: 10 });
+    await applyClass('Wizard', 3);
+    const lvl = (level, feats) => ({ level, class_taken: 'Wizard', hp_rolled: 4, feats_taken: feats,
+      skills_purchased: {}, spells_learned: [], spells_unlearned: [], choices: {}, notes: '' });
+    const errorsFor = (feat) => Audit.collect()
+      .filter(i => i.severity === 'error' && /prereq/.test(i.id) && i.id.includes(feat));
+    CharacterHistory.set([lvl(1, ['Spell Focus (Evocation)', 'Greater Spell Focus (Evocation)']),
+      lvl(2, []), lvl(3, [])], { reconstructed: false });
+    expect(errorsFor('Greater Spell Focus').length, 0,
+      'RQ31: Spell Focus + Greater Spell Focus on one level is legal');
+    // Negative control: the prerequisite two levels LATER is still an error.
+    CharacterHistory.set([lvl(1, ['Greater Spell Focus (Evocation)']), lvl(2, []),
+      lvl(3, ['Spell Focus (Evocation)'])], { reconstructed: false });
+    expect(errorsFor('Greater Spell Focus').length >= 1, true,
+      'RQ31: a prerequisite taken later is still reported');
+    CharacterHistory.set([], { reconstructed: false });
+    await newCharacter();
+  });
+
   regression('RQ33: lookup bonuses read as the book words them; chips show printed extras', async () => {
     // Flags fmtd2l8qd-46ky (Spectral Savant), fmtkadqqb-an7r (Psychic
     // Reformation), fmtlyr5st-kimw (Temporal Stasis).

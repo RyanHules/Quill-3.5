@@ -535,34 +535,22 @@ const Audit = (function () {
           ? FeatPrereqs.resolveFeat(name) : null;
         const row = resolved ? { p: resolved.prereq } : null;
         if (!row || !row.p) continue;  // homebrew / unknown
-        // History-aware evaluation: snapshot rewound to the moment
-        // BEFORE level e.level's feats are picked.
+        // History-aware evaluation: the character as it stands when this
+        // level's feats are chosen — its class, boost and skill ranks, and
+        // the level's OTHER feats, all already in. PHB p.87: "A character
+        // can gain a feat at the same level at which he or she gains the
+        // prerequisite." So Spell Focus and Greater Spell Focus taken on one
+        // level is legal and raises nothing (report rmwq08z66-glzd). It used
+        // to be an info note at best, and an ERROR whenever the timeline
+        // named the prerequisite with its choice ("Spell Focus (evocation)"
+        // against a bare "Spell Focus" prerequisite), which a name compare
+        // here could not see; the snapshot's spec-aware check does.
         const result = FeatPrereqs.evaluateAtLevel(row.p, e.level,
-          { history, row: resolved });
-        const sameLevelFeats = (e.feats_taken || [])
-          .map(s => String(s).trim().toLowerCase());
-        // Base names too: a same-specialization prereq names the bare feat
-        // ("Spell Focus") while the timeline holds "Spell Focus (necromancy)".
-        const sameLevelBases = sameLevelFeats
-          .map(s => s.replace(/\s*\([^)]*\)\s*$/, '').trim());
+          { history, row: resolved, excludeFeat: featName });
         for (const a of result.atoms) {
           if (a.status === 'satisfied') continue;
           if (a.status === 'unknown') continue;  // warn-only; skip
-          // Special case: same-level feat prereq.
           if (a.kind === 'feat') {
-            const need = a.name.toLowerCase();
-            if (sameLevelFeats.includes(need) ||
-                (a.sameSpec && sameLevelBases.includes(need))) {
-              issues.push({
-                id: `history:prereq-same-level:${e.level}:${name}:${a.name}`,
-                severity: 'info',
-                message: `L${e.level}: ${name} requires ${a.name}, which ` +
-                         `was taken on the SAME level. Order on the same ` +
-                         `level is irrelevant by RAW, but worth confirming ` +
-                         `your DM accepts it.`,
-              });
-              continue;
-            }
             // Held, but for a different choice ("have Weapon Focus
             // (dagger), not longsword") — say that, not "never taken".
             const wrongChoice = /^have /.test(a.detail || '');
@@ -574,9 +562,9 @@ const Audit = (function () {
                   `choice, but the timeline has ${a.detail.replace(/^have /, '')}. ` +
                   `Re-order via the Build Timeline, or dismiss if a DM ruling allows it.`
                 : `L${e.level}: ${name} requires ${a.name} as a feat ` +
-                  `prereq, but ${a.name} was not taken in any prior ` +
-                  `level. Re-order via the Build Timeline, or dismiss ` +
-                  `if a DM ruling allows it.`,
+                  `prereq, but ${a.name} was not taken by that level ` +
+                  `(the same level counts). Re-order via the Build ` +
+                  `Timeline, or dismiss if a DM ruling allows it.`,
             });
             continue;
           }

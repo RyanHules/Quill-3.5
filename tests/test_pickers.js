@@ -5305,9 +5305,15 @@ test('FeatPrereqs: snapshotAtLevel cumulates classes through the target level (i
   assert(wizard3 && wizard3.level === 1,   `Wizard L1 expected, got ${wizard3 && wizard3.level}`);
 });
 
-test('FeatPrereqs: snapshotAtLevel excludes feats taken AT or AFTER the target level', () => {
-  // The whole point: a level-3 feat must not be able to satisfy its
-  // own prereq, and we must miss future feats too.
+// The order of a new level is the PHB's (players_handbook_premium_edition.txt
+// L6997-7076, pp.58-59): 4 ability score, 6 skill points, 7 feats. And p.87
+// (L10704-10712): "A character can gain a feat at the same level at which he
+// or she gains the prerequisite" — Krusk buys his first Ride rank and takes
+// Mounted Combat at 3rd level. Until 2026-11-21 these tests pinned the
+// opposite (feats before the level's boost and ranks, the level's own feats
+// invisible), which is how Spell Focus + Greater Spell Focus on one level drew
+// an error (report rmwq08z66-glzd).
+test('FeatPrereqs: snapshotAtLevel counts the level\'s other feats, never the one checked', () => {
   const FP = loadFeatPrereqs();
   const history = [
     { level: 1, class_taken: 'Fighter', feats_taken: ['Power Attack'],
@@ -5317,19 +5323,25 @@ test('FeatPrereqs: snapshotAtLevel excludes feats taken AT or AFTER the target l
     { level: 6, class_taken: 'Fighter', feats_taken: ['Great Cleave'],
       skills_purchased: {} },
   ];
-  const s3 = FP.snapshotAtLevel(3, { history, currentAbilities: {
-    STR:14,DEX:10,CON:10,INT:10,WIS:10,CHA:10 } });
-  assert(s3.featNames.has('power attack'),
-    'L1 Power Attack should be visible at L3');
-  assert(!s3.featNames.has('cleave'),
-    'L3 Cleave must NOT be visible at L3 (we check BEFORE this-level feats)');
+  const abil = { STR:14,DEX:10,CON:10,INT:10,WIS:10,CHA:10 };
+  const s3 = FP.snapshotAtLevel(3, { history, currentAbilities: abil,
+    excludeFeat: 'Improved Bull Rush' });
+  assert(s3.featNames.has('power attack'), 'L1 Power Attack is visible at L3');
+  assert(s3.featNames.has('cleave'),
+    'L3 Cleave is visible to the other L3 feat (PHB p.87: same level counts)');
   assert(!s3.featNames.has('improved bull rush'),
-    'L3 Improved Bull Rush must NOT be visible at L3');
-  assert(!s3.featNames.has('great cleave'),
-    'L6 Great Cleave must NOT be visible at L3');
+    'the feat under check never satisfies itself');
+  assert(!s3.featNames.has('great cleave'), 'L6 Great Cleave is not visible at L3');
+  // Only ONE copy is excluded: a feat taken twice at a level (a specialised
+  // feat with two choices) still sees its other copy.
+  const twice = [{ level: 1, class_taken: 'Wizard', skills_purchased: {},
+    feats_taken: ['Spell Focus (Evocation)', 'Spell Focus (Evocation)'] }];
+  const st = FP.snapshotAtLevel(1, { history: twice, currentAbilities: abil,
+    excludeFeat: 'Spell Focus (Evocation)' });
+  assert(st.featNames.has('spell focus'), 'the second copy still counts');
 });
 
-test('FeatPrereqs: snapshotAtLevel cumulates skills from prior levels only', () => {
+test('FeatPrereqs: snapshotAtLevel counts skill ranks bought at the level itself', () => {
   const FP = loadFeatPrereqs();
   const history = [
     { level: 1, class_taken: 'Rogue', feats_taken: [],
@@ -5338,18 +5350,19 @@ test('FeatPrereqs: snapshotAtLevel cumulates skills from prior levels only', () 
       skills_purchased: { Tumble: 1, Hide: 1 } },
     { level: 3, class_taken: 'Rogue', feats_taken: ['Combat Reflexes'],
       skills_purchased: { Tumble: 1 } },
+    { level: 4, class_taken: 'Rogue', feats_taken: [],
+      skills_purchased: { Tumble: 1 } },
   ];
   const s3 = FP.snapshotAtLevel(3, { history, currentAbilities: {
     STR:10,DEX:14,CON:10,INT:10,WIS:10,CHA:10 } });
-  // At L3 we see L1+L2 ranks (5 in Tumble, 5 in Hide). The L3 rank
-  // (purchased AFTER feats) doesn't count.
-  assert(s3.skillRanks.get('tumble') === 5,
-    `Tumble should be 5 (L1=4 + L2=1), got ${s3.skillRanks.get('tumble')}`);
+  // L1+L2+L3: skill points (step 6) come before feats (step 7).
+  assert(s3.skillRanks.get('tumble') === 6,
+    `Tumble should be 6 (4+1+1), got ${s3.skillRanks.get('tumble')}`);
   assert(s3.skillRanks.get('hide') === 5,
     `Hide should be 5, got ${s3.skillRanks.get('hide')}`);
 });
 
-test('FeatPrereqs: snapshotAtLevel subtracts ability boosts at level >= N', () => {
+test('FeatPrereqs: snapshotAtLevel subtracts only the boosts from LATER levels', () => {
   const FP = loadFeatPrereqs();
   // Build: STR boost at L4 + L8. Current totals reflect both.
   const history = [
@@ -5360,19 +5373,12 @@ test('FeatPrereqs: snapshotAtLevel subtracts ability boosts at level >= N', () =
       ability_boost: 'STR' },
   ];
   const current = { STR: 16, DEX: 10, CON: 12, INT: 10, WIS: 10, CHA: 10 };
-  // At L4 (the boost-feat-? whatever — feat is picked BEFORE boost on
-  // the same level), STR should be 16 - 2 (both boosts subtracted) = 14.
-  const s4 = FP.snapshotAtLevel(4, { history, currentAbilities: current });
-  assert(s4.abilities.STR === 14,
-    `STR at L4 (pre-L4-boost): expected 14, got ${s4.abilities.STR}`);
-  // At L5, we're past the L4 boost but before the L8 one — STR = 16 - 1 = 15.
-  const s5 = FP.snapshotAtLevel(5, { history, currentAbilities: current });
-  assert(s5.abilities.STR === 15,
-    `STR at L5 (post-L4, pre-L8): expected 15, got ${s5.abilities.STR}`);
-  // At L9, both boosts have been applied — STR = current = 16.
-  const s9 = FP.snapshotAtLevel(9, { history, currentAbilities: current });
-  assert(s9.abilities.STR === 16,
-    `STR at L9 (post-both-boosts): expected 16, got ${s9.abilities.STR}`);
+  const at = (lvl) => FP.snapshotAtLevel(lvl, { history, currentAbilities: current }).abilities.STR;
+  assert(at(3) === 14, `STR at L3 (both boosts later): expected 14, got ${at(3)}`);
+  // The L4 boost is step 4 of 4th level, before its feats (step 7).
+  assert(at(4) === 15, `STR at L4 (its own boost in): expected 15, got ${at(4)}`);
+  assert(at(5) === 15, `STR at L5: expected 15, got ${at(5)}`);
+  assert(at(8) === 16, `STR at L8 (its own boost in): expected 16, got ${at(8)}`);
 });
 
 test('FeatPrereqs: snapshotAtLevel derives BAB from cumulative class levels', () => {
@@ -5430,33 +5436,59 @@ test('FeatPrereqs: evaluateAtLevel flags an unmet feat-order violation', () => {
     `expected feat prereq unmet at L1, got ${featAtom.status}`);
 });
 
-test('FeatPrereqs: evaluateAtLevel flags an ability-boost-order violation', () => {
-  // STR 13 prereq, current STR = 14, but L4 boost is what got us
-  // there. At L4 the boost hasn't applied yet → STR is 13 (which
-  // satisfies). At L1 (no boosts subtracted from 14 = 14)... wait,
-  // both should pass. Let me test a stricter case: STR 15 prereq at
-  // L4, current = 14 + L4 boost = 15. At L4, pre-boost STR is 14.
+test('FeatPrereqs: evaluateAtLevel uses a level\'s own boost, and flags one taken before it', () => {
+  // Current STR 15 = 14 + the L4 boost. A fighter's 4th-level bonus feat
+  // may use that boost (step 4 before step 7); a 3rd-level feat may not.
   const FP = loadFeatPrereqs();
   const history = [
-    { level: 1, class_taken: 'Fighter', feats_taken: [], skills_purchased: {} },
-    { level: 3, class_taken: 'Fighter', feats_taken: ['Power Attack'],
-      skills_purchased: {} },
-    { level: 4, class_taken: 'Fighter',
-      feats_taken: ['Improved Sunder'],  // prereq Str 15
+    { level: 1, class_taken: 'Fighter', feats_taken: ['Power Attack'], skills_purchased: {} },
+    { level: 3, class_taken: 'Fighter', feats_taken: ['Improved Sunder'], skills_purchased: {} },
+    { level: 4, class_taken: 'Fighter', feats_taken: ['Improved Sunder'],
       skills_purchased: {}, ability_boost: 'STR' },
   ];
-  // Current STR = 15 (after L4 boost).
-  const result = FP.evaluateAtLevel('Str 15, Power Attack', 4,
-    { history, currentAbilities: {
-      STR:15,DEX:10,CON:10,INT:10,WIS:10,CHA:10 } });
-  const strAtom = result.atoms.find(a => a.kind === 'ability');
-  assert(strAtom, 'parse extracted ability atom');
-  assert(strAtom.status === 'unmet',
-    `expected STR 15 unmet at L4 (pre-boost STR=14), got ${strAtom.status}`);
-  // Power Attack atom should be SATISFIED — taken at L3, before L4.
-  const featAtom = result.atoms.find(a => a.kind === 'feat');
-  assert(featAtom && featAtom.status === 'satisfied',
-    `Power Attack should be satisfied at L4 (taken L3), got ${featAtom && featAtom.status}`);
+  const abil = { STR:15,DEX:10,CON:10,INT:10,WIS:10,CHA:10 };
+  const atL = (lvl) => FP.evaluateAtLevel('Str 15, Power Attack', lvl,
+    { history, currentAbilities: abil, excludeFeat: 'Improved Sunder' });
+  const str4 = atL(4).atoms.find(a => a.kind === 'ability');
+  assert(str4 && str4.status === 'satisfied',
+    `STR 15 is met at L4 (its own boost counts), got ${str4 && str4.status}`);
+  const str3 = atL(3).atoms.find(a => a.kind === 'ability');
+  assert(str3 && str3.status === 'unmet',
+    `STR 15 is NOT met at L3 (the boost comes a level later), got ${str3 && str3.status}`);
+  const pa = atL(4).atoms.find(a => a.kind === 'feat');
+  assert(pa && pa.status === 'satisfied', `Power Attack (L1) is met at L4, got ${pa && pa.status}`);
+});
+
+test('FeatPrereqs: Spell Focus and Greater Spell Focus on the SAME level pass (rmwq08z66-glzd)', () => {
+  // The report's own case, with the timeline naming the school, which is
+  // what made the old name-compare miss it and raise an ERROR.
+  const FP = loadFeatPrereqs();
+  const abil = { STR:10,DEX:10,CON:10,INT:16,WIS:10,CHA:10 };
+  const same = [{ level: 1, class_taken: 'Wizard', skills_purchased: {},
+    feats_taken: ['Spell Focus (Evocation)', 'Greater Spell Focus (Evocation)'] }];
+  const ok = FP.evaluateAtLevel('Spell Focus', 1,
+    { history: same, currentAbilities: abil, excludeFeat: 'Greater Spell Focus (Evocation)' });
+  assert(ok.atoms.find(a => a.kind === 'feat').status === 'satisfied',
+    'same-level Spell Focus satisfies Greater Spell Focus');
+  // Negative control: Spell Focus a level LATER still fails.
+  const late = [
+    { level: 1, class_taken: 'Wizard', skills_purchased: {},
+      feats_taken: ['Greater Spell Focus (Evocation)'] },
+    { level: 3, class_taken: 'Wizard', skills_purchased: {},
+      feats_taken: ['Spell Focus (Evocation)'] },
+  ];
+  const bad = FP.evaluateAtLevel('Spell Focus', 1,
+    { history: late, currentAbilities: abil, excludeFeat: 'Greater Spell Focus (Evocation)' });
+  assert(bad.atoms.find(a => a.kind === 'feat').status === 'unmet',
+    'Spell Focus taken at 3rd does not satisfy a 1st-level Greater Spell Focus');
+  // And the feat never satisfies itself: Weapon Specialization with no
+  // Weapon Focus anywhere is unmet even though "Weapon …" is on the level.
+  const self = [{ level: 4, class_taken: 'Fighter', skills_purchased: {},
+    feats_taken: ['Weapon Focus (longsword)'] }];
+  const own = FP.evaluateAtLevel('Weapon Focus', 4,
+    { history: self, currentAbilities: abil, excludeFeat: 'Weapon Focus (longsword)' });
+  assert(own.atoms.find(a => a.kind === 'feat').status === 'unmet',
+    'a feat is not its own prerequisite');
 });
 
 test('audit.js: checkFeatPrereqOrder uses FeatPrereqs.evaluateAtLevel + emits all-atom violations', () => {
@@ -5464,7 +5496,10 @@ test('audit.js: checkFeatPrereqOrder uses FeatPrereqs.evaluateAtLevel + emits al
   //   (a) Call FeatPrereqs.evaluateAtLevel (not the legacy iteration).
   //   (b) Emit issues for non-feat atom kinds — ability, bab, skill,
   //       classLevel, casterLevel, castSpells, alignment.
-  //   (c) Preserve the same-level feat-prereq downgrade to 'info'.
+  //   (c) Hand the snapshot the feat under check, so the level's OTHER
+  //       feats count for it and it never counts for itself (PHB p.87;
+  //       report rmwq08z66-glzd). The old 'info' downgrade for same-level
+  //       prereqs is gone: the snapshot settles them.
   const src = readSource('audit.js');
   // The old path was `if (taken_at[need] > e.level)` — pure feat-only.
   // The new path delegates to FeatPrereqs.evaluateAtLevel.
@@ -5480,10 +5515,12 @@ test('audit.js: checkFeatPrereqOrder uses FeatPrereqs.evaluateAtLevel + emits al
       `audit.js: no mention of atom kind '${k}' — non-feat prereq ` +
       `violations won't surface in the audit panel.`);
   }
-  // Same-level feat-prereq downgrade — confirm we still emit info.
-  assert(/prereq-same-level/.test(src),
-    "audit.js: same-level feat-prereq downgrade ID 'prereq-same-level' " +
-    "missing — same-level Power Attack + Cleave would error spuriously.");
+  assert(/excludeFeat:\s*featName/.test(src),
+    'audit.js: evaluateAtLevel is not told which feat it is checking — ' +
+    'the level\'s own feats would either not count or count for themselves.');
+  assert(!/prereq-same-level/.test(src),
+    'audit.js: the same-level downgrade is back; the snapshot already counts ' +
+    'a level\'s own feats, so it can only report a legal build.');
 });
 
 // ---- tests: window.X guard pattern ---------------------------------------
