@@ -90,6 +90,7 @@ const Skills = (function () {
       <td class="skill-name-col">
         <span class="skill-name">${displayName}</span>${markers}
         <span class="synergy-info"></span>
+        <button type="button" class="skill-rules-toggle" title="Skill rules" aria-expanded="false">ⓘ</button>
         <button class="skill-notes-toggle" title="Situational modifiers">&#9776;</button>
       </td>
       <td class="skill-ability-col">${skill.ability}</td>
@@ -103,6 +104,8 @@ const Skills = (function () {
     // Notes toggle
     const toggleBtn = tr.querySelector(".skill-notes-toggle");
     toggleBtn.addEventListener("click", () => toggleNotes(tr, toggleBtn));
+    const rulesBtn = tr.querySelector(".skill-rules-toggle");
+    rulesBtn.addEventListener("click", () => toggleSkillRules(tr, rulesBtn));
 
     return tr;
   }
@@ -208,6 +211,7 @@ const Skills = (function () {
           <input type="text" class="skill-subtype-input" placeholder="subtype" value="${subtypeName}">
           <span>)</span>${markers}
           <span class="synergy-info"></span>
+          <button type="button" class="skill-rules-toggle" title="Skill rules" aria-expanded="false">ⓘ</button>
           <button class="skill-notes-toggle" title="Situational modifiers">&#9776;</button>
           <button class="btn-remove" style="font-size:0.6rem;padding:0 0.3rem;margin-left:auto" onclick="Skills.removeSubtype(this)">X</button>
         </div>
@@ -234,6 +238,8 @@ const Skills = (function () {
     // Wire notes toggle
     const toggleBtn = tr.querySelector(".skill-notes-toggle");
     toggleBtn.addEventListener("click", () => toggleNotes(tr, toggleBtn));
+    const rulesBtn = tr.querySelector(".skill-rules-toggle");
+    rulesBtn.addEventListener("click", () => toggleSkillRules(tr, rulesBtn));
 
     return tr;
   }
@@ -382,38 +388,127 @@ const Skills = (function () {
   // ============================================================
   // Skill notes (expandable per-skill)
   // ============================================================
+  // One detail row under a skill, holding up to two sections that open and
+  // close independently: the skill's rules (ⓘ) and the player's notes (☰).
+  // ONE row, not two, because every loop over the skills tables already skips
+  // `skill-notes-row-container` (recalc, collect, the live bus, Sha'ir), and a
+  // second kind of row would have needed a guard in each of them.
+  function detailRowFor(skillRow, create) {
+    const next = skillRow.nextElementSibling;
+    if (next && next.classList.contains("skill-notes-row-container")) return next;
+    if (!create) return null;
+    const tr = document.createElement("tr");
+    tr.className = "skill-notes-row-container";
+    tr.innerHTML = `<td class="skill-notes-row" colspan="7"></td>`;
+    skillRow.after(tr);
+    return tr;
+  }
+  function dropDetailRowIfEmpty(tr) {
+    if (tr && !tr.querySelector(".skill-rules-section, .skill-notes-section")) tr.remove();
+  }
+
   function toggleNotes(skillRow, toggleBtn) {
-    const nextRow = skillRow.nextElementSibling;
-    if (nextRow && nextRow.classList.contains("skill-notes-row-container")) {
+    const open = detailRowFor(skillRow, false);
+    const section = open && open.querySelector(".skill-notes-section");
+    if (section) {
       // Close
-      nextRow.remove();
-    } else {
-      // Open
-      const synergy = toggleBtn.dataset.synergy || "";
-      const notesTr = document.createElement("tr");
-      notesTr.className = "skill-notes-row-container";
-      const ref = synergyReferenceHtml(skillRow);
-      notesTr.innerHTML = `
-        <td class="skill-notes-row" colspan="7">
-          <div class="synergy-ref"${ref ? "" : ' style="display:none"'}>${ref}</div>
-          ${synergy ? `<div class="synergy-notes">${synergy}</div>` : ""}
-          <textarea class="skill-notes-input" placeholder="Situational modifiers...">${toggleBtn.dataset.notes || ""}</textarea>
-        </td>
-      `;
-      skillRow.after(notesTr);
-      const ta = notesTr.querySelector("textarea");
-      ta.addEventListener("input", () => {
-        toggleBtn.dataset.notes = ta.value;
-        toggleBtn.classList.toggle("has-notes", ta.value.trim() !== "" || !!toggleBtn.dataset.synergy);
-        // Auto-expand
-        ta.style.height = "auto";
-        ta.style.height = ta.scrollHeight + "px";
-      });
-      // Auto-expand on open
+      section.remove();
+      dropDetailRowIfEmpty(open);
+      return;
+    }
+    // Open
+    const synergy = toggleBtn.dataset.synergy || "";
+    const ref = synergyReferenceHtml(skillRow);
+    const notesTr = detailRowFor(skillRow, true);
+    const div = document.createElement("div");
+    div.className = "skill-notes-section";
+    div.innerHTML = `
+      <div class="synergy-ref"${ref ? "" : ' style="display:none"'}>${ref}</div>
+      ${synergy ? `<div class="synergy-notes">${synergy}</div>` : ""}
+      <textarea class="skill-notes-input" placeholder="Situational modifiers...">${toggleBtn.dataset.notes || ""}</textarea>
+    `;
+    notesTr.querySelector(".skill-notes-row").appendChild(div);
+    const ta = div.querySelector("textarea");
+    ta.addEventListener("input", () => {
+      toggleBtn.dataset.notes = ta.value;
+      toggleBtn.classList.toggle("has-notes", ta.value.trim() !== "" || !!toggleBtn.dataset.synergy);
+      // Auto-expand
       ta.style.height = "auto";
       ta.style.height = ta.scrollHeight + "px";
-      ta.focus();
+    });
+    // Auto-expand on open
+    ta.style.height = "auto";
+    ta.style.height = ta.scrollHeight + "px";
+    ta.focus();
+  }
+
+  // ============================================================
+  // Skill rules (ⓘ) — report rmwpzzpbu-kk0a
+  // ============================================================
+  // The skill's own entry — key ability, Check, Action, Try Again, Special,
+  // Synergy, Restriction, Untrained, and its tables (30 of the 42 skills
+  // carry some: Jump's distances, Diplomacy's attitudes, Climb's DCs) —
+  // drawn by the lookup's renderer, so this panel and the lookup can never
+  // disagree. A subtype resolves to its base skill ("Knowledge (arcana)" →
+  // Knowledge, "Craft (weaponsmithing)" → Craft); a custom skill by its name
+  // (Psicraft, Martial Lore, Truespeak…).
+  function skillEntryId(name) {
+    if (!window.DB || !DB.isLoaded()) return null;
+    const BY_NAME =
+      "SELECT e.id FROM entry e LEFT JOIN book b ON b.name = e.source " +
+      "WHERE e.type = 'skill' AND e.name = ? COLLATE NOCASE " +
+      "ORDER BY CASE e.version WHEN '3.5' THEN 0 ELSE 1 END, " +
+      "  b.publication_date DESC LIMIT 1";
+    const full = String(name || "").trim();
+    const base = full.replace(/\s*\([^)]*\)\s*$/, "").trim();
+    for (const n of [full, base]) {
+      if (!n) continue;
+      const r = DB.queryOne(BY_NAME, [n]);
+      if (r) return r.id;
     }
+    return null;
+  }
+
+  function rowSkillName(skillRow) {
+    const custom = skillRow.querySelector(".custom-skill-name");
+    if (custom) return custom.value.trim();
+    // A subtype row's rules are its base skill's; the base also carries over
+    // an empty subtype box.
+    return getRowSkillName(skillRow) || skillRow.dataset.subtypeOf || "";
+  }
+
+  function toggleSkillRules(skillRow, btn) {
+    const open = detailRowFor(skillRow, false);
+    const section = open && open.querySelector(".skill-rules-section");
+    if (section) {
+      section.remove();
+      btn.classList.remove("active");
+      btn.setAttribute("aria-expanded", "false");
+      dropDetailRowIfEmpty(open);
+      return;
+    }
+    const name = rowSkillName(skillRow);
+    const id = skillEntryId(name);
+    const html = (id != null && window.Lookup && Lookup.renderEntryRules)
+      ? Lookup.renderEntryRules(id, "skill") : null;
+    const tr = detailRowFor(skillRow, true);
+    const div = document.createElement("div");
+    div.className = "skill-rules-section feat-rules";
+    div.innerHTML = html ||
+      (window.DB && DB.isLoaded()
+        ? `<i style="opacity:.7">No rules entry in the database for “${escapeHtml(name || "this skill")}”.</i>`
+        : `<i style="opacity:.7">The rules database has not loaded.</i>`);
+    // Rules first, notes under them.
+    tr.querySelector(".skill-notes-row").prepend(div);
+    if (html && window.Lookup && Lookup.wireSeeAlsoPills) Lookup.wireSeeAlsoPills(div);
+    if (html && id != null && window.ErrataBadge) ErrataBadge.attach(div, id);
+    btn.classList.add("active");
+    btn.setAttribute("aria-expanded", "true");
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"]/g, (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   }
 
   // ============================================================
@@ -958,10 +1053,15 @@ const Skills = (function () {
             synDiv.textContent = toggleBtn.dataset.synergy;
             synDiv.style.display = toggleBtn.dataset.synergy ? "" : "none";
           } else if (toggleBtn.dataset.synergy) {
-            const div = document.createElement("div");
-            div.className = "synergy-notes";
-            div.textContent = toggleBtn.dataset.synergy;
-            nextRow.querySelector(".skill-notes-row").prepend(div);
+            // Into the notes section when it is open, above its textarea, as
+            // toggleNotes builds it; the detail row may hold only the ⓘ rules.
+            const notesSec = nextRow.querySelector(".skill-notes-section");
+            if (notesSec) {
+              const div = document.createElement("div");
+              div.className = "synergy-notes";
+              div.textContent = toggleBtn.dataset.synergy;
+              notesSec.insertBefore(div, notesSec.querySelector(".skill-notes-input"));
+            }
           }
         }
       }
@@ -1159,7 +1259,7 @@ const Skills = (function () {
     tr.dataset.customIndex = customSkillCount++;
     tr.innerHTML = `
       <td class="skill-class-col"><input type="checkbox" class="skill-class-check"><button type="button" class="skill-pin" aria-pressed="false" title="Pin as a class skill (stays a class skill regardless of your classes)">📌</button></td>
-      <td class="skill-name-col"><input type="text" class="custom-skill-name" placeholder="Skill name" value="${data.name || ""}"></td>
+      <td class="skill-name-col"><input type="text" class="custom-skill-name" placeholder="Skill name" value="${data.name || ""}"><button type="button" class="skill-rules-toggle" title="Skill rules" aria-expanded="false">ⓘ</button></td>
       <td class="skill-ability-col">
         <select class="custom-skill-ability">
           <option value="NONE">--</option>
@@ -1180,12 +1280,26 @@ const Skills = (function () {
     if (data.classSkill) tr.querySelector(".skill-class-check").checked = true;
     if (data.pinned) setSkillPin(tr.querySelector(".skill-class-check"), true, { silent: true });
     if (data.ability) tr.querySelector(".custom-skill-ability").value = data.ability;
+    const rulesBtn = tr.querySelector(".skill-rules-toggle");
+    rulesBtn.addEventListener("click", () => toggleSkillRules(tr, rulesBtn));
+    // Renaming the skill closes its rules: they were for the old name.
+    tr.querySelector(".custom-skill-name").addEventListener("input", () => {
+      const open = detailRowFor(tr, false);
+      const section = open && open.querySelector(".skill-rules-section");
+      if (!section) return;
+      section.remove();
+      rulesBtn.classList.remove("active");
+      rulesBtn.setAttribute("aria-expanded", "false");
+      dropDetailRowIfEmpty(open);
+    });
     return tr;
   }
 
   function collectCustomSkills() {
     const customs = [];
     $$("#custom-skills-body tr").forEach((row) => {
+      // A custom skill's open ⓘ panel is a row of this table too.
+      if (row.classList.contains("skill-notes-row-container")) return;
       customs.push({
         classSkill: row.querySelector(".skill-class-check").checked,
         pinned: row.querySelector(".skill-class-check").dataset.pinned === "1",

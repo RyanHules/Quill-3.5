@@ -8079,6 +8079,48 @@
     await newCharacter();
   });
 
+  regression('RQ30: a skill\'s ⓘ shows its rules and tables, beside its notes', async () => {
+    // Report rmwpzzpbu-kk0a.
+    await newCharacter();
+    await showTab('tab-skills');
+    const rowOf = (name) => [...document.querySelectorAll('#skills-body-left tr, #skills-body-right tr')]
+      .find(r => (r.querySelector('.skill-name')?.textContent || '').trim() === name);
+    const jump = rowOf('Jump');
+    jump.querySelector('.skill-rules-toggle').click();
+    const sec = jump.nextElementSibling?.querySelector('.skill-rules-section');
+    if (!sec) fail('RQ30: Jump\'s rules did not open');
+    expectIncludes(sec.textContent, 'Your Jump check is modified by your speed', 'RQ30: the Check text');
+    expect(!!sec.querySelector('table'), true, 'RQ30: with its tables');
+    expect(!!sec.querySelector('.lookup-flag-row, [data-flag-ref]'), false,
+      'RQ30: no lookup-only controls (the ⚑ row works only in the modal)');
+    // Notes open beside it; each closes on its own.
+    jump.querySelector('.skill-notes-toggle').click();
+    const det = jump.nextElementSibling;
+    expect(!!det.querySelector('.skill-rules-section') && !!det.querySelector('.skill-notes-input'),
+      true, 'RQ30: rules and notes together');
+    jump.querySelector('.skill-rules-toggle').click();
+    expect(!!det.querySelector('.skill-rules-section'), false, 'RQ30: rules close alone');
+    expect(!!det.querySelector('.skill-notes-input'), true, 'RQ30: notes stay');
+    jump.querySelector('.skill-notes-toggle').click();
+    expect(jump.nextElementSibling?.classList.contains('skill-notes-row-container') || false, false,
+      'RQ30: the empty row goes');
+    // A subtype resolves to its base skill.
+    const kn = rowOf('Knowledge (Arcana)') || rowOf('Knowledge (arcana)');
+    kn.querySelector('.skill-rules-toggle').click();
+    expectIncludes(kn.nextElementSibling.querySelector('.skill-rules-section').textContent,
+      'Knowledge', 'RQ30: Knowledge (arcana) opens Knowledge');
+    kn.querySelector('.skill-rules-toggle').click();
+    // A custom skill with its ⓘ open still saves as one skill.
+    Skills.addCustomSkill({ name: 'Psicraft', ability: 'INT', ranks: 4 });
+    const custom = [...document.querySelectorAll('#custom-skills-body tr')].pop();
+    custom.querySelector('.skill-rules-toggle').click();
+    expectIncludes(custom.nextElementSibling.textContent, 'Psicraft', 'RQ30: a custom skill resolves by name');
+    const blob = appCollect();
+    const psi = (blob.customSkills || []).filter(s => s && s.name === 'Psicraft');
+    expect(psi.length, 1, 'RQ30: the open ⓘ row is not collected as a skill');
+    await newCharacter();
+  });
+
   regression('RQ33: lookup bonuses read as the book words them; chips show printed extras', async () => {
     // Flags fmtd2l8qd-46ky (Spectral Savant), fmtkadqqb-an7r (Psychic
     // Reformation), fmtlyr5st-kimw (Temporal Stasis).

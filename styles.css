@@ -319,7 +319,8 @@ textarea {
 .btn-add-subtype:hover { text-decoration: underline; }
 
 /* === Skill Notes Toggle === */
-.skill-notes-toggle {
+.skill-notes-toggle,
+.skill-rules-toggle {
   background: none;
   border: none;
   color: var(--text-muted);
@@ -328,6 +329,11 @@ textarea {
   padding: 0 0.2rem;
   vertical-align: middle;
 }
+/* The skill's rules (report rmwpzzpbu-kk0a), opened from its ⓘ. */
+.skill-rules-toggle { font-size: 0.75rem; }
+.skill-rules-toggle:hover,
+.skill-rules-toggle.active { color: var(--calc-text); }
+.skill-rules-section { margin-bottom: 0.4rem; }
 
 .skill-notes-toggle:hover { color: var(--calc-text); }
 .skill-notes-toggle.has-notes { color: var(--calc-text); }
