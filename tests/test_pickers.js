@@ -1812,12 +1812,18 @@ test('template-picker: cleanCreatureType returns null for no-change templates', 
                    "The base creature's type is unchanged."]) {
     assertEq(cleanCreatureType(s), null, `"${s}" must be treated as no type change`);
   }
-  // My templates now use the canonical "None" sentinel.
+  // Proto-creature prints "The base creature's type is unchanged." (Bestiary of
+  // Krynn, corpus L8440) and Wild prints no type line at all (Dragon #306). Both
+  // must read as NO type change. They held the sentinel "None" until the
+  // 2026-11-21 corpus re-verification stored what the pages print, so this checks
+  // the meaning rather than pinning a literal.
   for (const nm of ['Proto-creature', 'Wild']) {
-    const tc = execOne(db,
+    const row = execOne(db,
       "SELECT json_extract(data,'$.type_change') AS tc FROM entry " +
       "WHERE type='template' AND name=?", [nm]);
-    assertEq(tc && tc.tc, 'None', `${nm} type_change must be the canonical "None"`);
+    assert(row, `${nm} template must be in the DB`);
+    assertEq(row.tc == null ? null : cleanCreatureType(row.tc), null,
+      `${nm} must read as no type change (type_change ${JSON.stringify(row.tc)})`);
   }
   // A real type change still passes through.
   assert(cleanCreatureType('Undead (augmented dragon).'),
