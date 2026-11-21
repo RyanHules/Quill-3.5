@@ -1373,7 +1373,9 @@ test('full save stacking: all programmatic save sources emit a typed saveBonuses
   assert(/saveBonuses:\s*\[\]/.test(cf) && /bonus_category:\s*"morale"/.test(cf),
     'class-features.js getActiveBonuses must emit typed saveBonuses (rage = morale)');
   const cn = readSource('conditions.js');
-  assert(/saveBonuses/.test(cn) && /saveType:\s*'morale'/.test(cn),
+  // `penaltyType` (was `saveType` until the attack penalties shared it,
+  // 2026-11-21): one type for the fear conditions on saves AND attacks.
+  assert(/saveBonuses/.test(cn) && /penaltyType:\s*'morale'/.test(cn),
     'conditions.js must emit typed saveBonuses with fear = morale');
   const app = readSource('app.js');
   assert(/saveTyped/.test(app) && /saveBonuses/.test(app),

@@ -859,11 +859,28 @@ const Character = (function () {
           if (weaponFocusMatches(weaponName, k)) focus += v;
         }
       }
+      // Melee or ranged (report rmwq0eoqi-ik8v). Rows that predate the field
+      // read as melee, which is what this calculator always assumed.
+      const rowKind = entry.querySelector(".atk-calc-kind")?.value === "ranged"
+        ? "ranged" : "melee";
       // Power Attack / Combat Expertise, declared once in Combat Options and
-      // paid by every attack this round. Heedless Charge moves Power Attack's
-      // share onto AC instead, which CombatOptions resolves.
-      const coPenalty = (typeof CombatOptions !== "undefined")
+      // paid by every MELEE attack this round. Both are melee-only in their
+      // own text (PHB: Power Attack "from all melee attack rolls"; Combat
+      // Expertise "when you use the attack action or the full attack action
+      // in melee"), so a ranged row pays neither. Heedless Charge moves Power
+      // Attack's share onto AC instead, which CombatOptions resolves.
+      const coPenalty = (rowKind === "melee" && typeof CombatOptions !== "undefined")
         ? CombatOptions.attackPenalty() : 0;
+      // Conditions: typed, stacked for THIS row (one fear penalty however many
+      // fear conditions are ticked), Prone's -4 on melee rows only.
+      const condList = (bonuses.attackTyped || [])
+        .filter(b => !b.appliesTo || b.appliesTo === rowKind);
+      const condStack = (typeof DND35 !== "undefined" && DND35.stackBonuses)
+        ? DND35.stackBonuses(condList)
+        : { total: condList.reduce((s, b) => s + b.amount, 0), applied: condList, suppressed: [] };
+      const condAtk = condStack.total || 0;
+      const proneRanged = rowKind === "ranged"
+        && (bonuses.attackTyped || []).some(b => b.appliesTo === "melee");
       // Soulmeld attack effects, filtered by this row's fighting style for the
       // same reason the damage side filters: Dread Carapace's penalty is a
       // natural-weapon penalty and must not touch a longsword.
@@ -925,7 +942,7 @@ const Character = (function () {
         critMeldEl.title = why;
         critMeldEl.style.display = shown ? "" : "none";
       }
-      const total = bab1 + atkSizeMod + abilMod + misc + focus + enhAtk + coPenalty + meldAtk;
+      const total = bab1 + atkSizeMod + abilMod + misc + focus + enhAtk + coPenalty + meldAtk + condAtk;
       // Crit CONFIRMATION. Deliberately NOT in `total` above: it applies only
       // to the confirmation roll, and folding it into the attack bonus would
       // inflate every swing. Power Critical is the only unconditional
@@ -971,6 +988,26 @@ const Character = (function () {
       if (coEl) coEl.textContent = fmt(coPenalty);
       if (coTerm) coTerm.style.display = coPenalty ? "" : "none";
       if (coOp) coOp.style.display = coPenalty ? "" : "none";
+      // The conditions' share, with what it is made of in the tooltip. Shown
+      // on a ranged row while prone even at +0, because there the condition's
+      // real effect is that most ranged weapons cannot be fired at all.
+      const condEl = entry.querySelector(".atk-calc-cond");
+      const condTerm = entry.querySelector(".atk-calc-cond-term");
+      const condOp = entry.querySelector(".atk-calc-cond-op");
+      const showCond = !!condAtk || proneRanged;
+      if (condEl) condEl.textContent = fmt(condAtk);
+      if (condTerm) {
+        condTerm.style.display = showCond ? "" : "none";
+        const why = (condStack.applied || []).map(b => `${fmt(b.amount)} ${b.source}`);
+        for (const b of (condStack.suppressed || [])) {
+          why.push(`${fmt(b.amount)} ${b.source} (does not stack with the other ${b.category} penalty)`);
+        }
+        if (proneRanged) {
+          why.push("Prone: most ranged weapons cannot be used while prone; a crossbow or shuriken can, at no penalty");
+        }
+        condTerm.title = "Conditions (Character tab):\n" + why.join("\n");
+      }
+      if (condOp) condOp.style.display = showCond ? "" : "none";
       const enhEl = entry.querySelector(".atk-calc-enh");
       const enhTerm = entry.querySelector(".atk-calc-enh-term");
       const enhOp = entry.querySelector(".atk-calc-enh-op");
@@ -1013,6 +1050,10 @@ const Character = (function () {
           weaponSpec: bonuses.weaponSpec || {},
           naturalAttackSteps: bonuses.naturalAttackSteps || {},
           matches: weaponFocusMatches,
+          // Melee or ranged (Power Attack's damage is melee-only) and the
+          // conditions' weapon-damage share (Sickened -2).
+          kind: rowKind,
+          conditionDamage: bonuses.damageTyped || [],
         });
       }
     });
@@ -1149,6 +1190,9 @@ const Character = (function () {
     div.dataset.attackIndex = attackCount++;
 
     const calcAbility = (data.calcAbility || "STR").toUpperCase();
+    // Melee unless a save or a grant says otherwise: every row that predates
+    // the field is a melee row, which is what the calculator always assumed.
+    const calcKind = data.calcKind === "ranged" ? "ranged" : "melee";
     const atkAbilOpts = ATK_ABILITY_OPTIONS.map(
       (a) => `<option value="${a}"${a === calcAbility ? " selected" : ""}>${a}</option>`
     ).join("");
@@ -1168,6 +1212,7 @@ const Character = (function () {
       </div>
       <div class="attack-row attack-calc-row" title="Attack-bonus calculator: BAB + size modifier + ability mod + other">
         <span class="atk-calc-label">Calc</span>
+        <span class="atk-calc-term" title="Melee or ranged. Decides which condition penalties reach this attack (prone's -4 is melee-only; most ranged weapons cannot be used prone at all), and whether Power Attack and Combat Expertise do (both are melee-only)."><select class="atk-calc-kind"><option value="melee"${calcKind === "melee" ? " selected" : ""}>Melee</option><option value="ranged"${calcKind === "ranged" ? " selected" : ""}>Ranged</option></select></span>
         <span class="atk-calc-term"><span class="atk-calc-k">BAB</span><span class="calc-field atk-calc-bab">+0</span></span>
         <span class="atk-calc-op">+</span>
         <span class="atk-calc-term"><span class="atk-calc-k">Size</span><span class="calc-field atk-calc-size">+0</span></span>
@@ -1185,6 +1230,8 @@ const Character = (function () {
         <span class="atk-calc-term atk-calc-meld-term" style="display:none" title="Soulmeld effects that apply to this weapon, from the essentia invested in them."><span class="atk-calc-k">Meld</span><span class="calc-field atk-calc-meld">+0</span></span>
         <span class="atk-calc-op atk-calc-co-op" style="display:none">+</span>
         <span class="atk-calc-term atk-calc-co-term" style="display:none" title="Power Attack + Combat Expertise, declared in Combat Options. Heedless Charge moves the Power Attack half onto AC instead of the attack roll."><span class="atk-calc-k">Options</span><span class="calc-field atk-calc-co">+0</span></span>
+        <span class="atk-calc-op atk-calc-cond-op" style="display:none">+</span>
+        <span class="atk-calc-term atk-calc-cond-term" style="display:none"><span class="atk-calc-k">Cond</span><span class="calc-field atk-calc-cond">+0</span></span>
         <span class="atk-calc-op">=</span>
         <span class="calc-field atk-calc-total atk-calc-total-big">+0</span>
         <label class="atk-calc-auto" title="Auto-fill the Attack Bonus field above from this total"><input type="checkbox" class="atk-calc-auto-cb"${data.calcAuto ? " checked" : ""}> fill bonus</label>
@@ -1280,6 +1327,9 @@ const Character = (function () {
     set(".atk-range", spec.range);
     set(".atk-type", spec.type);
     set(".atk-notes", spec.notes);
+    // What the grant IS (eldritch blast is a ranged touch attack) follows the
+    // grant, the same as its range does.
+    set(".atk-calc-kind", spec.calcKind);
     return row;
   }
 
@@ -1394,6 +1444,7 @@ const Character = (function () {
         calcAbility: entry.querySelector(".atk-calc-ability")?.value || "STR",
         calcMisc: entry.querySelector(".atk-calc-misc")?.value || "",
         calcAuto: entry.querySelector(".atk-calc-auto-cb")?.checked || false,
+        calcKind: entry.querySelector(".atk-calc-kind")?.value || "melee",
         // The damage equation's own state (dice, fighting style, ability terms,
         // enhancement, fill toggle). Nested under one key so the attack row's
         // flat fields stay readable, and absent on a row that predates the

@@ -8188,6 +8188,78 @@
     await newCharacter();
   });
 
+  regression('RQ32: conditions reach the auto-filled attack and damage, by attack kind', async () => {
+    // Report rmwq0eoqi-ik8v. PHB Table 8-5: shaken or frightened -2 (one
+    // penalty, not two), prone -4 melee and no ranged column, squeezing -4,
+    // dazzled -1, entangled -2. Sickened: -2 attack AND weapon damage.
+    await newCharacter();
+    setAbilities({ STR: 14, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 });
+    await applyClass('Fighter', 6);
+    await showTab('tab-character');
+    Character.addAttack({ name: 'Longsword', calcAuto: true, damageCalc: { dice: '1d8', auto: true } });
+    Character.addAttack({ name: 'Longsword (typed)', bonus: '+11' });
+    // addAttack builds rows; a recalc fills them (a player's tick fires one).
+    window.recalcAll();
+    await wait(200);
+    const rows = [...document.querySelectorAll('#attacks-container .attack-entry')];
+    const auto = rows.find(r => r.querySelector('.atk-name').value === 'Longsword');
+    const typed = rows.find(r => r.querySelector('.atk-name').value === 'Longsword (typed)');
+    const bonus = () => parseInt(auto.querySelector('.atk-bonus').value, 10);
+    const tick = async (name, on = true) => {
+      const c = $(`.condition-toggle[data-condition="${name}"]`);
+      c.checked = on;
+      c.dispatchEvent(new Event('change', { bubbles: true }));
+      await wait(250);
+    };
+    const base = bonus();
+    expect(base, 8, 'RQ32: control: BAB 6 + Str 2');
+    await tick('Shaken');
+    expect(bonus(), base - 2, 'RQ32: shaken -2');
+    await tick('Frightened');
+    expect(bonus(), base - 2, 'RQ32: shaken + frightened is still -2');
+    await tick('Prone');
+    expect(bonus(), base - 6, 'RQ32: prone -4 more on a melee row');
+    const kind = auto.querySelector('.atk-calc-kind');
+    kind.value = 'ranged';
+    kind.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(200);
+    expect(bonus(), base - 2, 'RQ32: a ranged row takes no prone penalty');
+    expectIncludes(auto.querySelector('.atk-calc-cond-term').title, 'cannot be used while prone',
+      'RQ32: and says why');
+    // Power Attack is melee-only too.
+    set('co-power-attack', '2');
+    await wait(200);
+    expect(bonus(), base - 2, 'RQ32: Power Attack does not reach a ranged row');
+    kind.value = 'melee';
+    kind.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(200);
+    expect(bonus(), base - 8, 'RQ32: a melee row pays conditions and Power Attack');
+    set('co-power-attack', '');
+    await tick('Prone', false); await tick('Frightened', false); await tick('Shaken', false);
+    expect(bonus(), base, 'RQ32: clearing them restores it');
+    const dmg = () => auto.querySelector('.atk-damage').value;
+    const dmgBefore = dmg();
+    await tick('Sickened');
+    expect(bonus(), base - 2, 'RQ32: sickened -2 attack');
+    expect(dmg(), dmgBefore.replace(/([+-]\d+)$/, (m) => {
+      const n = parseInt(m, 10) - 2; return n === 0 ? '' : (n > 0 ? '+' : '') + n;
+    }), 'RQ32: sickened -2 weapon damage');
+    expect(typed.querySelector('.atk-bonus').value, '+11', 'RQ32: a typed bonus is never touched');
+    // Saved and published.
+    kind.value = 'ranged';
+    kind.dispatchEvent(new Event('input', { bubbles: true }));
+    const blob = appCollect();
+    expect((blob.attacks || []).find(a => a.name === 'Longsword').calcKind, 'ranged', 'RQ32: kind saved');
+    await tick('Sickened', false);
+    await newCharacter();
+    appLoad(blob);
+    await wait(250);
+    const back = [...document.querySelectorAll('#attacks-container .attack-entry')]
+      .find(r => r.querySelector('.atk-name').value === 'Longsword');
+    expect(back.querySelector('.atk-calc-kind').value, 'ranged', 'RQ32: kind restored');
+    await newCharacter();
+  });
+
   regression('RQ33: lookup bonuses read as the book words them; chips show printed extras', async () => {
     // Flags fmtd2l8qd-46ky (Spectral Savant), fmtkadqqb-an7r (Psychic
     // Reformation), fmtlyr5st-kimw (Temporal Stasis).

@@ -13,17 +13,22 @@
 //   saves (Shaken / Frightened / Panicked / Sickened all give -2)
 //   loseDexToAC flag (Flat-footed / Blinded / Helpless / Stunned /
 //                     Cowering / Pinned / Paralyzed)
+//   attack rolls (report rmwq0eoqi-ik8v): -1 Dazzled, -2 Shaken /
+//     Frightened / Panicked / Sickened / Entangled, -4 Squeezing, -1 per
+//     negative level, and Prone's -4 on MELEE attacks only (PHB Table 8-5:
+//     prone has no ranged column; most ranged weapons cannot be used prone,
+//     a crossbow or shuriken can at no penalty). They reach every attack row
+//     whose "fill bonus" is ticked, filtered by that row's Melee / Ranged.
+//   weapon damage: Sickened's -2, on rows with "fill damage" ticked.
+//   A typed bonus is the player's and is never touched.
 //
 // What's surfaced but not yet auto-applied (manual at the table):
-//   attack roll penalties (-1 Dazzled, -2 Shaken/Frightened/Panicked/
-//                          Sickened, -4 Squeezing, -4 melee from Prone)
 //   skill check penalties (-2 Shaken/Sickened, -4 Blinded for Spot etc.)
 //   speed multipliers, action restrictions (Nauseated, Dazed, etc.),
-//   damage roll penalties, energy drain (variable input)
-//
-// Phase 2 will plumb attack/skill penalties through the bonus layer.
-// For v1 they're displayed in the summary so the player can apply
-// manually.
+//   grapple checks (the PHB says a grapple check "is like a melee attack
+//   roll", L18921, not that it is one, so whether these penalties reach it is
+//   left to the table), and the ability-check / hit-point / level effects of
+//   negative levels.
 
 const Conditions = (function () {
   // Catalog: condition name → mechanical effects + description.
@@ -41,16 +46,19 @@ const Conditions = (function () {
       acVsMelee: -4,
       description: '+4 AC vs ranged, -4 AC vs melee. -4 attack on melee attacks. Standing up = move action that provokes.',
     },
+    // The three fear conditions share one penalty type, so ticking two of
+    // them costs -2, not -4 (PHB Table 8-5's row is "Shaken or frightened
+    // -2"; frightened and panicked supersede shaken, they do not add to it).
     'Shaken': {
-      attack: -2, save: -2, saveType: 'morale', skill: -2, abilityCheck: -2,
+      attack: -2, save: -2, penaltyType: 'morale', skill: -2, abilityCheck: -2,
       description: 'Fear effect (stacks → Frightened). -2 attack / saves / skill checks / ability checks.',
     },
     'Frightened': {
-      attack: -2, save: -2, saveType: 'morale', skill: -2, abilityCheck: -2,
+      attack: -2, save: -2, penaltyType: 'morale', skill: -2, abilityCheck: -2,
       description: 'As Shaken, plus must flee at top speed if able. Stacks → Panicked.',
     },
     'Panicked': {
-      attack: -2, save: -2, saveType: 'morale', skill: -2, abilityCheck: -2,
+      attack: -2, save: -2, penaltyType: 'morale', skill: -2, abilityCheck: -2,
       dropItems: true,
       description: 'Drop everything held, flee top speed, cannot make attacks or take other actions.',
     },
@@ -241,7 +249,16 @@ const Conditions = (function () {
       return `<div class="condition-line"><b>${escapeHtml(name)}:</b>${counted} ` +
              `${escapeHtml(c.description)}</div>`;
     });
-    // Aggregate manual-apply notes (attack / skill / damage etc.)
+    // What the sheet applied itself, and where: auto-filled attack and damage
+    // rows only. A bonus the player typed is theirs and is not changed.
+    const applied = appliedNotes();
+    if (applied.length) {
+      lines.push(
+        `<div class="condition-line condition-applied">` +
+        `<b>Applied to auto-filled attacks:</b> ${escapeHtml(applied.join(', '))}</div>`
+      );
+    }
+    // Aggregate manual-apply notes (skill / ability checks etc.)
     const totals = aggregateManualNotes();
     if (totals.length) {
       lines.push(
@@ -252,18 +269,37 @@ const Conditions = (function () {
     el.innerHTML = lines.join('');
   }
 
+  // The attack / damage penalties the calculators now apply, stacked the way
+  // they are applied (one fear penalty, not one per fear condition), with
+  // Prone's melee-only share named as such.
+  function appliedNotes() {
+    const b = getActiveBonuses();
+    const stack = (list) => (typeof DND35 !== 'undefined' && DND35.stackBonuses)
+      ? DND35.stackBonuses(list).total
+      : list.reduce((s, x) => s + x.amount, 0);
+    const out = [];
+    const all = stack(b.attackBonuses.filter(x => !x.appliesTo));
+    const melee = stack(b.attackBonuses);
+    if (all) out.push(`attack ${signed(all)}`);
+    if (melee !== all) out.push(`melee attack ${signed(melee)}`);
+    const dmg = stack(b.damageBonuses);
+    if (dmg) out.push(`weapon damage ${signed(dmg)}`);
+    if (b.attackBonuses.some(x => x.appliesTo === 'melee')) {
+      out.push('prone: most ranged weapons cannot be used (crossbow or shuriken at no penalty)');
+    }
+    return out;
+  }
+
   // Return human-readable notes for effects that aren't yet plumbed
   // through the bonus layer — the user applies these at the table.
   function aggregateManualNotes() {
     const out = [];
-    let attack = 0, damage = 0, skill = 0, initiative = 0;
+    let skill = 0, initiative = 0;
     let abilityCheck = 0, hp = 0, effLevel = 0, slots = 0;
     let speedMul = 1;
     for (const name of getActive()) {
       const c = CATALOG[name];
       const n = countOf(name);
-      if (c.attack)      attack += c.attack * n;
-      if (c.damage)      damage += c.damage * n;
       if (c.skill)       skill += c.skill * n;
       if (c.initiative)  initiative += c.initiative * n;
       // Only the counted condition reports these — the fear conditions'
@@ -277,8 +313,6 @@ const Conditions = (function () {
       if (c.speedMultiplier !== undefined)
         speedMul = Math.min(speedMul, c.speedMultiplier);
     }
-    if (attack)     out.push(`attack ${signed(attack)}`);
-    if (damage)     out.push(`weapon damage ${signed(damage)}`);
     if (skill)      out.push(`all skill checks ${signed(skill)}`);
     if (abilityCheck) out.push(`ability checks ${signed(abilityCheck)}`);
     if (hp)         out.push(`hit points ${signed(hp)}`);
@@ -304,11 +338,31 @@ const Conditions = (function () {
       // the rest are untyped (stack). Consumed by collectActiveBonuses into
       // the cross-source save stacking list.
       saveBonuses: [],
+      // Typed attack-roll modifiers for the per-attack calculator, each
+      // { amount, bonus_category, source, appliesTo? } where appliesTo
+      // 'melee' limits it to melee rows (Prone). Stacked per row by the same
+      // engine as saves, so two fear conditions cost -2, not -4.
+      attackBonuses: [],
+      // Weapon-damage modifiers (Sickened) for the damage calculator.
+      damageBonuses: [],
       ac: 0,
       loseDexToAC: false,
     };
     for (const name of getActive()) {
       const c = CATALOG[name];
+      const n = countOf(name);
+      const source = c.perCount ? `${name} ×${n}` : name;
+      const category = c.penaltyType || 'untyped';
+      if (c.attack) {
+        out.attackBonuses.push({ amount: c.attack * n, bonus_category: category, source });
+      }
+      if (c.attackMelee) {
+        out.attackBonuses.push({ amount: c.attackMelee * n, bonus_category: category,
+                                 source, appliesTo: 'melee' });
+      }
+      if (c.damage) {
+        out.damageBonuses.push({ amount: c.damage * n, bonus_category: category, source });
+      }
       if (c.strPenalty) out.abilities.STR = (out.abilities.STR || 0) + c.strPenalty;
       if (c.dexPenalty) out.abilities.DEX = (out.abilities.DEX || 0) + c.dexPenalty;
       // dexToZero / strToZero — paralyzed/helpless. Modeled as a
@@ -320,11 +374,9 @@ const Conditions = (function () {
       if (c.strToZero) out.strToZero = true;
       if (c.ac)        out.ac += c.ac;
       if (c.save) {
-        const n = countOf(name);
         for (const s of ['fort', 'ref', 'will']) {
           out.saveBonuses.push({ save: s, amount: c.save * n,
-                                 bonus_category: c.saveType || 'untyped',
-                                 source: c.perCount ? `${name} ×${n}` : name });
+                                 bonus_category: category, source });
         }
       }
       if (c.loseDexToAC) out.loseDexToAC = true;

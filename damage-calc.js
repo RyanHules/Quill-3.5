@@ -154,6 +154,8 @@ const DamageCalc = (function () {
         <span class="atk-calc-term dmg-meld-term" style="display:none" title="Soulmeld effects that apply to this weapon, computed from the essentia invested in them. Set them up in a soulmeld's ⓘ panel on the Equipment tab."><span class="atk-calc-k">Meld</span><span class="calc-field dmg-meld">+0</span></span>
         <span class="atk-calc-op dmg-spec-op" style="display:none">+</span>
         <span class="atk-calc-term dmg-spec-term" style="display:none" title="Weapon Specialization / Greater Weapon Specialization for this weapon, read from the Feats tab."><span class="atk-calc-k">Spec</span><span class="calc-field dmg-spec">+0</span></span>
+        <span class="atk-calc-op dmg-cond-op" style="display:none">+</span>
+        <span class="atk-calc-term dmg-cond-term" style="display:none"><span class="atk-calc-k">Cond</span><span class="calc-field dmg-cond">+0</span></span>
         <span class="atk-calc-op">+</span>
         <span class="atk-calc-term"><span class="atk-calc-k">Other</span><input type="text" class="dmg-misc" value="${esc(data.misc || '')}" placeholder="0"></span>
         <span class="atk-calc-op">=</span>
@@ -294,10 +296,28 @@ const DamageCalc = (function () {
                           : num(row.querySelector('.dmg-misc').value);
 
     // Power Attack, multiplied by the style. A light or off-hand weapon gets
-    // nothing, which is the rule people forget.
-    const pa = (typeof CombatOptions !== 'undefined')
+    // nothing, which is the rule people forget. Nor does a RANGED attack: the
+    // feat adds to "all melee damage rolls" (PHB), and the row's Melee /
+    // Ranged comes from the attack calculator above (ctx.kind).
+    const ranged = ctx.kind === 'ranged';
+    const pa = (!ranged && typeof CombatOptions !== 'undefined')
       ? CombatOptions.damageBonus(paMult) : 0;
     setTerm(row, '.dmg-pa', '.dmg-pa-term', '.dmg-pa-op', pa);
+
+    // Conditions on weapon damage (Sickened -2, report rmwq0eoqi-ik8v),
+    // stacked as typed modifiers like the attack side.
+    const condList = Array.isArray(ctx.conditionDamage) ? ctx.conditionDamage : [];
+    const cond = condList.length
+      ? ((typeof DND35 !== 'undefined' && DND35.stackBonuses)
+          ? DND35.stackBonuses(condList).total
+          : condList.reduce((s, b) => s + b.amount, 0))
+      : 0;
+    setTerm(row, '.dmg-cond', '.dmg-cond-term', '.dmg-cond-op', cond);
+    const condTerm = row.querySelector('.dmg-cond-term');
+    if (condTerm) {
+      condTerm.title = 'Conditions (Character tab): '
+        + condList.map(b => `${b.amount > 0 ? '+' : ''}${b.amount} ${b.source}`).join(', ');
+    }
 
     // Weapon Specialization, matched to this row's weapon name by the same
     // helper the attack calculator uses for Weapon Focus.
@@ -350,7 +370,7 @@ const DamageCalc = (function () {
     // in the damage string and absent from `damage_structured.enhancement` —
     // the components not summing to the total they sit beside.
     row.dataset.enhEffective = String(enhEff);
-    const flat = abilTotal + enhEff + pa + spec + meld + misc;
+    const flat = abilTotal + enhEff + pa + spec + meld + misc + cond;
     const typedDice = (row.querySelector('.dmg-dice').value || '').trim();
 
     // DAMAGE STEPS — effects that move the die UP the progression rather than
@@ -630,22 +650,28 @@ const DamageCalc = (function () {
     const powerAttack = readTerm('.dmg-pa');
     const weaponSpec = readTerm('.dmg-spec');
     const soulmeld = readTerm('.dmg-meld');
+    // Sickened's -2 and the like (report rmwq0eoqi-ik8v), so the components
+    // still sum to flat_total.
+    const conditions = readTerm('.dmg-cond');
+    const ranged = entry.querySelector('.atk-calc-kind')?.value === 'ranged';
     return {
       dice: (row.querySelector('.dmg-dice').value || '').trim() || null,
       style: styleKey,
       style_label: styleLabel,
       // Both multipliers the style implies, because the second one is the one
-      // people forget: a light weapon gets NO Power Attack damage at all.
+      // people forget: a light weapon gets NO Power Attack damage at all. Nor
+      // does a ranged attack (the feat is melee-only).
       strength_multiplier: strMultDefault,
-      power_attack_multiplier: paMult,
+      power_attack_multiplier: ranged ? 0 : paMult,
       ability_terms: abilityTerms,
       enhancement: enh,
       power_attack: powerAttack,
       weapon_specialization: weaponSpec,
       soulmeld: soulmeld,
+      conditions: conditions,
       misc: misc,
       // Everything that is not dice, summed the way the sheet sums it.
-      flat_total: abilityTotal + enh + powerAttack + weaponSpec + soulmeld + misc,
+      flat_total: abilityTotal + enh + powerAttack + weaponSpec + soulmeld + conditions + misc,
       // What the sheet renders, for a consumer that just wants the line.
       rendered: (row.querySelector('.dmg-total') || {}).textContent || null,
       // Whether the equation is DRIVING the free-text box. Unticked, the string

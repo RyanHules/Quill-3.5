@@ -159,10 +159,14 @@
     }
 
     // Conditions: penalties from active conditions (Fatigued/Exhausted
-    // hit Str/Dex; Blinded/Cowering/etc. hit AC; Shaken/etc. hit
-    // saves). Other effects (attack penalty, skill penalty, speed
-    // multiplier) surface in the Conditions summary but aren't yet
-    // auto-applied — see TODO Phase 2.
+    // hit Str/Dex; Blinded/Cowering/etc. hit AC; Shaken/etc. hit saves
+    // and attack rolls; Sickened weapon damage). Attack and damage arrive
+    // TYPED, for the per-attack calculators to stack row by row: a row's
+    // Melee / Ranged decides whether Prone's melee-only -4 reaches it
+    // (report rmwq0eoqi-ik8v). Skill penalties and speed still surface in
+    // the Conditions summary only.
+    bonuses.attackTyped = [];
+    bonuses.damageTyped = [];
     if (typeof Conditions !== "undefined" &&
         typeof Conditions.getActiveBonuses === "function") {
       const cn = Conditions.getActiveBonuses();
@@ -170,6 +174,8 @@
         bonuses.abilities[ab] = (bonuses.abilities[ab] || 0) + val;
       }
       (cn.saveBonuses || []).forEach(pushSave);
+      bonuses.attackTyped.push(...(cn.attackBonuses || []));
+      bonuses.damageTyped.push(...(cn.damageBonuses || []));
       bonuses.ac += cn.ac || 0;
       // Carry-through flags for downstream consumers.
       if (cn.loseDexToAC) bonuses.loseDexToAC = true;

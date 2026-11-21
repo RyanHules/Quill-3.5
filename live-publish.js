@@ -96,7 +96,13 @@
   //    here has been purely additive; this one cannot be, because the field's
   //    whole problem was that it had exactly one number and needed three.
   //    Called out rather than slipped in.
-  var SCHEMA = 8;
+  // 9: + `kind` ('melee' | 'ranged') on each attack, and `conditions` in
+  //    `damage_structured`. An AUTO attack bonus now includes the active
+  //    conditions' attack penalties (Shaken -2, Prone -4 on melee rows only…)
+  //    and an auto damage figure Sickened's -2; Power Attack and Combat
+  //    Expertise reach melee rows only (report rmwq0eoqi-ik8v). A typed bonus
+  //    is unchanged. Additive.
+  var SCHEMA = 9;
   var DEBOUNCE_MS = 400;      // recalcAll can fire in bursts; publish the tail
   var WATCH_MS = 1500;        // change-detection poll (the reliable path)
   var HEARTBEAT_MS = 20000;   // well inside the server's 90s stale window
@@ -177,8 +183,13 @@
         range: f('.atk-range'),
         type: f('.atk-type'),
         notes: f('.atk-notes'),
+        // 'melee' | 'ranged' (schema 9). It decides which condition penalties
+        // and combat options the bonus below already carries.
+        kind: f('.atk-calc-kind') || 'melee',
         // true when the sheet filled the bonus itself; false means the player
-        // typed it and it is NOT guaranteed to reflect current modifiers.
+        // typed it and it is NOT guaranteed to reflect current modifiers. An
+        // auto bonus includes the active conditions' attack penalties (schema
+        // 9); a typed one never does.
         auto: !!(bonusEl && bonusEl.classList.contains('atk-bonus-auto')),
         // Damage riders, structured. A rider with a `condition` is NOT part of
         // the `damage` string above — a holy weapon's 2d6 against evil is

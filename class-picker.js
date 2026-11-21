@@ -7384,6 +7384,9 @@
            + `Equivalent spell level ${eqLvl}. Half damage to objects. `
            + 'Invocation essences/shapes not applied.',
       calcAbility: 'DEX',
+      // A ranged touch attack: prone's -4 (melee-only) and Power Attack do
+      // not reach it (report rmwq0eoqi-ik8v).
+      calcKind: 'ranged',
     } : null);
   }
 
