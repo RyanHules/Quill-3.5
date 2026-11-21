@@ -364,18 +364,10 @@ textarea {
 
 .synergy-detail { font-size: 0.6rem;color: #81c784;padding-left: 0.5rem;}
 
-/* "Match the level tab" tick under a picker bar's Level filter. */
-.picker-follow-tab {
-  display: flex;
-  align-items: center;
-  gap: 0.2rem;
-  font-size: 0.7rem;
-  color: var(--text-muted);
-  margin-top: 0.1rem;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.picker-follow-tab input { margin: 0; }
+/* "Picker follows level tab" tick. It sits in the panel's toggles row and
+   takes .mi-toggle's look there; nothing of its own is needed. (Its old home
+   under the Level filter made that field taller than the rest of the picker
+   bar, report rmwpzpwoi-2dzy.) */
 
 /* The ☰ panel's full synergy list (both directions, live or not). */
 .synergy-ref {
@@ -621,6 +613,27 @@ textarea {
   margin-top: 0.75rem;
   align-items: flex-end;
 }
+/* The Reflective SR tick's box: an input's font, padding and border, so it is
+   an input's height and the row's labels line up (report rmwq0bylx-iw12).
+   `.field label.` because `.field label` (the uppercase field caption) would
+   otherwise win on specificity. */
+.field label.sr-reflective-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  box-sizing: border-box;
+  font-size: 0.85rem;
+  font-weight: normal;
+  letter-spacing: normal;
+  text-transform: none;
+  line-height: normal;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.field label.sr-reflective-toggle input[type="checkbox"] { margin: 0; accent-color: var(--accent); cursor: pointer; }
 
 /* === Saving Throws Table === */
 .saves-table { width: 100%;border-collapse: collapse;}

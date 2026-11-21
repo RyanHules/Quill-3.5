@@ -3645,5 +3645,9 @@ const Spells = (function () {
     // And for the Psi-Like Abilities sub-tab's ⓘ, which renders the power a
     // psi-like duplicates with the Psionics known-list's formatter.
     renderPowerRules,
+    // For picker-results.js: a picker's panel-level tick (the "follow the
+    // level tab" one) belongs in this row, not under a filter field where it
+    // made the field taller than its neighbours (report rmwpzpwoi-2dzy).
+    togglesRowFor,
   };
 })();

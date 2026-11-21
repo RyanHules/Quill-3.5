@@ -8079,6 +8079,49 @@
     await newCharacter();
   });
 
+  regression('RQ28: the "follow the level tab" tick sits in the toggles row', async () => {
+    // Report rmwpzpwoi-2dzy: under the Level filter it made that field taller
+    // than the rest of the picker bar.
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 10, CON: 10, INT: 16, WIS: 10, CHA: 10 });
+    await applyClass('Wizard', 5);
+    Spells.addCaster('psionics', {});
+    Spells.addCaster('maneuvers', {});
+    await showTab('tab-spells');
+    await wait(300);
+    for (const type of ['spellcasting', 'psionics', 'maneuvers']) {
+      const panel = expectExists(`[data-caster-type="${type}"]`, `${type} panel`);
+      const tick = panel.querySelector('.picker-follow-tab');
+      if (!tick) fail(`RQ28: no follow-tab tick on the ${type} panel`);
+      expect(!!tick.closest('.spell-header'), true, `RQ28: ${type}: in the toggles row`);
+      expect(!!tick.closest('.field'), false, `RQ28: ${type}: not inside a picker field`);
+    }
+    const panel = $('#caster-0');
+    document.querySelector('.inner-tab[data-caster-idx="0"]').click();
+    await wait(80);
+    const lvl = panel.querySelector('.sp-level').closest('.field');
+    const cls = panel.querySelector('.sp-class').closest('.field');
+    expect(lvl.offsetHeight > 0, true, 'RQ28: the bar is laid out (else the next check is vacuous)');
+    expect(lvl.offsetHeight, cls.offsetHeight, 'RQ28: Level is as tall as Class');
+    await newCharacter();
+  });
+
+  regression('RQ29: the Reflective SR tick has its own cell; the defense row lines up', async () => {
+    // Report rmwq0bylx-iw12. Persistence is RQ8's.
+    await newCharacter();
+    await showTab('tab-character');
+    const sr = $('#spell-resistance').closest('.field');
+    const tick = $('#sr-reflective');
+    expect(sr.contains(tick), false, 'RQ29: not inside the Spell Resistance field');
+    const cell = tick.closest('.field');
+    expect(cell && cell.parentElement === sr.parentElement, true, 'RQ29: its own cell, same row');
+    const fields = [...sr.parentElement.children].filter(f => getComputedStyle(f).display !== 'none');
+    const heights = fields.map(f => f.offsetHeight);
+    expect(heights.every(h => h > 0), true, 'RQ29: the row is laid out');
+    expect(new Set(heights).size, 1, `RQ29: every field the same height (${heights.join('/')})`);
+    await newCharacter();
+  });
+
   regression('RQ30: a skill\'s ⓘ shows its rules and tables, beside its notes', async () => {
     // Report rmwpzzpbu-kk0a.
     await newCharacter();

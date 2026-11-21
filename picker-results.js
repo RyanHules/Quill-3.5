@@ -277,21 +277,33 @@
     return { render, clear, el: div };
   }
 
-  // "Match the level tab" (report rmtuov8in-1m9o). Adds a small tick under a
-  // picker bar's Level filter; while it is ticked, the filter follows the
-  // panel's ACTIVE level tab — click 3rd, the list is 3rd-level spells (or
-  // powers, or maneuvers: all three panels share `.spell-level-tab[data-level]`).
-  // A typed level still works; the next tab click replaces it. Off by default
-  // and per-picker, so nothing about an existing panel changes until asked.
+  // "Match the level tab" (report rmtuov8in-1m9o). A tick; while it is ticked,
+  // the picker's Level filter follows the panel's ACTIVE level tab — click
+  // 3rd, the list is 3rd-level spells (or powers, or maneuvers: all three
+  // panels share `.spell-level-tab[data-level]`). A typed level still works;
+  // the next tab click replaces it. Off by default and per-picker, so nothing
+  // about an existing panel changes until asked.
+  //
+  // It lives in the panel's toggles row (Domain Access, Show Prepared, Follow
+  // Class…). It first sat under the Level field, which made that field taller
+  // than the others in the bar, so the bar's labels no longer lined up
+  // (report rmwpzpwoi-2dzy). Only without that row (no Spells module) does it
+  // fall back to the field.
   function followLevelTab(panel, levelInput) {
     if (!panel || !levelInput || levelInput.dataset.followWired) return;
     levelInput.dataset.followWired = '1';
     const field = levelInput.closest('.field') || levelInput.parentElement;
     const label = document.createElement('label');
-    label.className = 'picker-follow-tab';
-    label.title = 'Keep the Level filter on whichever level tab is open below';
-    label.innerHTML = '<input type="checkbox" class="picker-follow-tab-cb"> tab';
-    field.appendChild(label);
+    label.className = 'picker-follow-tab mi-toggle';
+    label.title = 'Keep the picker\'s Level filter on whichever level tab is open below';
+    label.innerHTML = '<input type="checkbox" class="picker-follow-tab-cb"> Picker follows level tab';
+    let row = null;
+    try {
+      row = (typeof Spells !== 'undefined' && Spells.togglesRowFor)
+        ? Spells.togglesRowFor(panel, field) : null;
+    } catch (e) { row = null; }
+    if (row && panel.contains(row)) row.appendChild(label);
+    else field.appendChild(label);
     const cb = label.querySelector('input');
     const sync = () => {
       if (!cb.checked) return;
