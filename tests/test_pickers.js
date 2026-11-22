@@ -11955,6 +11955,202 @@ test('lookup: psi_likes show as a Psi-likes row, never as a raw dump', (db) => {
   assert(/ego whip \(at will, ML 18, DC 26, 4d4 Cha\)/.test(kh), 'Kalaraq: "DC 26", not a bare 26');
 });
 
+// ---- class-table column headers and list cells (2026-11-22) ----------------
+// Found by a browser check after the Miniatures Handbook deploy: the `columns`
+// headers fell back to the RAW key, so 11 rendered as snake_case ("cr" on every
+// Planar Handbook monster class, "graft_reserve", "traps_known", ...), and a
+// list-valued cell rendered as String(list), "2,-,-,-,-,-" on the ECS Artificer's
+// Infusions/Day. Every suite was green. Homebrew is left out: its headers are
+// whatever its author wrote, and no book prints them.
+function classTableRows(db) {
+  return execAll(db,
+    "SELECT e.id, e.type, e.name, e.source FROM entry e LEFT JOIN book b ON b.name = e.source " +
+    "WHERE e.type IN ('class', 'prc') AND json_type(e.data, '$.class_table') = 'array' " +
+    "AND COALESCE(b.book_type, '') <> 'homebrew'");
+}
+function classTableHeaders(html) {
+  // Only the extra-column headers carry the raw key as their title.
+  const out = [];
+  const re = /<th title="([^"]*)">([^<]*)<\/th>/g;
+  let m;
+  while ((m = re.exec(html))) out.push({ key: m[1], text: m[2] });
+  return out;
+}
+
+test('lookup: class-table column headers are words, never raw keys', (db) => {
+  const L = loadLookupReqRenderer(db);
+  const bad = [];
+  const keys = new Set();
+  let headers = 0;
+  for (const { id, type, name, source } of classTableRows(db)) {
+    const html = L.renderDetailHtml(lookupEntry(db, 'id = ?', [id]), type);
+    for (const { key, text } of classTableHeaders(html)) {
+      headers++;
+      keys.add(key);
+      // A raw key is snake_case or all-lowercase ("cr", "title").
+      if (/_/.test(text) || text === text.toLowerCase()) bad.push(`${name} (${source}): "${text}" for ${key}`);
+    }
+  }
+  // Anchors, so a derivation that finds nothing fails instead of passing.
+  assertGE(headers, 450, 'class-table column headers checked (531 over 690 tables on 2026-11-22)');
+  for (const k of ['cr', 'graft_reserve', 'traps_known', 'max_spell_level'])
+    assert(keys.has(k), `the derived header set lacks ${k}`);
+  assert(!bad.length, `${bad.length} raw header(s): ${bad.slice(0, 6).join('; ')}`);
+  // The printed header, read off each book, where a transform of the key cannot
+  // produce it.
+  const head = (n, src) => {
+    const d = lookupEntry(db, "type IN ('class','prc') AND name = ? AND source = ?", [n, src]);
+    return d ? classTableHeaders(L.renderDetailHtml(d, d.type)).map(h => h.text) : [];
+  };
+  assert(head('Avoral Guardinal', 'Planar Handbook').includes('CR'), 'Avoral Guardinal: the CR column is not "CR"');
+  const fac = head('Factotum', 'Dungeonscape');
+  assert(fac.includes('Inspiration Points') && fac.includes('Spell Level'),
+    `Factotum: want "Inspiration Points" and "Spell Level" (Dungeonscape Table 1-1), got ${fac.join(' | ')}`);
+  assert(head('Combat Trapsmith', 'Complete Scoundrel').includes('Combat Traps Known'),
+    'Combat Trapsmith: want "Combat Traps Known" (Complete Scoundrel Table 2-5)');
+});
+
+test('lookup: a list-valued class-table cell renders as one row of values', (db) => {
+  const L = loadLookupReqRenderer(db);
+  const cells = (n, src) => {
+    const d = lookupEntry(db, "type IN ('class','prc') AND name = ? AND source = ?", [n, src]);
+    return d ? L.renderDetailHtml(d, d.type) : '';
+  };
+  // ECS Artificer L1: "Infusions per Day 1st-6th" 2 — — — — —. The class keeps
+  // it on one line (styles.css), so a wrapped "—" can't read as its own value.
+  assert(cells('Artificer', 'Eberron Campaign Setting')
+           .includes('<td class="lookup-list-cell">2 / — / — / — / — / —</td>'),
+    'Artificer L1 Infusions/Day is not "2 / — / — / — / — / —" in a lookup-list-cell');
+  // MoF Table 3-1, Gnome Artificer L1: "Device Powers Known 0 1 2 3 4" 4 2 — — —.
+  assert(cells('Gnome Artificer', 'Magic of Faerun')
+           .includes('<td class="lookup-list-cell">4 / 2 / — / — / —</td>'),
+    'Gnome Artificer L1 Device Powers Known is not "4 / 2 / — / — / —" in a lookup-list-cell');
+  // Derived: no list cell anywhere renders as its comma join.
+  const bad = [];
+  let lists = 0;
+  for (const { id, type, name, source } of classTableRows(db)) {
+    const d = lookupEntry(db, 'id = ?', [id]);
+    const html = L.renderDetailHtml(d, type);
+    for (const r of d.class_table) {
+      for (const v of Object.values((r && r.columns) || {})) {
+        // A one-item list stringifies to a bare value ("4") that any cell may hold.
+        if (!Array.isArray(v) || v.length < 2) continue;
+        lists++;
+        if (html.includes(`>${String(v)}</td>`)) bad.push(`${name} (${source}): ${String(v)}`);
+      }
+    }
+  }
+  assertGE(lists, 45, 'list-valued class-table cells checked (57 on 2026-11-22)');
+  assert(!bad.length, `${bad.length} list cell(s) rendered as a comma join: ${bad.slice(0, 5).join('; ')}`);
+});
+
+// The gate: every column key a book ships has its printed header in
+// lookup.js's CLASS_TABLE_COL_LABELS. The fallback (prettified key) is
+// readable but is not the book's header ("Cr", not "CR"), so a NEW book's
+// column fails here at deploy time instead of being found in the browser.
+test('lookup: every class-table column key the DB ships has a label', (db) => {
+  const L = loadLookupReqRenderer(db);
+  assert(typeof L.classTableColLabels === 'function', 'Lookup.classTableColLabels is not exposed');
+  const labels = L.classTableColLabels();
+  const missing = new Map();
+  for (const { id, type, name, source } of classTableRows(db)) {
+    const html = L.renderDetailHtml(lookupEntry(db, 'id = ?', [id]), type);
+    for (const { key } of classTableHeaders(html)) {
+      if (!Object.prototype.hasOwnProperty.call(labels, key) && !missing.has(key))
+        missing.set(key, `${name} (${source})`);
+    }
+  }
+  assert(!missing.size, `${missing.size} column key(s) with no label, add the printed header: ` +
+    [...missing].map(([k, w]) => `${k} (${w})`).join('; '));
+});
+
+// ---- "Same name in other books" (Ryan's ruling, 2026-11-22) ----------------
+// The results list shows ONE row per (type, version, name) - creatures split
+// when their CR/HD say they differ - so every other printing was unreachable,
+// including ones that are a DIFFERENT entry under the same name (Stormwrack's
+// Sink vs Spell Compendium's; MH's Righteous Fury vs SC's). Each detail panel
+// now lists the rest, one pill per book, stamped with the exact entry id.
+//
+// The groups are derived HERE, not read from lookup.js, so a row built on the
+// wrong key (e.g. without the creature split) is caught rather than agreed
+// with. Every member of every group is rendered; each pill must OPEN that exact
+// printing (pillTargets follows the id stamp, or resolves an unstamped pill by
+// name as the click handler would).
+function otherPrintingsRow(html) {
+  const m = /<div class="lookup-detail-extra lookup-other-printings"><div class="lookup-rule-see-also"><b>([^<]*):<\/b>([\s\S]*?)<div class="lookup-see-also-expansions">/.exec(html);
+  return m ? { label: m[1], html: m[2] } : null;
+}
+
+test('lookup: every collapsed printing is reachable from the ones shown', (db) => {
+  const L = loadLookupReqRenderer(db);
+  const rows = execAll(db,
+    "SELECT id, type, version, name, source, cr, " +
+    "CASE WHEN type IN ('creature', 'npc') THEN json_extract(data, '$.hit_dice') END AS hd " +
+    "FROM entry WHERE name IS NOT NULL");
+  const base = r => r.type + '\u0000' + (r.version || '') + '\u0000' + r.name.toLowerCase();
+  // Creatures: a name is split by identity only when two of its creatures differ.
+  const variants = new Map();
+  for (const r of rows) {
+    if (r.type !== 'creature') continue;
+    const v = L.creatureIdentity(r.cr, r.hd);
+    if (!v) continue;
+    if (!variants.has(base(r))) variants.set(base(r), new Set());
+    variants.get(base(r)).add(v);
+  }
+  const groups = new Map();
+  for (const r of rows) {
+    let k = base(r);
+    const vs = variants.get(k);
+    const v = r.type === 'creature' && vs && vs.size >= 2 ? L.creatureIdentity(r.cr, r.hd) : '';
+    if (v) k += '\u0000' + v;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(r);
+  }
+  const multi = [...groups.values()].filter(g => g.length >= 2);
+  const bad = [];
+  let panels = 0;
+  for (const g of multi) {
+    for (const r of g) {
+      panels++;
+      const row = otherPrintingsRow(L.renderDetailHtml(lookupEntry(db, 'id = ?', [r.id]), r.type));
+      const where = `${r.type} ${r.name} (${r.source})`;
+      if (!row) { bad.push(`${where}: no row`); continue; }
+      // A heading that asserts no identity: some of these are different spells.
+      if (row.label !== 'Same name in other books') bad.push(`${where}: label "${row.label}"`);
+      const want = new Map(g.filter(o => o.id !== r.id).map(o => [o.id, o.source]));
+      const got = pillTargets(db, L, row.html);
+      for (const p of got) {
+        if (!p.target) { bad.push(`${where}: pill "${p.name}" opens nothing`); continue; }
+        if (!want.has(p.target.id)) { bad.push(`${where}: pill "${p.name}" opens ${p.target.type} ${p.target.name} (${p.target.source})`); continue; }
+        if (p.name !== want.get(p.target.id)) bad.push(`${where}: pill "${p.name}" is not labelled with its book (${want.get(p.target.id)})`);
+      }
+      const opened = new Set(got.map(p => p.target && p.target.id));
+      for (const [id, src] of want) if (!opened.has(id)) bad.push(`${where}: no pill opens the ${src} printing`);
+    }
+  }
+  // Creature names the split keeps apart (Fiendish Codex II's and the web
+  // enhancement's Aspect of Bel are different monsters) are NOT each other's
+  // printings, and an entry with no other printing shows no row.
+  for (const [k, g] of groups) {
+    if (g.length !== 1 || !k.startsWith('creature\u0000')) continue;
+    const vs = variants.get(k.split('\u0000').slice(0, 3).join('\u0000'));
+    if (!vs || vs.size < 2) continue;
+    const r = g[0];
+    if (otherPrintingsRow(L.renderDetailHtml(lookupEntry(db, 'id = ?', [r.id]), r.type)))
+      bad.push(`creature ${r.name} (${r.source}): a row, though no other printing is the same creature`);
+  }
+  const fireball = lookupEntry(db, "type = 'spell' AND name = 'Fireball'", []);
+  assert(fireball && !otherPrintingsRow(L.renderDetailHtml(fireball, 'spell')), 'Fireball (one printing) shows a row');
+  // Anchors: a derivation that found nothing must fail, not pass.
+  assertGE(multi.length, 1300, 'collapsed groups checked (1,485 on 2026-11-22)');
+  assertGE(panels, 2900, 'panels rendered (3,250 on 2026-11-22)');
+  assert(!bad.length, `${bad.length} problem(s): ${bad.slice(0, 6).join('; ')}`);
+  const sink = lookupEntry(db, "type = 'spell' AND name = 'Sink' AND source = 'Spell Compendium'", []);
+  const sinkRow = sink && otherPrintingsRow(L.renderDetailHtml(sink, 'spell'));
+  assert(sinkRow && pillTargets(db, L, sinkRow.html).some(p => p.target && p.target.source === 'Stormwrack'),
+    "Spell Compendium's Sink does not reach Stormwrack's (a different spell)");
+});
+
 (async function main() {
   let db;
   try {

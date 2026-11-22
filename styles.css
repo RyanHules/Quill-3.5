@@ -2261,6 +2261,9 @@ tr.gear-stowed .gear-weight {
   background: rgba(255, 255, 255, 0.05);
   font-weight: bold;
 }
+/* A per-level list cell ("2 / — / — / — / — / —", Artificer Infusions/Day):
+   one line, so a wrapped "—" can't read as a separate value. */
+.lookup-class-table td.lookup-list-cell { white-space: nowrap; }
 /* Class-feature rows in the class detail panel. Replaced an inline
    style="margin-left:0.5rem" so we can add proper vertical spacing —
    full descriptions (no longer truncated to 140ch) need breathing

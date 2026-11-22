@@ -63,6 +63,11 @@
   // one means the name is shared by DIFFERENT creatures, which the dedupe
   // must not collapse. Filled by buildIndex; see creatureVariant.
   let creatureVariants = new Map();
+  // Dedupe key (dedupeKeyOf) → every index entry under it, and entry id → its
+  // index entry. The results list shows ONE row per key; the detail panel's
+  // "Same name in other books" row offers the rest. Filled by buildIndex.
+  let printingGroups = new Map();
+  let entriesById = new Map();
   // Lowercased entry name → [entry, …]. Feeds the "As X, except…" base-entry
   // resolver (report fmt0bmlw6-898g).
   let entriesByName = new Map();
@@ -705,6 +710,10 @@
     bits.push(renderMeta(t, type));
     // A class's level table comes first: it is what a reader opens a class for.
     if (type === 'class' || type === 'prc') bits.push(renderClassTableBlock(t));
+    // Near the top, where a reader sees it before reading the text: one of the
+    // printings it lists may be a different entry sharing this name. Not on an
+    // embedded panel (another tab's ⓘ), which is not where a search ends.
+    if (!embedded) bits.push(renderOtherPrintingsRow(d));
     if (d.description) {
       bits.push(renderDescription(t, type));
     }
@@ -2798,6 +2807,92 @@
       ? `<div class="lookup-detail-extra">${lines.join('<br>')}</div>` : '';
   }
 
+  // Header text for a class table's extra columns: the Pattern B `columns`
+  // dict AND the top-level row keys (see EXTRA_COL_EXCLUDE below). ONE table
+  // for both, and for renderProgressionTables' standalone Pattern B block, which
+  // used to carry its own copy that had already fallen behind this one.
+  //
+  // Each label is the header the book prints, so it cannot be produced by
+  // transforming the key: Factotum's `max_spell_level` column is printed
+  // "Spell Level", Combat Trapsmith's `traps_known` "Combat Traps Known", and a
+  // monster class's `cr` is "CR", where prettifyColKey() would give "Cr".
+  // tests/test_pickers.js derives every column key from the DB and fails on
+  // one without a label here, so a new book's column is labelled at deploy
+  // time rather than found later as a raw header. (Until 2026-11-22 the
+  // `columns` path fell back to the raw key and 11 rendered as snake_case.)
+  const CLASS_TABLE_COL_LABELS = {
+    // `spellcasting` is the ONE home of a PrC's caster-advancement cell
+    // ("+1 level of existing arcane spellcasting class") since DB build
+    // 2026-10-07 — it used to sit in `special`, `spells_per_day` or
+    // `spells` depending on the book. The older shapes are still handled
+    // by extractAdvance / effectiveSpd in renderClassTableBlock for a blob
+    // built before that.
+    spellcasting: 'Spellcasting',
+    spells: 'Spells', spells_per_day: 'Spells/Day', spells_known: 'Spells Known',
+    power_points_day: 'PP/Day', powers_known: 'Powers Known',
+    max_power_level: 'Max Lvl', invocations_known: 'Invocations',
+    maneuvers_known: 'Mnv Known', maneuvers_readied: 'Mnv Readied',
+    maneuvers_granted: 'Mnv Granted', stances_known: 'Stances',
+    infusions_per_day: 'Infusions/Day', essentia: 'Essentia',
+    soulmelds: 'Soulmelds', chakra_binds: 'Chakra Binds',
+    mind_blade_enhancement: 'Mind Blade', craft_reserve: 'Craft Reserve',
+    ac_bonus: 'AC Bonus', unarmed_damage: 'Unarmed',
+    unarmored_speed_bonus: 'Speed', flurry_attack_bonus: 'Flurry',
+    flailing_strikes: 'Flailing Strikes', natural_armor: 'Nat. Armor',
+    natural_armor_bonus: 'Nat. Armor', racial_hd: 'Racial HD',
+    size: 'Size', speed: 'Speed',
+    manifesting: 'Manifesting', mysteries_spellcasting: 'Mysteries',
+    max_power_level_known: 'Max Lvl', auras_known: 'Auras',
+    unique_powers_day: 'Unique/Day', draconic_auras_known: 'Draconic Auras',
+    // Miniatures Handbook Marshal, Table 1-5 "Auras Known: Minor / Major" (DB 2026-11-22).
+    minor_auras_known: 'Minor Auras', major_auras_known: 'Major Auras',
+    mysteries_known: 'Mysteries', utterances_evolving_mind: 'Utt: Evolving Mind',
+    utterances_crafted_tool: 'Utt: Crafted Tool',
+    utterances_perfected_map: 'Utt: Perfected Map',
+    benefits: 'Benefits', class_features_progression: 'Class Features',
+    // Read off each book's printed table header, 2026-11-22.
+    cr: 'CR',                                    // monster classes: Savage Species 55, Planar Handbook 5, RotW 1
+    arcane_spells_per_day: 'Arcane Spells/Day',  // Savant, Dragon Compendium Tables 2-8 / 2-9
+    divine_spells_per_day: 'Divine Spells/Day',  //   (spell levels 1st-4th)
+    device_powers_known: 'Device Powers Known',  // Gnome Artificer, MoF Table 3-1 (power levels 0-4)
+    dodge_bonus: 'Dodge Bonus',                  // Shou Disciple, Unapproachable East Table 2-10
+    graft_reserve: 'Graft Reserve',              // Fleshwarper, Lords of Madness Table 9-6
+    inspiration_points: 'Inspiration Points',    // Factotum, Dungeonscape Table 1-1
+    max_spell_level: 'Spell Level',              // Factotum, ibid. (the book prints "Spell Level")
+    masks_known: 'Masks Known',                  // Master of Masks, Complete Scoundrel Table 2-11
+    title: 'Title',                              // Spinemeld Warrior, Magic of Incarnum Table 6-7
+    traps_known: 'Combat Traps Known',           // Combat Trapsmith, Complete Scoundrel Table 2-5
+    class_level: 'Class Level',                  // Complete Psionic racial classes
+  };
+  // Fallback only, for a key not yet labelled (homebrew, or a blob newer than
+  // this file): readable words instead of snake_case.
+  function prettifyColKey(k) {
+    return String(k).replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+  }
+  function classTableColLabel(k) {
+    return CLASS_TABLE_COL_LABELS[k] || prettifyColKey(k);
+  }
+  // One class-table cell. A LIST is a per-level sub-table the book prints as
+  // several columns under one header (Artificer's Infusions/Day 1st-6th, Gnome
+  // Artificer's Device Powers Known 0-4, Savant's spells per day): joined the way
+  // fmtSpd joins a spells-per-day row, since the DB does not record which level
+  // the list starts at and a sub-column label would be a guess. String() on it
+  // gave "2,-,-,-,-,-".
+  function fmtClassTableCell(v) {
+    if (v == null || v === '') return '—';
+    if (Array.isArray(v)) {
+      return v.map(x => (x == null || x === '' || x === '-' || x === '—')
+        ? '—' : String(x)).join(' / ') || '—';
+    }
+    return String(v);
+  }
+  // The <td> for one cell. A list cell keeps to one line: wrapped in a narrow
+  // column it left a lone "—" under the row, which reads as a separate value.
+  function classTableTd(v) {
+    const cls = Array.isArray(v) ? ' class="lookup-list-cell"' : '';
+    return `<td${cls}>${escapeHtml(fmtClassTableCell(v))}</td>`;
+  }
+
   // The class table and its spells/day / resource progression tables, as their
   // own block so renderDetailHtml can put them FIRST on a class or PrC - above
   // the description (Ryan, 2026-10-22: "that's usually the first thing I look at
@@ -2902,36 +2997,7 @@
           const v = r.columns && r.columns[k];
           return v != null && v !== '' && v !== '-' && v !== '—' && v !== 0;
         }));
-      const COL_LABELS = {
-        // `spellcasting` is the ONE home of a PrC's caster-advancement cell
-        // ("+1 level of existing arcane spellcasting class") since DB build
-        // 2026-10-07 — it used to sit in `special`, `spells_per_day` or
-        // `spells` depending on the book. The older shapes are still handled
-        // by extractAdvance / effectiveSpd above for a blob built before that.
-        spellcasting: 'Spellcasting',
-        spells: 'Spells', spells_per_day: 'Spells/Day', spells_known: 'Spells Known',
-        power_points_day: 'PP/Day', powers_known: 'Powers Known',
-        max_power_level: 'Max Lvl', invocations_known: 'Invocations',
-        maneuvers_known: 'Mnv Known', maneuvers_readied: 'Mnv Readied',
-        maneuvers_granted: 'Mnv Granted', stances_known: 'Stances',
-        infusions_per_day: 'Infusions/Day', essentia: 'Essentia',
-        soulmelds: 'Soulmelds', chakra_binds: 'Chakra Binds',
-        mind_blade_enhancement: 'Mind Blade', craft_reserve: 'Craft Reserve',
-        ac_bonus: 'AC Bonus', unarmed_damage: 'Unarmed',
-        unarmored_speed_bonus: 'Speed', flurry_attack_bonus: 'Flurry',
-        flailing_strikes: 'Flailing Strikes', natural_armor: 'Nat. Armor',
-        natural_armor_bonus: 'Nat. Armor', racial_hd: 'Racial HD',
-        size: 'Size', speed: 'Speed', spellcasting: 'Spellcasting',
-        manifesting: 'Manifesting', mysteries_spellcasting: 'Mysteries',
-        max_power_level_known: 'Max Lvl', auras_known: 'Auras',
-        unique_powers_day: 'Unique/Day', draconic_auras_known: 'Draconic Auras',
-        // Miniatures Handbook Marshal, Table 1-5 "Auras Known: Minor / Major" (DB 2026-11-22).
-        minor_auras_known: 'Minor Auras', major_auras_known: 'Major Auras',
-        mysteries_known: 'Mysteries', utterances_evolving_mind: 'Utt: Evolving Mind',
-        utterances_crafted_tool: 'Utt: Crafted Tool',
-        utterances_perfected_map: 'Utt: Perfected Map',
-        benefits: 'Benefits', class_features_progression: 'Class Features',
-      };
+      // Header text: CLASS_TABLE_COL_LABELS / classTableColLabel, above.
 
       // Extra per-level columns that live as TOP-LEVEL row keys rather
       // than in the Pattern B `columns` dict — e.g. the Monk's
@@ -2972,9 +3038,6 @@
           const v = r[k];
           return v != null && v !== 0 && !EMPTY_CELL.has(String(v).trim());
         }));
-      const prettify = k => k.replace(/_/g, ' ')
-        .replace(/\b\w/g, c => c.toUpperCase());
-
       // Spells/Day columns. The DB normalizes array spells_per_day to 10
       // absolute-level columns (index = spell level), so we render ONE column
       // per spell level the class actually casts — dropping the all-dash levels
@@ -3005,9 +3068,9 @@
             `${spellLvlLabel(i)}</th>`).join('')
         : (hasStringSpd ? `<th>Spells/Day</th>` : '');
       const colHeads = activeColKeys.map(k =>
-        `<th title="${escapeHtml(k)}">${escapeHtml(COL_LABELS[k] || k)}</th>`).join('');
+        `<th title="${escapeHtml(k)}">${escapeHtml(classTableColLabel(k))}</th>`).join('');
       const extraHeads = activeExtraKeys.map(k =>
-        `<th title="${escapeHtml(k)}">${escapeHtml(COL_LABELS[k] || prettify(k))}</th>`).join('');
+        `<th title="${escapeHtml(k)}">${escapeHtml(classTableColLabel(k))}</th>`).join('');
       const head = `<tr><th>L</th><th>BAB</th><th>Fort</th><th>Ref</th>` +
         `<th>Will</th><th>Special</th>${spdHead}${colHeads}${extraHeads}</tr>`;
       const body = d.class_table.map((r, i) => {
@@ -3021,16 +3084,8 @@
           : (hasStringSpd
               ? `<td>${escapeHtml(fmtSpd(r.spells_per_day != null ? r.spells_per_day : advText))}</td>`
               : '');
-        const colCells = activeColKeys.map(k => {
-          const v = r.columns && r.columns[k];
-          const display = (v == null || v === '') ? '—' : String(v);
-          return `<td>${escapeHtml(display)}</td>`;
-        }).join('');
-        const extraCells = activeExtraKeys.map(k => {
-          const v = r[k];
-          const display = (v == null || v === '') ? '—' : String(v);
-          return `<td>${escapeHtml(display)}</td>`;
-        }).join('');
+        const colCells = activeColKeys.map(k => classTableTd(r.columns && r.columns[k])).join('');
+        const extraCells = activeExtraKeys.map(k => classTableTd(r[k])).join('');
         const hidden = i >= VISIBLE ? ' class="lookup-row-extra"' : '';
         return `<tr${hidden}><td>${escapeHtml(String(r.level))}</td>` +
                `<td>${escapeHtml(String(r.bab || ''))}</td>` +
@@ -3248,38 +3303,13 @@
         return v != null && v !== '' && v !== '-' && v !== '—' && v !== 0;
       }));
     if (activeKeys.length) {
-      const COL_LABELS = {
-        spells: 'Spells',
-        spells_per_day: 'Spells/Day',
-        spells_known: 'Spells Known',
-        power_points_day: 'PP/Day',
-        powers_known: 'Powers Known',
-        max_power_level: 'Max Lvl',
-        invocations_known: 'Invocations',
-        maneuvers_known: 'Mnv Known',
-        maneuvers_readied: 'Mnv Readied',
-        maneuvers_granted: 'Mnv Granted',
-        stances_known: 'Stances',
-        infusions_per_day: 'Infusions/Day',
-        essentia: 'Essentia',
-        soulmelds: 'Soulmelds',
-        chakra_binds: 'Chakra Binds',
-        mind_blade_enhancement: 'Mind Blade',
-        craft_reserve: 'Craft Reserve',
-        ac_bonus: 'AC Bonus',
-        unarmed_damage: 'Unarmed',
-      };
       const headCells = ['<th>L</th>']
         .concat(activeKeys.map(k =>
-          `<th title="${escapeHtml(k)}">${escapeHtml(COL_LABELS[k] || k)}</th>`))
+          `<th title="${escapeHtml(k)}">${escapeHtml(classTableColLabel(k))}</th>`))
         .join('');
       const head = `<tr>${headCells}</tr>`;
       const body = classTable.map((r, i) => {
-        const cells = activeKeys.map(k => {
-          const v = r.columns && r.columns[k];
-          const display = (v == null || v === '') ? '—' : String(v);
-          return `<td>${escapeHtml(display)}</td>`;
-        }).join('');
+        const cells = activeKeys.map(k => classTableTd(r.columns && r.columns[k])).join('');
         const hidden = i >= VISIBLE ? ' class="lookup-row-extra"' : '';
         return `<tr${hidden}><td>${escapeHtml(String(r.level))}</td>${cells}</tr>`;
       }).join('');
@@ -4519,6 +4549,16 @@
       if (!creatureVariants.has(k)) creatureVariants.set(k, new Set());
       creatureVariants.get(k).add(v);
     }
+    // After creatureVariants: dedupeKeyOf reads it, and the groups must use
+    // exactly the key the results list collapses on.
+    printingGroups = new Map();
+    entriesById = new Map();
+    for (const e of entries) {
+      entriesById.set(e.id, e);
+      const k = dedupeKeyOf(e);
+      if (!printingGroups.has(k)) printingGroups.set(k, []);
+      printingGroups.get(k).push(e);
+    }
     // Prereq in-degree ("foundational-ness") — a within-tier tiebreak so the
     // feats a build chains OFF of (required by many others) float above their
     // peers instead of sorting alphabetically (Improved Grapple over Clever
@@ -5725,6 +5765,42 @@
     return `<div class="lookup-detail-extra">` + renderSeeAlsoRow('See also', items) + `</div>`;
   }
 
+  // The other entries the results list folded into this one: same dedupe key
+  // (dedupeKeyOf, so the row and the list can never disagree about what was
+  // collapsed), minus this entry, minus books the book filter hides. Newest
+  // printing first, as the dedupe prefers. [] when the index has no such entry.
+  function otherPrintings(id) {
+    if (!entries.length && DB.isLoaded()) buildIndex();
+    const self = entriesById.get(id);
+    if (!self) return [];
+    const pub = (e) => bookDateMap.get(e.source) || '';
+    return (printingGroups.get(dedupeKeyOf(self)) || [])
+      .filter(e => e.id !== id)
+      .filter(e => !(window.BookFilter && !window.BookFilter.allowsEntry(e)))
+      .sort((a, b) => pub(b).localeCompare(pub(a)) || a.id - b.id);
+  }
+
+  // "Same name in other books" (Ryan's ruling, 2026-11-22, the "other
+  // printings" row): the lookup shows one row per name, so before this an
+  // entry the dedupe folded away could not be reached at all - not the
+  // Player's Handbook printing of a reprinted spell, and not Stormwrack's Sink,
+  // which is a DIFFERENT spell from Spell Compendium's. Some groups hold
+  // different spells sharing a name (also MH's Righteous Fury, Complete
+  // Arcane's Dancing Blade, ELH's Pestilence, Draconomicon's Dragon Breath and
+  // Burning Blood, Lords of Madness's Darkbolt), so the heading asserts no
+  // identity: not "printings", which reads as one spell printed twice, and each
+  // pill names its BOOK. Each pill is stamped with its entry id: resolving the
+  // shared name would open the entry already shown (the 2026-11-13 see_also
+  // lesson).
+  function renderOtherPrintingsRow(d) {
+    if (!d || d.id == null) return '';
+    const others = otherPrintings(d.id);
+    if (!others.length) return '';
+    const items = others.map(e => ({ name: e.source || '(unknown book)', id: e.id }));
+    return `<div class="lookup-detail-extra lookup-other-printings">` +
+      renderSeeAlsoRow('Same name in other books', items) + `</div>`;
+  }
+
   // Render a complete see-also row: label + space-separated pills +
   // empty expansion container. Use as a one-liner from any picker
   // info panel that wants pill behavior. The wrapping div carries
@@ -5872,6 +5948,12 @@
     // For tests/test_pickers.js: the detail row exactly as the modal builds it,
     // and why a shipped field is kept off the panel (null when it is not).
     fetchDetail,
+    // The class-table header labels (a copy), so the suite can require one for
+    // every column key the DB ships; see CLASS_TABLE_COL_LABELS.
+    classTableColLabels: () => Object.assign({}, CLASS_TABLE_COL_LABELS),
+    // The printings the results list folded into entry `id` (see
+    // renderOtherPrintingsRow), as {id, source}, for tests.
+    otherPrintings: (id) => otherPrintings(id).map(e => ({ id: e.id, source: e.source })),
     hiddenFieldReason: (type, field) =>
       HIDDEN_FIELDS.get(field) || (HIDDEN_FIELDS_BY_TYPE[type] && HIDDEN_FIELDS_BY_TYPE[type].get(field)) || null,
     hiddenFieldLists: () => ({ all: [...HIDDEN_FIELDS.keys()],
