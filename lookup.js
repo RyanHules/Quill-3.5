@@ -2925,6 +2925,8 @@
         manifesting: 'Manifesting', mysteries_spellcasting: 'Mysteries',
         max_power_level_known: 'Max Lvl', auras_known: 'Auras',
         unique_powers_day: 'Unique/Day', draconic_auras_known: 'Draconic Auras',
+        // Miniatures Handbook Marshal, Table 1-5 "Auras Known: Minor / Major" (DB 2026-11-22).
+        minor_auras_known: 'Minor Auras', major_auras_known: 'Major Auras',
         mysteries_known: 'Mysteries', utterances_evolving_mind: 'Utt: Evolving Mind',
         utterances_crafted_tool: 'Utt: Crafted Tool',
         utterances_perfected_map: 'Utt: Perfected Map',
