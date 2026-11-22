@@ -19,40 +19,97 @@
     return;
   }
 
-  // Lower-case name → invocation record (see init).
+  // Lower-case name → EVERY printing of that name that passes the book filter,
+  // in INDEX_SQL's order (see printingFor).
+  //
+  // Not one row per name: two books can print the same invocation for
+  // different classes. Dragon Magic prints Darkness, Charm, Voidsense and six
+  // more as the dragonfire adept's own draconic invocations, and Complete
+  // Arcane prints them for the warlock. Keeping only the first row per name
+  // hid all nine from one of the two classes, whichever row sorted first.
   const invocationIndex = new Map();
   let grades = [];
   let subcategories = [];
   let datalistCounter = 0;
 
-  function rebuildIndex() {
-    const rows = DB.query(
-      "SELECT id AS invocation_id, name, source, version, "
-      + "json_extract(data, '$.kind')                    AS kind, "
-      + "json_extract(data, '$.classes')                 AS classes, "
-      + "json_extract(data, '$.grade')                   AS grade, "
-      + "json_extract(data, '$.spell_level_equivalent')  AS spell_level_equivalent, "
-      + "json_extract(data, '$.minimum_level')           AS minimum_level, "
-      + "json_extract(data, '$.subcategory')             AS subcategory, "
-      + "json_extract(data, '$.description')             AS description "
-      + "FROM entry WHERE type = 'invocation' "
-      + "ORDER BY name COLLATE NOCASE, "
-      + "CASE version WHEN '3.5' THEN 0 ELSE 1 END"
-    );
-    invocationIndex.clear();
-    const gradeSet = new Set();
-    const subSet = new Set();
+  // 3.5 before 3.0, then the newest book first: the reprint tiebreak the
+  // feat / spell / item pickers apply, so with no class to decide, the
+  // newest printing is the one shown.
+  const INDEX_SELECT =
+    "SELECT e.id AS invocation_id, e.name, e.source, e.version, "
+    + "json_extract(e.data, '$.kind')                    AS kind, "
+    + "json_extract(e.data, '$.classes')                 AS classes, "
+    + "json_extract(e.data, '$.grade')                   AS grade, "
+    + "json_extract(e.data, '$.spell_level_equivalent')  AS spell_level_equivalent, "
+    + "json_extract(e.data, '$.minimum_level')           AS minimum_level, "
+    + "json_extract(e.data, '$.subcategory')             AS subcategory, "
+    + "json_extract(e.data, '$.description')             AS description "
+    + "FROM entry e LEFT JOIN book b ON b.name = e.source "
+    + "WHERE e.type = 'invocation' ";
+  const INDEX_ORDER =
+    "ORDER BY e.name COLLATE NOCASE, "
+    + "CASE e.version WHEN '3.5' THEN 0 ELSE 1 END, "
+    + "b.publication_date DESC";
+  const INDEX_SQL = INDEX_SELECT + INDEX_ORDER;
+
+  // rows (INDEX_SQL order) → Map(lower-case name → [printing, ...]).
+  // `allows(row)` is the book filter.
+  function buildIndex(rows, allows) {
+    const index = new Map();
     for (const r of rows) {
-      if (window.BookFilter && !window.BookFilter.allowsEntry({...r, type: 'invocation'})) continue;
-      const key = (r.name || '').toLowerCase();
-      if (invocationIndex.has(key)) continue;
+      if (allows && !allows(r)) continue;
       // `classes` is a JSON array of the classes that can take this
       // invocation (Warlock / Dragonfire Adept / both).
       try { r.classes = JSON.parse(r.classes || '[]'); }
       catch (e) { r.classes = []; }
-      invocationIndex.set(key, r);
-      if (r.grade) gradeSet.add(r.grade);
-      if (r.subcategory) subSet.add(r.subcategory);
+      const key = (r.name || '').toLowerCase();
+      if (!index.has(key)) index.set(key, []);
+      index.get(key).push(r);
+    }
+    return index;
+  }
+
+  // The printing a panel offers: the first one its class can take. A panel
+  // with no class (added by hand) takes the first printing outright. A
+  // printing with no `classes` is offered only to such a panel, as before.
+  function printingFor(printings, panelClass) {
+    if (!printings || !printings.length) return null;
+    if (!panelClass) return printings[0];
+    return printings.find(r => Array.isArray(r.classes)
+                               && r.classes.includes(panelClass)) || null;
+  }
+
+  // The entry id of the printing of `name` a `panelClass` panel would show,
+  // for the Known list's rules panel (spells.js). The book filter is NOT
+  // applied: a saved character's known invocation keeps its rules even when
+  // its book is unchecked. Falls back to the first printing when none is on
+  // this class's list (a name typed by hand). null when nothing matches.
+  function printingIdFor(name, panelClass) {
+    const key = String(name || '').trim().toLowerCase();
+    if (!key) return null;
+    const printings = buildIndex(
+      DB.query(INDEX_SELECT + "AND e.name = :n COLLATE NOCASE " + INDEX_ORDER,
+               { ':n': name.trim() }), null).get(key);
+    if (!printings || !printings.length) return null;
+    const r = printingFor(printings, panelClass) || printings[0];
+    return r.invocation_id;
+  }
+
+  function rebuildIndex() {
+    const rows = DB.query(INDEX_SQL);
+    const allows = window.BookFilter
+      ? (r) => window.BookFilter.allowsEntry({...r, type: 'invocation'})
+      : null;
+    const built = buildIndex(rows, allows);
+    invocationIndex.clear();
+    for (const [k, v] of built) invocationIndex.set(k, v);
+    const gradeSet = new Set();
+    const subSet = new Set();
+    for (const printings of invocationIndex.values()) {
+      for (const r of printings) {
+        if (r.grade) gradeSet.add(r.grade);
+        if (r.subcategory) subSet.add(r.subcategory);
+      }
     }
     // Sort grades by canonical D&D order (Least → Lesser → Greater → Dark).
     const ORDER = ['Least', 'Lesser', 'Greater', 'Dark'];
@@ -65,7 +122,7 @@
     });
     subcategories = [...subSet].sort();
     console.log(`[invocation-picker] indexed ${invocationIndex.size} ` +
-      `invocations across ${grades.length} grades, ` +
+      `invocation names across ${grades.length} grades, ` +
       `${subcategories.length} subcategories`);
   }
 
@@ -199,9 +256,9 @@
       const names = [];
       // preTagIds = passing every filter EXCEPT tags, for contextual counts.
       const preTagIds = new Set();
-      for (const r of invocationIndex.values()) {
-        if (panelClass && Array.isArray(r.classes)
-            && !r.classes.includes(panelClass)) continue;
+      for (const printings of invocationIndex.values()) {
+        const r = printingFor(printings, panelClass);
+        if (!r) continue;
         if (g && r.grade !== g) continue;
         if (s && r.subcategory !== s) continue;
         preTagIds.add(r.invocation_id);
@@ -227,8 +284,14 @@
       if (tags) tags.refreshCounts(preTagIds);
     }
 
+    // The printing of the typed name that THIS panel offers.
+    function current() {
+      return printingFor(invocationIndex.get(invoIn.value.trim().toLowerCase()),
+                         panel.dataset.invoClass || '');
+    }
+
     function updateInfo() {
-      const r = invocationIndex.get(invoIn.value.trim().toLowerCase());
+      const r = current();
       if (!r) { info.style.display = 'none'; info.innerHTML = ''; return; }
       info.style.display = 'block';
       let html = renderInfo(r);
@@ -259,7 +322,7 @@
     }
 
     function addToKnown() {
-      const r = invocationIndex.get(invoIn.value.trim().toLowerCase());
+      const r = current();
       if (!r) { flash('Pick an invocation first.', '#a66'); return; }
       const grade = (r.grade || '').toLowerCase();
       // Known invocations are now structured rows (mirroring Spells
@@ -324,6 +387,10 @@
       .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
   function escapeAttr(s) { return escapeHtml(s); }
+
+  // For tests/test_pickers.js: the index and the per-panel choice, run on the
+  // real query instead of a copy of it.
+  window.InvocationPicker = { INDEX_SQL, buildIndex, printingFor, printingIdFor };
 
   DB.ready.then((db) => { if (db) init(); });
 })();

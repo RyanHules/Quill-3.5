@@ -752,6 +752,104 @@ test('invocation-picker: filter by grade (Lesser invocations >= 8)', (db) => {
   assertGE(rows[0].n, 8);
 });
 
+// ---- invocation-picker: one name, two printings (2026-11-22) -------------
+// Dragon Magic prints nine invocations under the same names as Complete
+// Arcane's warlock invocations (Darkness, Charm, Voidsense, ...), reworded, as
+// the dragonfire adept's own. The picker kept ONE row per name, so whichever
+// printing sorted first was the only one, and the other class lost all nine.
+// These run the picker's own query and choice, not a copy of them, and derive
+// every expectation from the DB independently.
+const SHARED_INVOCATIONS = ['Beguiling Influence', 'Breath of the Night', 'Charm',
+  'Darkness', 'Devour Magic', 'See the Unseen', 'Voidsense', 'Voracious Dispelling',
+  'Walk Unseen'];
+
+function loadInvocationPicker(db) {
+  const dbStub = {
+    isLoaded: () => true,
+    query: (sql, params) => execAll(db, sql, params),
+    queryOne: (sql, params) => execOne(db, sql, params),
+    ready: new Promise(() => {}),   // never resolves: no init(), no DOM
+  };
+  const src = fs.readFileSync(path.join(ROOT, 'invocation-picker.js'), 'utf8');
+  const fn = new Function('window', 'DB', src + '\n;return window.InvocationPicker;');
+  return fn({ DB: dbStub }, dbStub);
+}
+
+test('invocation-picker: no class panel loses a name another printing gives it', (db) => {
+  const P = loadInvocationPicker(db);
+  assert(P && P.buildIndex && P.printingFor, 'invocation-picker.js must export InvocationPicker');
+  const index = P.buildIndex(execAll(db, P.INDEX_SQL), null);
+  for (const cls of ['Warlock', 'Dragonfire Adept']) {
+    const expected = new Set(execAll(db,
+      "SELECT DISTINCT lower(e.name) AS k FROM entry e, json_each(e.data, '$.classes') c "
+      + "WHERE e.type = 'invocation' AND c.value = ?", [cls]).map(r => r.k));
+    assertGE(expected.size, 30, `${cls}: too few invocations to be a real list`);
+    const offered = new Set();
+    for (const [k, printings] of index) {
+      const r = P.printingFor(printings, cls);
+      if (!r) continue;
+      assert(r.classes.includes(cls), `${cls} panel offered ${r.name} (${r.source}), not on its list`);
+      offered.add(k);
+    }
+    const lost = [...expected].filter(k => !offered.has(k));
+    const extra = [...offered].filter(k => !expected.has(k));
+    assert(!lost.length && !extra.length,
+      `${cls} panel: lost [${lost.join(', ')}], extra [${extra.join(', ')}]`);
+  }
+  // A panel with no class (added by hand) offers every name.
+  for (const [k, printings] of index) {
+    assert(P.printingFor(printings, ''), `no-class panel lost ${k}`);
+  }
+});
+
+test('invocation-picker: each class gets its own book\'s printing of the nine shared names', (db) => {
+  const P = loadInvocationPicker(db);
+  const index = P.buildIndex(execAll(db, P.INDEX_SQL), null);
+  for (const name of SHARED_INVOCATIONS) {
+    const printings = index.get(name.toLowerCase()) || [];
+    const sources = printings.map(r => r.source).sort();
+    assert(sources.join('|') === 'Complete Arcane|Dragon Magic',
+      `${name}: expected the Complete Arcane and Dragon Magic printings, got [${sources}]`);
+    assertEq(P.printingFor(printings, 'Warlock').source, 'Complete Arcane', `${name} for a warlock`);
+    assertEq(P.printingFor(printings, 'Dragonfire Adept').source, 'Dragon Magic',
+      `${name} for a dragonfire adept`);
+    // With no class to decide, the newest printing (the reprint tiebreak).
+    const newest = execOne(db,
+      "SELECT e.source FROM entry e JOIN book b ON b.name = e.source "
+      + "WHERE e.type = 'invocation' AND e.name = ? COLLATE NOCASE "
+      + "ORDER BY b.publication_date DESC LIMIT 1", [name]).source;
+    assertEq(P.printingFor(printings, '').source, newest, `${name} with no class`);
+  }
+});
+
+test('invocation-picker: Dragon Magic without Complete Arcane keeps the adept\'s nine', (db) => {
+  const P = loadInvocationPicker(db);
+  const index = P.buildIndex(execAll(db, P.INDEX_SQL), (r) => r.source !== 'Complete Arcane');
+  for (const name of SHARED_INVOCATIONS) {
+    const r = P.printingFor(index.get(name.toLowerCase()), 'Dragonfire Adept');
+    assert(r && r.source === 'Dragon Magic',
+      `${name}: a DrM-only table's dragonfire adept should get Dragon Magic's printing`);
+    assert(!P.printingFor(index.get(name.toLowerCase()), 'Warlock'),
+      `${name}: with Complete Arcane unchecked, a warlock has no printing of it`);
+  }
+});
+
+test('invocation-picker: the Known list rules panel shows the panel class\'s printing', (db) => {
+  const P = loadInvocationPicker(db);
+  const idOf = (source) => execOne(db,
+    "SELECT id FROM entry WHERE type = 'invocation' AND name = 'Darkness' AND source = ?",
+    [source]).id;
+  assertEq(P.printingIdFor('Darkness', 'Warlock'), idOf('Complete Arcane'), 'warlock');
+  assertEq(P.printingIdFor('darkness', 'Dragonfire Adept'), idOf('Dragon Magic'), 'adept');
+  assertEq(P.printingIdFor('Darkness', ''), idOf('Dragon Magic'), 'no class: newest');
+  // A DFA-only name typed onto a warlock's list still shows its rules.
+  assert(P.printingIdFor('Acid Breath', 'Warlock') != null, 'hand-typed name falls back');
+  assertEq(P.printingIdFor('No Such Invocation', 'Warlock'), null, 'unknown name');
+  // spells.js must route its ⓘ panel through this, not its own LIMIT 1.
+  assert(/InvocationPicker\.printingIdFor\(/.test(readSource('spells.js')),
+    'spells.js renderInvocationRules must use InvocationPicker.printingIdFor');
+});
+
 // ---- tests: tag filtering -------------------------------------------------
 
 test('feat-picker: tag filter (combat-maneuver feats >= 60)', (db) => {

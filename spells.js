@@ -2384,25 +2384,36 @@ const Spells = (function () {
     if (!(name || "").trim()) return;
     const rules = document.createElement("div");
     rules.className = "feat-rules invo-known-rules";
-    rules.innerHTML = renderInvocationRules(name.trim());
+    // The panel's class picks the printing when two books print the name
+    // (a warlock's Darkness is Complete Arcane's, a dragonfire adept's is
+    // Dragon Magic's).
+    const panel = row.closest('[data-caster-type="invocations"]');
+    rules.innerHTML = renderInvocationRules(
+      name.trim(), panel ? (panel.dataset.invoClass || "") : "");
     row.appendChild(rules);
     infoBtn.classList.add("active");
   }
 
   // ⓘ rules panel for an invocation — grade / class access / minimum
   // level / spell-level-equiv / description. Mirrors renderSpellRules.
-  function renderInvocationRules(name) {
+  function renderInvocationRules(name, panelClass) {
     if (!window.DB || !DB.isLoaded()) return `<i>DB not loaded.</i>`;
-    let row = DB.queryOne(
-      "SELECT id, data FROM entry WHERE type='invocation' " +
-      "AND name = :n COLLATE NOCASE LIMIT 1", { ":n": name });
+    // Which printing: invocation-picker's rule (this class's list, then 3.5,
+    // then newest book), so the ⓘ panel shows the text the picker offered.
+    const find = (n) => {
+      if (window.InvocationPicker && InvocationPicker.printingIdFor) {
+        const id = InvocationPicker.printingIdFor(n, panelClass || "");
+        return id == null ? null
+          : DB.queryOne("SELECT id, data FROM entry WHERE id = :id", { ":id": id });
+      }
+      return DB.queryOne(
+        "SELECT id, data FROM entry WHERE type='invocation' " +
+        "AND name = :n COLLATE NOCASE LIMIT 1", { ":n": n });
+    };
+    let row = find(name);
     if (!row) {
       const stripped = name.replace(/\s*\([^)]*\)\s*$/, "").trim();
-      if (stripped && stripped !== name) {
-        row = DB.queryOne(
-          "SELECT id, data FROM entry WHERE type='invocation' " +
-          "AND name = :n COLLATE NOCASE LIMIT 1", { ":n": stripped });
-      }
+      if (stripped && stripped !== name) row = find(stripped);
     }
     if (!row) {
       return `<i>No DB match for <b>${escapeAttr(name)}</b> ` +
