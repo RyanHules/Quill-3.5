@@ -321,7 +321,7 @@
                 style="height:2rem">+ Add to Feats</button>
       </div>
       <div id="feat-info"
-           style="display:none;font-size:0.85em;color:#ccc;margin-top:0.4rem">
+           style="display:none;font-size:0.85em;color:var(--gray-ccc);margin-top:0.4rem">
       </div>
     `;
     addBtn.parentElement.insertBefore(wrap, addBtn);

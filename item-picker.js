@@ -455,7 +455,7 @@
     wrap.className = 'item-picker';
     wrap.style.cssText =
       'padding:0.5rem; margin-bottom:0.5rem; ' +
-      'background:rgba(255,255,255,0.04); border-left:3px solid #6aaa8a; ' +
+      'background:rgba(var(--overlay-rgb), 0.04); border-left:3px solid #6aaa8a; ' +
       'border-radius:3px;';
     wrap.innerHTML = `
       <div style="display:flex;gap:0.4rem;align-items:flex-end;flex-wrap:wrap">
@@ -508,7 +508,7 @@
                 style="height:2rem; display:none">+ Add as Weapon</button>
       </div>
       <div id="item-info"
-           style="display:none;font-size:0.85em;color:#ccc;margin-top:0.4rem">
+           style="display:none;font-size:0.85em;color:var(--gray-ccc);margin-top:0.4rem">
       </div>
     `;
     addBtn.parentElement.insertBefore(wrap, addBtn);

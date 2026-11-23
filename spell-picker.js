@@ -394,7 +394,7 @@
     wrap.className = 'spell-picker';
     wrap.style.cssText =
       'padding:0.5rem; margin-bottom:0.5rem; ' +
-      'background:rgba(255,255,255,0.04); border-left:3px solid #8a6a8a; ' +
+      'background:rgba(var(--overlay-rgb), 0.04); border-left:3px solid #8a6a8a; ' +
       'border-radius:3px;';
     wrap.innerHTML = `
       <div style="display:flex;gap:0.4rem;align-items:flex-end;flex-wrap:wrap">
@@ -445,7 +445,7 @@
       </div>
       <div class="sp-metamagic" style="display:none;margin-top:0.4rem;
                                        padding-top:0.4rem;
-                                       border-top:1px dashed rgba(255,255,255,0.1);
+                                       border-top:1px dashed rgba(var(--overlay-rgb), 0.1);
                                        font-size:0.85em">
         <span style="opacity:0.8;margin-right:0.4rem">Metamagic:</span>
         <span class="sp-mm-options" style="display:inline-flex;flex-wrap:wrap;gap:0.5rem"></span>
@@ -455,7 +455,7 @@
            style="display:none;margin-top:0.5rem;font-size:0.85em">
       </div>
       <div class="sp-info"
-           style="display:none;font-size:0.85em;color:#ccc;margin-top:0.4rem">
+           style="display:none;font-size:0.85em;color:var(--gray-ccc);margin-top:0.4rem">
       </div>
     `;
     tabsEl.parentElement.insertBefore(wrap, tabsEl);

@@ -171,7 +171,7 @@
     <!-- Life Energy (only at master level ≤6) -->
     <details class="ifam-card ifam-card-life" ${d.lifeEnergyInvested ? "open" : ""}
              style="margin-bottom:0.5rem;padding:0.4rem 0.6rem;
-             background:rgba(255,255,255,0.03);border-left:3px solid #b97;
+             background:rgba(var(--overlay-rgb), 0.03);border-left:3px solid #b97;
              border-radius:0 3px 3px 0">
       <summary style="cursor:pointer">
         <b>Life Energy</b>
@@ -200,7 +200,7 @@
     <!-- Skill Ranks invested + bonuses applied -->
     <details class="ifam-card ifam-card-skills" open
              style="margin-bottom:0.5rem;padding:0.4rem 0.6rem;
-             background:rgba(255,255,255,0.03);border-left:3px solid #7b9;
+             background:rgba(var(--overlay-rgb), 0.03);border-left:3px solid #7b9;
              border-radius:0 3px 3px 0">
       <summary style="cursor:pointer">
         <b>Skill Ranks</b>
@@ -222,7 +222,7 @@
         </table>
         <button class="btn-add ifam-add-skill-rank" style="margin-top:0.3rem">+ Add Skill Investment</button>
 
-        <div style="margin-top:0.6rem;padding-top:0.4rem;border-top:1px dashed rgba(255,255,255,0.08)">
+        <div style="margin-top:0.6rem;padding-top:0.4rem;border-top:1px dashed rgba(var(--overlay-rgb), 0.08)">
           <div style="font-size:0.85em;opacity:0.8;margin-bottom:0.3rem">
             Apply the resulting +1 bonuses to specific skills. Total bonuses applied
             cannot exceed ⌊total ranks in item ÷ ${SKILL_BONUS_PER_RANKS}⌋.
@@ -243,7 +243,7 @@
     <!-- Spell Slots invested + bonus slots gained -->
     <details class="ifam-card ifam-card-slots" open
              style="margin-bottom:0.5rem;padding:0.4rem 0.6rem;
-             background:rgba(255,255,255,0.03);border-left:3px solid #79b;
+             background:rgba(var(--overlay-rgb), 0.03);border-left:3px solid #79b;
              border-radius:0 3px 3px 0">
       <summary style="cursor:pointer">
         <b>Spell Slots</b>
@@ -273,7 +273,7 @@
     <details class="ifam-card ifam-card-sapience" ${showSapience ? "" : "style=\"display:none\""}
              ${d.sapienceUnlocked ? "open" : ""}
              style="margin-bottom:0.5rem;padding:0.4rem 0.6rem;
-             background:rgba(255,255,255,0.03);border-left:3px solid #b8d;
+             background:rgba(var(--overlay-rgb), 0.03);border-left:3px solid #b8d;
              border-radius:0 3px 3px 0;${showSapience ? "" : "display:none"}">
       <summary style="cursor:pointer">
         <b>Sapience</b>
@@ -316,7 +316,7 @@
     <!-- Special Abilities (master L10+) -->
     <details class="ifam-card ifam-card-specials" ${showSpecials ? "" : "style=\"display:none\""}
              style="margin-bottom:0.5rem;padding:0.4rem 0.6rem;
-             background:rgba(255,255,255,0.03);border-left:3px solid #d97;
+             background:rgba(var(--overlay-rgb), 0.03);border-left:3px solid #d97;
              border-radius:0 3px 3px 0;${showSpecials ? "" : "display:none"}">
       <summary style="cursor:pointer">
         <b>Special Abilities</b>

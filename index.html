@@ -57,6 +57,12 @@
       '<link rel="stylesheet" href="styles.css?v=' + CACHE_VERSION + '">'
     );
   </script>
+  <script>
+    // Colour theme, applied before first paint so a reload never flashes the
+    // default palette. theme.js owns the attribute and re-validates the key;
+    // this is a per-browser preference, never part of a character save.
+    (function () { try { var t = localStorage.getItem('dnd35-theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {} })();
+  </script>
   <!-- ====================================================================
        Module load telemetry (LoadTracker). Tracks each module <script>'s
        start / done / fail plus the DB, so we KNOW when the sheet is fully
@@ -1213,6 +1219,11 @@
       // char-sheet bug/feature reports (header button). Both persist via
       // SaveBackend to the /api/flags surfaces.
       'review-flags.js', 'sheet-reports.js', 'review-flags-ui.js',
+      // theme.js — colour themes + the 🎨 header button. Its button slots in
+      // beside the 🏠 / ⚑ / 📚 / 🔍 triggers above, so it loads after them
+      // (its DOMContentLoaded listener then runs after theirs). The stored
+      // theme itself is applied earlier, by an inline script in <head>.
+      'theme.js',
       // -- Play-feel test suite (browser-side). Self-gates on
       // `?playfeel=1` in the URL; otherwise this is a near-zero-cost
       // no-op. See tests/playfeel-suite.js for the scenario list.

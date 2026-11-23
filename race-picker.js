@@ -61,7 +61,7 @@
       infoPanel.className = 'race-info';
       infoPanel.style.cssText =
         'grid-column: 1 / -1; padding: 0.5rem; margin-top: 0.25rem; ' +
-        'font-size: 0.85em; color: #ccc; background: rgba(255,255,255,0.04); ' +
+        'font-size: 0.85em; color: var(--gray-ccc); background: rgba(var(--overlay-rgb), 0.04); ' +
         'border-left: 3px solid #6a8a6a; border-radius: 3px; display: none;';
       raceInput.parentElement.parentElement.appendChild(infoPanel);
     }

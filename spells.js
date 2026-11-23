@@ -454,13 +454,13 @@ const Spells = (function () {
         </div>
         <details class="sc-metamagic-ref" style="display:none;
                  margin-bottom:0.5rem;padding:0.4rem 0.6rem;
-                 background:rgba(255,255,255,0.03);
-                 border-left:2px solid #6a8aaa;border-radius:0 3px 3px 0">
-          <summary style="cursor:pointer;font-size:0.9em;color:#cce">
+                 background:rgba(var(--overlay-rgb), 0.03);
+                 border-left:2px solid var(--steel);border-radius:0 3px 3px 0">
+          <summary style="cursor:pointer;font-size:0.9em;color:var(--blue-cce)">
             Metamagic Reference
             <span class="sc-mm-ref-count" style="opacity:0.6"></span>
           </summary>
-          <div class="sc-mm-ref-body" style="margin-top:0.4rem;font-size:0.85em;color:#ccd"></div>
+          <div class="sc-mm-ref-body" style="margin-top:0.4rem;font-size:0.85em;color:var(--slate-ccd)"></div>
           <!-- v2 Phase B: round + day usage trackers. Surfaced inside
                the Reference panel so they share visibility with the
                feat list. The two counters are independent: the round
@@ -469,8 +469,8 @@ const Spells = (function () {
                markers from all Sudden* feats. -->
           <div class="sc-mm-trackers" style="display:none;
                margin-top:0.5rem;padding-top:0.4rem;
-               border-top:1px solid rgba(255,255,255,0.08);
-               font-size:0.85em;color:#ccd;
+               border-top:1px solid rgba(var(--overlay-rgb), 0.08);
+               font-size:0.85em;color:var(--slate-ccd);
                display:flex;flex-wrap:wrap;gap:1rem;align-items:center">
             <label style="display:flex;align-items:center;gap:0.4rem">
               Quickened this round:
@@ -841,7 +841,7 @@ const Spells = (function () {
     const anchor = document.createElement("div");
     anchor.className = "sc-known-row sc-known-row-virtual";
     anchor.dataset.editRowId = row.dataset.editRowId;
-    anchor.style.cssText = "padding:0.3rem;background:rgba(255,255,255,0.02)";
+    anchor.style.cssText = "padding:0.3rem;background:rgba(var(--overlay-rgb), 0.02)";
     anchor.innerHTML =
       `<span style="opacity:0.75;font-size:0.9em">Editing: <b>${escapeAttr(baseName)}</b> ` +
       `<span style="opacity:0.6">(base lvl ${baseLevel})</span></span>`;

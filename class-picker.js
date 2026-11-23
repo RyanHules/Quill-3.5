@@ -1919,8 +1919,8 @@
         b.style.cssText =
           'cursor:pointer; font-size:0.95em; padding:0.1rem 0.5rem; ' +
           'border-radius:3px; color:inherit; ' +
-          'border:1px solid ' + (on ? '#6a8aaa' : '#555') + '; ' +
-          'background:' + (on ? 'rgba(106,138,170,0.35)' : 'transparent') + ';';
+          'border:1px solid ' + (on ? 'var(--steel)' : 'var(--gray-555)') + '; ' +
+          'background:' + (on ? 'rgba(var(--steel-rgb), 0.35)' : 'transparent') + ';';
         b.addEventListener('click', () => { activeSide = s; renderClassList(); });
         selWrap.appendChild(b);
       }
@@ -1947,7 +1947,7 @@
       chip.className = 'mc-class-chip';
       chip.dataset.class = e.className;
       chip.style.cssText =
-        'background:rgba(106,138,170,0.2); padding:0.15rem 0.5rem; ' +
+        'background:rgba(var(--steel-rgb), 0.2); padding:0.15rem 0.5rem; ' +
         'border-radius:3px; font-size:0.85em; ' +
         'display:inline-flex; gap:0.35rem; align-items:center;';
       const txt = document.createElement('span');
@@ -2375,8 +2375,8 @@
     row.style.cssText =
       'flex:1 1 100%; font-size:0.82em; opacity:0.9; ' +
       'display:flex; gap:0.5rem; flex-wrap:wrap; align-items:center; ' +
-      'padding:0.15rem 0.4rem; background:rgba(255,255,255,0.03); ' +
-      'border-left:2px solid #6a8aaa; border-radius:0 3px 3px 0;';
+      'padding:0.15rem 0.4rem; background:rgba(var(--overlay-rgb), 0.03); ' +
+      'border-left:2px solid var(--steel); border-radius:0 3px 3px 0;';
     const label = document.createElement('span');
     label.textContent = `${adv.className} ${adv.level} advances:`;
     label.style.cssText = 'opacity:0.7;';
@@ -2387,7 +2387,7 @@
       if (opts.length < 2) continue;
       const sel = document.createElement('select');
       sel.style.cssText =
-        'background:#1a1f29; color:#eef; border:1px solid #44516a; ' +
+        'background:var(--slate-1a1f29); color:var(--blue-eef); border:1px solid var(--slate-44516a); ' +
         'border-radius:3px; padding:0.05rem 0.3rem; font:inherit; font-size:1em;';
       sel.title = `Which ${t} class should ${adv.className} advance?`;
       for (const o of opts) {
@@ -2417,8 +2417,8 @@
     wrap.className = 'mc-advance-perlevel';
     wrap.style.cssText =
       'flex:1 1 100%; font-size:0.82em; ' +
-      'padding:0.4rem 0.6rem; background:rgba(255,255,255,0.03); ' +
-      'border-left:2px solid #6a8aaa; border-radius:0 3px 3px 0; ' +
+      'padding:0.4rem 0.6rem; background:rgba(var(--overlay-rgb), 0.03); ' +
+      'border-left:2px solid var(--steel); border-radius:0 3px 3px 0; ' +
       'display:grid; grid-template-columns:auto 1fr; gap:0.2rem 0.6rem; ' +
       'align-items:center;';
     const header = document.createElement('div');
@@ -2552,8 +2552,8 @@
     const tag = document.createElement('span');
     tag.style.cssText =
       'display:inline-flex; align-items:center; gap:0.3rem; ' +
-      'padding:0.05rem 0.4rem; background:rgba(106,138,170,0.15); ' +
-      'border:1px dashed #44516a; border-radius:3px;';
+      'padding:0.05rem 0.4rem; background:rgba(var(--steel-rgb), 0.15); ' +
+      'border:1px dashed var(--slate-44516a); border-radius:3px;';
     const autoLabel = document.createElement('span');
     autoLabel.style.cssText = 'opacity:0.7; font-size:0.92em;';
     autoLabel.textContent = 'auto (lower):';
@@ -2562,7 +2562,7 @@
       // Tie — render a small selector for the user's preference.
       const sel = document.createElement('select');
       sel.style.cssText =
-        'background:#1a1f29; color:#eef; border:1px solid #44516a; ' +
+        'background:var(--slate-1a1f29); color:var(--blue-eef); border:1px solid var(--slate-44516a); ' +
         'border-radius:3px; padding:0 0.3rem; font:inherit; font-size:1em;';
       sel.title = 'Tiebreak: which class to advance when both are equal';
       for (const opt of slot.tiedOptions) {

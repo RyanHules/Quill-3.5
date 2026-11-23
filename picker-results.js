@@ -50,9 +50,9 @@
 
   const CHIP_STYLE =
     'display:inline-block; padding:0.18rem 0.5rem; ' +
-    'margin:0.12rem; border:1px solid rgba(255,255,255,0.18); ' +
-    'border-radius:3px; background:rgba(255,255,255,0.04); ' +
-    'color:#cde; cursor:pointer; font-size:0.85em; line-height:1.2; ' +
+    'margin:0.12rem; border:1px solid rgba(var(--overlay-rgb), 0.18); ' +
+    'border-radius:3px; background:rgba(var(--overlay-rgb), 0.04); ' +
+    'color:var(--blue-cde); cursor:pointer; font-size:0.85em; line-height:1.2; ' +
     'font-family:inherit;';
 
   const DEFAULT_CAP = 100;
@@ -61,8 +61,8 @@
   const MORE_CLASS = 'picker-results-more';
   const MORE_STYLE =
     'padding:0.05rem 0.4rem; margin-left:0.15rem; ' +
-    'border:1px solid rgba(255,255,255,0.28); border-radius:3px; ' +
-    'background:rgba(255,255,255,0.06); color:#bdf; cursor:pointer; ' +
+    'border:1px solid rgba(var(--overlay-rgb), 0.28); border-radius:3px; ' +
+    'background:rgba(var(--overlay-rgb), 0.06); color:var(--blue-bdf); cursor:pointer; ' +
     'font-size:0.95em; font-family:inherit; line-height:1.3;';
 
   function moreButton(label, expand) {

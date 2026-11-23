@@ -38,8 +38,8 @@
   const CHIP_STYLE_POS =
     'display:inline-flex; align-items:center; gap:0.25rem; ' +
     'padding:0.1rem 0.4rem; margin:0.1rem; ' +
-    'background:rgba(106,138,170,0.25); ' +
-    'border:1px solid rgba(106,138,170,0.5); border-radius:3px; ' +
+    'background:rgba(var(--steel-rgb), 0.25); ' +
+    'border:1px solid rgba(var(--steel-rgb), 0.5); border-radius:3px; ' +
     'font-size:0.85em; line-height:1.4;';
   // Negated chip — "this tag must NOT match". Red-ish to signal
   // exclusion semantics at a glance.
@@ -52,19 +52,19 @@
   const CHIP_TEXT_STYLE =
     'cursor:pointer; user-select:none;';
   const CHIP_X_STYLE =
-    'background:none; border:none; color:#cde; cursor:pointer; ' +
+    'background:none; border:none; color:var(--blue-cde); cursor:pointer; ' +
     'padding:0 0.15rem; font-size:1em; line-height:1;';
   const MODE_BTN_STYLE =
     'display:inline-block; padding:0.1rem 0.4rem; margin:0.1rem; ' +
-    'background:rgba(255,255,255,0.06); ' +
-    'border:1px solid rgba(255,255,255,0.18); border-radius:3px; ' +
-    'color:#bdf; cursor:pointer; font-size:0.78em; ' +
+    'background:rgba(var(--overlay-rgb), 0.06); ' +
+    'border:1px solid rgba(var(--overlay-rgb), 0.18); border-radius:3px; ' +
+    'color:var(--blue-bdf); cursor:pointer; font-size:0.78em; ' +
     'font-family:inherit; font-weight:bold; user-select:none;';
   const DROPDOWN_STYLE =
     'position:absolute; top:100%; left:0; right:0; z-index:50; ' +
     'max-height:14rem; overflow-y:auto; ' +
-    'background:#1a1f29; border:1px solid #44516a; ' +
-    'border-radius:3px; box-shadow:0 4px 10px rgba(0,0,0,0.4); ' +
+    'background:var(--slate-1a1f29); border:1px solid var(--slate-44516a); ' +
+    'border-radius:3px; box-shadow:0 4px 10px rgba(var(--shadow-rgb), 0.4); ' +
     'margin-top:0.15rem; display:none;';
   const OPTION_STYLE =
     'display:flex; justify-content:space-between; ' +
@@ -101,8 +101,8 @@
     root.style.cssText =
       'position:relative; display:flex; align-items:center; ' +
       'flex-wrap:wrap; gap:0.1rem; padding:0.2rem; ' +
-      'min-height:1.8rem; background:rgba(0,0,0,0.18); ' +
-      'border:1px solid rgba(255,255,255,0.18); border-radius:3px;';
+      'min-height:1.8rem; background:rgba(var(--shadow-rgb), 0.18); ' +
+      'border:1px solid rgba(var(--overlay-rgb), 0.18); border-radius:3px;';
 
     // Mode toggle (AND/OR). Click flips. Hidden when <2 tags selected
     // since the choice is moot.
@@ -210,7 +210,7 @@
       const shown = ordered.slice(0, 30);
       dropdown.innerHTML = shown.map(([name, count], idx) =>
         `<div class="tag-filter-opt" data-name="${escapeHtml(name)}" ` +
-        `style="${OPTION_STYLE}${idx === activeIdx ? ' background:rgba(106,138,170,0.3);' : ''}">` +
+        `style="${OPTION_STYLE}${idx === activeIdx ? ' background:rgba(var(--steel-rgb), 0.3);' : ''}">` +
         `<span>${escapeHtml(name)}</span>` +
         `<span style="opacity:0.6">${count}</span>` +
         `</div>`

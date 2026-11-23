@@ -510,7 +510,7 @@ const Bloodline = (function () {
         + `title="Remove ${escapeHtml(bl.name)}" `
         + `style="margin-left:auto;background:transparent;border:0;color:#b39ddb;`
         + `cursor:pointer;font-size:1.1em;line-height:1">×</button></div>`
-        + `<div style="margin-top:0.3rem;color:#c8a14a;font-style:italic">`
+        + `<div style="margin-top:0.3rem;color:var(--gold);font-style:italic">`
         + `Bloodline details unavailable — the DB isn't loaded, or this `
         + `bloodline's source is hidden by the 📚 / 🏠 filters. The `
         + `selection is saved and ability bonuses re-apply once it's `
@@ -564,7 +564,7 @@ const Bloodline = (function () {
           let status, color;
           if (paid) { status = 'slotted'; color = '#5fbf6f'; }
           else if (due) { status = '⚠ due — 20% XP penalty'; color = '#d9534f'; }
-          else { status = 'not yet due'; color = '#888'; }
+          else { status = 'not yet due'; color = 'var(--gray-888)'; }
           return `<label class="bloodline-slot" style="display:flex;`
             + `align-items:center;gap:0.4rem;padding:0.15rem 0">`
             + `<input type="checkbox" class="bloodline-slot-paid" `

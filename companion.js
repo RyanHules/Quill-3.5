@@ -1638,7 +1638,7 @@ const Companion = (function () {
     }
     el.innerHTML = bits.join(' &nbsp;·&nbsp; ');
     if (typeof info.familiarNote === 'string') {
-      el.innerHTML += `<div style="margin-top:0.3rem;color:#aaa;font-style:italic">` +
+      el.innerHTML += `<div style="margin-top:0.3rem;color:var(--gray-aaa);font-style:italic">` +
         escapeHtml(info.familiarNote) + '</div>';
     }
     el.style.display = '';

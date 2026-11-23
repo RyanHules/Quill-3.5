@@ -172,8 +172,8 @@
     wrap.id = 'soulmeld-browse';
     wrap.style.cssText =
       'margin: 0.5rem 0 1rem; padding: 0.4rem 0.6rem; ' +
-      'background: rgba(255,255,255,0.04); ' +
-      'border: 1px solid rgba(255,255,255,0.12); border-radius: 4px;';
+      'background: rgba(var(--overlay-rgb), 0.04); ' +
+      'border: 1px solid rgba(var(--overlay-rgb), 0.12); border-radius: 4px;';
     wrap.innerHTML = `
       <details>
         <summary style="cursor:pointer; user-select:none; font-weight:600">
@@ -185,7 +185,7 @@
                     align-items:center; flex-wrap:wrap; font-size:0.85em;">
           <label>Chakra:
             <select id="sm-browse-chakra"
-                    style="background:#15171f;color:#eee;border:1px solid #444;
+                    style="background:var(--slate-15171f);color:var(--gray-eee);border:1px solid var(--gray-444);
                            border-radius:3px; padding:0.15rem;">
               <option value="">All</option>
               ${ALL_CHAKRAS.map(c =>
@@ -195,7 +195,7 @@
           </label>
           <label>Class:
             <select id="sm-browse-class"
-                    style="background:#15171f;color:#eee;border:1px solid #444;
+                    style="background:var(--slate-15171f);color:var(--gray-eee);border:1px solid var(--gray-444);
                            border-radius:3px; padding:0.15rem;">
               <option value="">All</option>
               ${SOULMELD_CLASSES.map(c =>
@@ -206,18 +206,18 @@
                  placeholder="Search name or effect text…"
                  title="Searches the whole entry — name, chakra, classes, descriptors and the full effect text. Multiple words all have to match (e.g. &quot;disease&quot;, or &quot;bind fear&quot;)."
                  style="flex:1 1 8rem; min-width:6rem; padding:0.2rem;
-                        background:#15171f;color:#eee;border:1px solid #444;
+                        background:var(--slate-15171f);color:var(--gray-eee);border:1px solid var(--gray-444);
                         border-radius:3px;">
           <button type="button" id="sm-browse-clear"
-                  style="background:transparent;color:#bbb;
-                         border:1px solid #555; border-radius:3px;
+                  style="background:transparent;color:var(--gray-bbb);
+                         border:1px solid var(--gray-555); border-radius:3px;
                          padding:0.15rem 0.5rem; cursor:pointer;
                          font-family:inherit; font-size:inherit">Clear</button>
         </div>
         <div id="sm-browse-results-host" style="margin-top:0.4rem"></div>
         <div id="sm-browse-info"
              style="display:none; margin-top:0.4rem; padding:0.4rem 0.6rem;
-                    background:rgba(0,0,0,0.25); border-radius:4px;
+                    background:rgba(var(--shadow-rgb), 0.25); border-radius:4px;
                     font-size:0.85em; line-height:1.45;"></div>
       </details>
     `;
@@ -288,9 +288,9 @@
     function showInfo(sm) {
       const bits = [];
       bits.push(
-        `<div style="font-weight:600; font-size:1em; color:#cee">` +
+        `<div style="font-weight:600; font-size:1em; color:var(--blue-cee)">` +
         `${escapeHtml(sm.name)} ` +
-        `<span style="color:#888; font-weight:400; font-size:0.85em;">` +
+        `<span style="color:var(--gray-888); font-weight:400; font-size:0.85em;">` +
         `(chakra: ${escapeHtml(sm.chakra || '?')})</span></div>`);
       if (sm.classes_csv) {
         bits.push(`<div><b>Classes:</b> ${escapeHtml(sm.classes_csv)}</div>`);
@@ -332,9 +332,9 @@
           `<button type="button" class="sm-browse-add"
                    data-slot-id="${escapeAttr(slotId)}"
                    data-sm-name="${escapeAttr(sm.name)}"
-                   style="background:rgba(140,180,220,0.15);
-                          border:1px solid rgba(140,180,220,0.4);
-                          color:#bcd; border-radius:3px;
+                   style="background:rgba(var(--blue-8cb4dc-rgb), 0.15);
+                          border:1px solid rgba(var(--blue-8cb4dc-rgb), 0.4);
+                          color:var(--blue-bcd); border-radius:3px;
                           padding:0.15rem 0.5rem; margin:0.1rem;
                           cursor:pointer; font-family:inherit;
                           font-size:0.82em;">→ ${escapeHtml(slotId)}</button>`

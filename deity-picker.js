@@ -67,7 +67,7 @@
       // visually distinct.
       infoPanel.style.cssText =
         'grid-column: 1 / -1; padding: 0.5rem; margin-top: 0.25rem; ' +
-        'font-size: 0.85em; color: #ccc; background: rgba(255,255,255,0.04); ' +
+        'font-size: 0.85em; color: var(--gray-ccc); background: rgba(var(--overlay-rgb), 0.04); ' +
         'border-left: 3px solid #aa8a6a; border-radius: 3px; display: none;';
       // Append after the info-grid (deityInput.parentElement is the
       // grid <div> that wraps the deity-input-row; parentElement of
@@ -328,7 +328,7 @@
     note.className = 'deity-chip-note';
     note.style.cssText =
       'margin-top:0.3rem;font-style:italic;color:' +
-      (warn ? '#c8a14a' : '#7a9') + ';';
+      (warn ? 'var(--gold)' : '#7a9') + ';';
     note.textContent = msg;
     infoPanel.appendChild(note);
     setTimeout(() => note.remove(), 3500);

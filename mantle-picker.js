@@ -150,9 +150,9 @@
       info = document.createElement('div');
       info.className = 'mantle-pick-info dom-pick-info';  // reuse domain info styling
       info.style.cssText =
-        'grid-column: 1 / -1; font-size:0.8em; color:#ccc; ' +
+        'grid-column: 1 / -1; font-size:0.8em; color:var(--gray-ccc); ' +
         'padding:0.25rem 0.5rem; margin-top:0.2rem; ' +
-        'background:rgba(255,255,255,0.03); border-left:2px solid #8a6aaa;';
+        'background:rgba(var(--overlay-rgb), 0.03); border-left:2px solid #8a6aaa;';
       entry.appendChild(info);
     }
     info.innerHTML = renderInfo(m);

@@ -12477,6 +12477,141 @@ test('gestalt: the same class on both sides at the same level warns; a split doe
     'racial Hit Dice rows are not classes');
 });
 
+// ---- tests: colour themes (report rmwsarr50-8hoh) --------------------------
+
+// Evaluate theme.js against a stub <html> + localStorage. `stored` seeds the
+// preference as the <head> script would have found it.
+function loadTheme(stored) {
+  const attrs = {};
+  const store = stored === undefined ? {} : { 'dnd35-theme': stored };
+  // What the <head> inline script does before theme.js runs.
+  if (store['dnd35-theme']) attrs['data-theme'] = store['dnd35-theme'];
+  const events = [];
+  const root = {
+    getAttribute: k => (k in attrs ? attrs[k] : null),
+    setAttribute: (k, v) => { attrs[k] = String(v); },
+    removeAttribute: k => { delete attrs[k]; },
+  };
+  const document = {
+    documentElement: root, readyState: 'complete',
+    querySelector: () => null, getElementById: () => null,  // no header: no button
+    addEventListener() {}, dispatchEvent: e => { events.push(e); return true; },
+  };
+  const localStorage = {
+    getItem: k => (k in store ? store[k] : null),
+    setItem: (k, v) => { store[k] = String(v); },
+    removeItem: k => { delete store[k]; },
+  };
+  function CustomEvent(type, init) { this.type = type; this.detail = init && init.detail; }
+  const window = { addEventListener() {} };
+  const Theme = new Function('window', 'document', 'localStorage', 'CustomEvent',
+    readSource('theme.js') + '\n;return Theme;')(window, document, localStorage, CustomEvent);
+  return { Theme, attrs, store, events, window };
+}
+
+test('theme: Theme.list/get/set behave; default theme is the absence of data-theme', () => {
+  const { Theme, attrs, store, events, window } = loadTheme();
+  for (const fn of ['list', 'get', 'set']) {
+    assert(typeof Theme[fn] === 'function', `theme.js: Theme.${fn} is missing.`);
+  }
+  assert(window.Theme === Theme, 'theme.js must also publish window.Theme.');
+  const keys = Theme.list().map(t => t.key);
+  assert(keys.includes('default') && keys.includes('graphite'),
+    `Theme.list() must include default + graphite (got ${keys.join(', ')}).`);
+  for (const t of Theme.list()) {
+    assert(t.name && Array.isArray(t.swatch) && t.swatch.length,
+      `Theme.list(): "${t.key}" needs a name and swatch colours for the menu.`);
+  }
+  Theme.list()[0].key = 'mutated';
+  assert(Theme.list()[0].key === 'default', 'Theme.list() must return copies.');
+
+  assertEq(Theme.get(), 'default', 'fresh page');
+  assert(!('data-theme' in attrs), 'default theme must not set data-theme.');
+  assertEq(Theme.set('no-such-theme'), false, 'unknown key must be refused');
+  assertEq(Theme.get(), 'default', 'a refused key changes nothing');
+
+  assertEq(Theme.set('graphite'), true, 'set(graphite)');
+  assertEq(attrs['data-theme'], 'graphite', 'set() writes <html data-theme>');
+  assertEq(store['dnd35-theme'], 'graphite', 'set() persists under dnd35-theme');
+  assertEq(Theme.get(), 'graphite', 'get() after set()');
+  assert(events.some(e => e.type === 'theme-changed' && e.detail.key === 'graphite'),
+    'set() must dispatch theme-changed.');
+
+  Theme.set('default');
+  assert(!('data-theme' in attrs), 'back to default removes the attribute.');
+  assert(!('dnd35-theme' in store), 'back to default clears the stored key.');
+});
+
+test('theme: a stored key that names no theme falls back to the default', () => {
+  const { Theme, attrs } = loadTheme('retired-theme');
+  assertEq(Theme.get(), 'default', 'stale stored key');
+  assert(!('data-theme' in attrs),
+    'theme.js must remove a data-theme the <head> script applied for an unknown key.');
+  const ok = loadTheme('graphite');
+  assertEq(ok.Theme.get(), 'graphite', 'a valid stored key survives the reload');
+});
+
+test('theme: every listed theme has a :root[data-theme] block in styles.css', () => {
+  // Comments dropped: the stylesheet's own prose mentions :root[data-theme="..."].
+  const css = readSource('styles.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const { Theme } = loadTheme();
+  for (const { key } of Theme.list()) {
+    if (key === 'default') continue;
+    assert(css.includes(`:root[data-theme="${key}"]`),
+      `styles.css has no :root[data-theme="${key}"] block: picking "${key}" ` +
+      'would silently render the default palette.');
+  }
+  // The reverse: a block nobody can pick is dead weight or a missing entry.
+  for (const m of css.matchAll(/:root\[data-theme="([^"]+)"\]/g)) {
+    assert(Theme.list().some(t => t.key === m[1]),
+      `styles.css styles data-theme="${m[1]}" but theme.js does not list it.`);
+  }
+  // A theme that overrides an accent must override its rgb twin too.
+  for (const m of css.matchAll(/:root\[data-theme="([^"]+)"\]\s*\{([^}]*)\}/g)) {
+    for (const base of ['accent', 'steel', 'gold', 'danger', 'success']) {
+      const solid = new RegExp(`--${base}\\s*:`).test(m[2]);
+      const trip = new RegExp(`--${base}-rgb\\s*:`).test(m[2]);
+      assert(solid === trip,
+        `theme "${m[1]}" overrides ${solid ? `--${base} without --${base}-rgb` : `--${base}-rgb without --${base}`}: ` +
+        'solid uses and alpha tints would disagree.');
+    }
+  }
+});
+
+test('theme: applied before first paint, loaded by the module list', () => {
+  const html = readSource('index.html');
+  const head = html.slice(0, html.indexOf('</head>'));
+  assert(/localStorage\.getItem\(\s*'dnd35-theme'\s*\)/.test(head) &&
+    /setAttribute\(\s*'data-theme'/.test(head),
+    'index.html <head> must apply the stored theme (localStorage dnd35-theme -> ' +
+    'data-theme) before <body> paints, or every reload flashes the default palette.');
+  assert(html.includes("'theme.js'"), 'index.html module loader is missing theme.js.');
+});
+
+test('save: the colour theme is a browser preference, never character data', () => {
+  // The theme lives in localStorage only. If any collectData() picked it up,
+  // loading someone else's character would change YOUR theme, and the DM's
+  // pull of a shared save would too.
+  const offenders = [];
+  const files = fs.readdirSync(ROOT).filter(f => f.endsWith('.js'))
+    .concat(fs.readdirSync(path.join(ROOT, 'homebrew')).filter(f => f.endsWith('.js'))
+      .map(f => 'homebrew/' + f));
+  for (const f of files) {
+    if (f === 'theme.js') continue;
+    const src = readSource(f);
+    if (src.includes('dnd35-theme')) offenders.push(`${f}: mentions the dnd35-theme key`);
+    let at = 0;
+    while ((at = src.indexOf('function collectData(', at)) >= 0) {
+      const body = extractFunctionBody(src.slice(at), 'collectData') || '';
+      if (/\bTheme\.|data-theme|dataset\.theme/.test(body)) {
+        offenders.push(`${f}: collectData reads the theme`);
+      }
+      at += 1;
+    }
+  }
+  assert(offenders.length === 0, 'theme leaked toward a save: ' + offenders.join('; '));
+});
+
 // ---- Report queue round 3 (2026-11-23) --------------------------------------
 
 function loadCharacterHeadless() {
