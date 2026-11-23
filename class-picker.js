@@ -1049,8 +1049,191 @@
   // pickedClasses directly. When gestalt is OFF this returns exactly
   // pickedClasses, so the single-stack path is provably unchanged (every
   // existing advancement test must still pass).
+  //
+  // ── A class on BOTH sides is ONE class (report rmwsaye6v-il8h, 2026-11-23) ──
+  // "Each time he gains a new level, he chooses two classes" (UA, gestalt), and nothing
+  // stops the same class being one of the two at different levels: Wizard on Side A at
+  // character levels 1-3 and on Side B at 4-6 is a 6th-level wizard, whose 4th-6th
+  // wizard levels came on Side B. The same class on both sides at the SAME character
+  // level would be two wizard levels per character level; that is warned about
+  // (gestaltOverlaps), not blocked.
+  //
+  // So classPool() is the CLASSES, one member per class, and a member's `.level` is its
+  // CLASS level. A class held on one side is its entry, untouched. A class held on both
+  // is a view of its Side A entry (classView) whose `.level` is the two entries' total,
+  // and whose every other property, read or written, is the Side A entry's: the advancer
+  // targets and slots, a caster-level ruling, the recorded monster-class extensions. The
+  // Side B entry holds only its levels. Everything that reads classPool() — spell panels,
+  // advancement, class features, initiator / invocation / mystery levels — sees the
+  // class level with no change of its own.
+  //
+  // What counts per CHARACTER level (BAB, saves, Hit Dice, the save file, the chips)
+  // reads the sides themselves, with classSpansOf saying which class levels each entry
+  // holds.
   function classPool() {
+    if (!gestalt) return pickedClasses;
+    const spans = classSpansOf(pickedClasses, pickedClassesB);
+    const out = [];
+    for (const e of pickedClasses.concat(pickedClassesB)) {
+      const s = spans.get(e);
+      if (!s || s.count < 2) out.push(e);
+      else if (s.primary === e) out.push(classView(e));
+    }
+    return out;
+  }
+  // Every ENTRY on the live sides: what a per-entry walk (an unresolved row, a recorded
+  // monster extension) needs. classPool() is the classes.
+  function entryPool() {
     return gestalt ? pickedClasses.concat(pickedClassesB) : pickedClasses;
+  }
+
+  function classKeyOf(e) {
+    return String((e && e.className) || '').trim().toLowerCase();
+  }
+
+  // Which class levels each entry holds. Each side's entries are contiguous blocks of
+  // character levels in array order (expandTrack walks them the same way); a class's
+  // blocks on both sides, taken in character-level order, are its class levels in turn.
+  // Returns Map<entry, { from, to, total, count, primary, side, start, end }>:
+  //   from..to     the class levels this entry holds (1..level for a class on one side)
+  //   total        the class level, all its entries together
+  //   count        how many entries the class has (2 when it is on both sides)
+  //   primary      the entry that speaks for the class: Side A's when it has one, so it
+  //                does not change when a level change reorders the blocks
+  //   start..end   the character levels the entry occupies on its side
+  // A row with no class name never merges with another. Pure over the arrays it is
+  // given, so the replayed history in feat-prereqs and the suite's synthetic sides get
+  // the same answer as the sheet.
+  function classSpansOf(sideA, sideB) {
+    const spans = new Map();
+    const groups = new Map();
+    for (const [side, arr] of [['A', sideA || []], ['B', sideB || []]]) {
+      let at = 1;
+      for (const e of arr) {
+        if (!e) continue;
+        const n = Math.max(0, Number(e.level) || 0);
+        const key = classKeyOf(e) || e;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push({ e, side, n, start: at, end: at + n - 1 });
+        at += n;
+      }
+    }
+    for (const blocks of groups.values()) {
+      const primary = blocks[0].e;   // Side A's blocks were pushed first
+      const ordered = blocks.slice().sort((x, y) =>
+        x.start - y.start || (x.side === y.side ? 0 : (x.side === 'A' ? -1 : 1)));
+      const total = ordered.reduce((s, b) => s + b.n, 0);
+      let before = 0;
+      for (const b of ordered) {
+        spans.set(b.e, { from: before + 1, to: before + b.n, total, count: blocks.length,
+                         primary, side: b.side, start: b.start, end: b.end });
+        before += b.n;
+      }
+    }
+    return spans;
+  }
+  function currentSpans() {
+    return classSpansOf(pickedClasses, gestalt ? pickedClassesB : []);
+  }
+  // The class level of the class this entry belongs to: its own level unless the class
+  // is on both gestalt sides.
+  function classLevelOf(entry) {
+    const s = currentSpans().get(entry);
+    return s ? s.total : (Number(entry && entry.level) || 0);
+  }
+  // A class on both sides, as classPool() hands it out: the Side A entry with `level`
+  // read as the class level. A Proxy rather than a copy, so a write (an advancer's
+  // target, a slot allocation, a caster-level ruling) lands on the entry that is saved.
+  // One view per entry, so a member compares equal to itself across calls.
+  const _classViews = new WeakMap();
+  function classView(entry) {
+    let v = _classViews.get(entry);
+    if (!v) {
+      v = new Proxy(entry, {
+        get: (t, k) => (k === 'level' ? classLevelOf(t) : t[k]),
+      });
+      _classViews.set(entry, v);
+    }
+    return v;
+  }
+  // The classPool() member an entry belongs to (its class's view when the class is on
+  // both sides), or the entry itself when it is not in the pool.
+  function poolMember(entry) {
+    if (!entry) return entry;
+    const k = classKeyOf(entry);
+    return classPool().find(e => e === entry || (k && classKeyOf(e) === k)) || entry;
+  }
+  // One row per class, at its class level, for the class-FEATURE readers (bonus feats,
+  // feature bonuses, fast movement, soulmeld capacity, the level-stacking feats). These
+  // have always read Side B whether or not gestalt is on, and still do; with gestalt on
+  // a class on both sides is one row (classPool), and with it off the two arrays are not
+  // merged and the higher level wins, as before.
+  function featureClasses() {
+    const byName = new Map();
+    for (const e of classPool().concat(gestalt ? [] : pickedClassesB)) {
+      if (!e || !e.className) continue;
+      const k = classKeyOf(e);
+      const prev = byName.get(k);
+      if (!prev || (Number(e.level) || 0) > (Number(prev.level) || 0)) byName.set(k, e);
+    }
+    return [...byName.values()];
+  }
+
+  // Names of the classes that have an entry on each side, gestalt on or off: what
+  // switching gestalt changes the class level of.
+  function classesOnBothSides() {
+    const b = new Set(pickedClassesB.map(classKeyOf).filter(Boolean));
+    return pickedClasses.filter(e => !e.racialHD && b.has(classKeyOf(e)))
+      .map(e => e.className);
+  }
+
+  // The same class, or two versions of one class (variant_of), on both sides at the
+  // same character level. UA allows neither: two classes per level, never two versions
+  // of the same class. A warning, never a block: which one the player meant is theirs
+  // to say. Returns [{ a, b, from, to, variant }] in character levels.
+  function gestaltOverlaps(sideA = pickedClasses, sideB = pickedClassesB) {
+    const blocks = (arr) => {
+      let at = 1;
+      const out = [];
+      for (const e of (arr || [])) {
+        const n = Math.max(0, Number(e && e.level) || 0);
+        if (n && e && !e.racialHD) out.push({ e, start: at, end: at + n - 1 });
+        at += n;
+      }
+      return out;
+    };
+    const eq = (x, y) => !!x && !!y && String(x).toLowerCase() === String(y).toLowerCase();
+    const found = [];
+    for (const x of blocks(sideA)) {
+      for (const y of blocks(sideB)) {
+        const from = Math.max(x.start, y.start), to = Math.min(x.end, y.end);
+        if (from > to) continue;
+        const same = !!classKeyOf(x.e) && classKeyOf(x.e) === classKeyOf(y.e);
+        let variant = false;
+        if (!same) {
+          const bx = variantBaseOf(x.e.className), by = variantBaseOf(y.e.className);
+          variant = eq(bx, y.e.className) || eq(by, x.e.className) || (!!bx && eq(bx, by));
+        }
+        if (same || variant) {
+          found.push({ a: x.e.className, b: y.e.className, from, to, variant });
+        }
+      }
+    }
+    return found;
+  }
+
+  // What a chip and the Class & Level box call an entry: "Wizard 3", and for a class on
+  // both sides the class levels it holds as well, "Wizard 3 (4–6)".
+  function entryLabel(e, spans) {
+    const s = spans && spans.get(e);
+    const base = `${e.className} ${e.level}`;
+    if (!s || s.count < 2 || s.to < s.from) return base;
+    return `${base} (${s.from === s.to ? ordinal(s.from) : `${s.from}–${s.to}`})`;
+  }
+  function ordinal(n) {
+    const v = n % 100;
+    const suf = (v >= 11 && v <= 13) ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+    return `${n}${suf}`;
   }
   // Total CHARACTER level. Gestalt sides are PARALLEL, not additive, so the
   // character level is max(ΣA, ΣB), NOT their sum. Used by the initiator-level
@@ -1075,7 +1258,8 @@
   // (Ryan, report rmtk6jub4-ftbz). Subtracted rather than summed so a typed #char-level
   // still counts everywhere it did.
   function levelsWithoutHitDice(sideA = pickedClasses, sideB = gestalt ? pickedClassesB : []) {
-    const a = expandTrack(sideA), b = expandTrack(sideB);
+    const spans = classSpansOf(sideA, sideB);
+    const a = expandTrack(sideA, spans), b = expandTrack(sideB, spans);
     const dead = (cat) => !cat || !('bab' in cat);
     let n = 0;
     for (let i = 0; i < Math.max(a.length, b.length); i++) {
@@ -1111,8 +1295,28 @@
     // (a stale 'B' would silently route the next character's first class to
     // Side B).
     activeSide = 'A';
+    afterGestaltToggle();
+  }
+  // Switching gestalt moves the class level of every class held on both sides (Side B
+  // stops counting, or starts again), so those classes are brought to their new level
+  // the way a level change would bring them. A class on one side only is untouched.
+  function afterGestaltToggle() {
+    syncClassStamps();
+    syncSplitMonsterExtensions();
     applyAggregatesToSheet();
+    const both = classesOnBothSides();
+    if (both.length) {
+      for (const n of both) resyncClassLevel(n);
+      refreshAllSpellTabs();
+    }
     renderClassList();
+  }
+  // ClassPicker.getClasses: one plain row per class at its class level (classPool).
+  function apiGetClasses() {
+    return classPool().map(e => ({
+      className: e.className, classId: e.classId, level: e.level,
+      source: e.source, racialHD: !!e.racialHD,
+    }));
   }
   function apiSetActiveSide(s) {
     activeSide = (s === 'B' ? 'B' : 'A');
@@ -1246,14 +1450,27 @@
   // What the printed tables say beyond the formulas: a handful of cells across the DB,
   // listed in test_pickers. Without this they are one off the book, or in Survivor's
   // case a whole progression off. The printed number wins (Ryan, 2026-10-31).
-  function printedOffsets(entries, epicPerEntry) {
+  // `spans` (classSpansOf) places an entry within its class: a gestalt class's Side B
+  // entry holding wizard levels 4-6 reads the table from 4th to 6th, so what it adds is
+  // the offset at 6th less the offset at 3rd, and the class's entries together add the
+  // offset at its class level. Without spans every entry starts at 1st, as before.
+  function printedOffsets(entries, epicPerEntry, spans) {
     const off = { bab: 0, fort: 0, ref: 0, will: 0 };
     for (const e of (entries || [])) {
       const pool = monsterPool(e);
       const epicN = (epicPerEntry && epicPerEntry.get(e)) || 0;
-      const o = pool ? pool.at(e.level).offset : ordinaryOffset(e, (e.level || 0) - epicN);
-      if (!o) continue;
-      off.bab += o.bab; off.fort += o.fort; off.ref += o.ref; off.will += o.will;
+      const s = spans && spans.get(e);
+      const from = s ? s.from : 1;
+      const to = s ? s.to : (e.level || 0);
+      const at = (lvl) => (lvl < 1 ? null
+        : pool ? pool.at(lvl).offset : ordinaryOffset(e, lvl));
+      const hi = pool ? at(to) : at(Math.max(from - 1, to - epicN));
+      if (!hi) continue;
+      const lo = from > 1 ? at(from - 1) : null;
+      off.bab  += hi.bab  - (lo ? lo.bab  : 0);
+      off.fort += hi.fort - (lo ? lo.fort : 0);
+      off.ref  += hi.ref  - (lo ? lo.ref  : 0);
+      off.will += hi.will - (lo ? lo.will : 0);
     }
     return off;
   }
@@ -1276,16 +1493,18 @@
   // The epic attack bonus does not add attacks (L483-484): character.js counts
   // iterative attacks without it (epicBonuses).
   const EPIC_AFTER = 20;
-  function epicSplit(entries) {
+  function epicSplit(entries, spans) {
     const perEntry = new Map();
     let pos = 0, attack = 0, save = 0;
     for (const e of (entries || [])) {
       const pool = monsterPool(e);
       const replaced = fractionalDieReplaced(pool, entries);
       const creature = !!(e.racialHD || pool);
+      // A monster class's Side B entry holding its levels 4-6 asks the table about 4-6.
+      const before = ((spans && spans.get(e)) || { from: 1 }).from - 1;
       let n = 0;
       for (let i = 1; i <= (e.level || 0); i++) {
-        if (replaced || (pool && !pool.at(i).gained)) continue;
+        if (replaced || (pool && !pool.at(before + i).gained)) continue;
         pos++;
         if (pos > EPIC_AFTER && !creature) {
           n++;
@@ -1306,11 +1525,15 @@
   // racial class granted, and #char-level (which XP reads) said 7 (report
   // r-racial-class-levels). Standard levels beyond those granted count as usual.
   // An older DB without the column folds nothing, as before.
-  function racialClassStandingOf(track) {
+  // `spans`: a racial class on both gestalt sides reads its table at the class level its
+  // entry reaches (classSpansOf), not at the entry's own count.
+  function racialClassStandingOf(track, spans) {
     const racial = (track || []).find(e => { const p = monsterPool(e); return p && p.racial; });
     if (!racial) return null;
     const table = fetchClassTable(racial.classId);
-    const row = table.find(r => r && Number(r.level) === Number(racial.level));
+    const span = spans && spans.get(racial);
+    const racialLevel = span ? span.to : racial.level;
+    const row = table.find(r => r && Number(r.level) === Number(racialLevel));
     const granted = (row && Number.isInteger(row.class_level)) ? row.class_level : null;
     const standard = track
       .filter(e => e !== racial && !e.racialHD && !monsterPool(e))
@@ -1318,7 +1541,7 @@
     const srRow = table.find(r => r && /spell resistance/i.test(String(r.special || '')));
     return {
       name: racial.className,
-      racialLevel: racial.level,
+      racialLevel,
       granted,
       standard,
       folded: granted == null ? 0 : Math.min(granted, standard),
@@ -1330,7 +1553,15 @@
   }
   function racialClassStanding() {
     if (gestalt) {
-      return racialClassStandingOf(pickedClasses) || racialClassStandingOf(pickedClassesB);
+      const spans = currentSpans();
+      const a = racialClassStandingOf(pickedClasses, spans);
+      const b = racialClassStandingOf(pickedClassesB, spans);
+      // The same racial class on both sides is one class: the side that reaches the
+      // higher class level speaks for it.
+      if (a && b && classKeyOf({ className: a.name }) === classKeyOf({ className: b.name })) {
+        return b.racialLevel > a.racialLevel ? b : a;
+      }
+      return a || b;
     }
     return racialClassStandingOf(pickedClasses);
   }
@@ -1341,7 +1572,7 @@
     return { attack: t.epicAttack || 0, save: t.epicSave || 0 };
   }
 
-  function levelGroups(entries, epicPerEntry) {
+  function levelGroups(entries, epicPerEntry, spans) {
     const g = {
       bab:  { good: 0, avg: 0, poor: 0 },
       fort: { good: 0, poor: 0 },
@@ -1350,8 +1581,12 @@
     };
     for (const e of entries) {
       const pool = monsterPool(e);
+      // A monster class's entry counts the Hit Dice ITS class levels add: a Side B entry
+      // holding levels 4-6 adds the Hit Dice at 6th less those at 3rd.
+      const s = spans && spans.get(e);
       const lvl = !pool ? e.level - ((epicPerEntry && epicPerEntry.get(e)) || 0)
         : fractionalDieReplaced(pool, entries) ? 0
+        : s ? pool.at(s.to).hd - pool.at(s.from - 1).hd
         : pool.at(e.level).hd;
       const p = progFor(e);
       const bc = babCategory(p.bab);   if (bc) g.bab[bc] += lvl;
@@ -1410,14 +1645,17 @@
     return { bab, fort, ref, will };
   }
 
-  function aggregateTotals(entries) {
+  // `spans` (optional, classSpansOf over both gestalt sides): where each entry sits in
+  // its class, for one side's own numbers inside gestaltTotals. Absent, every entry
+  // starts at its class's 1st level, which is all a single track can hold.
+  function aggregateTotals(entries, spans) {
     let lvl = 0;
     for (const e of entries) lvl += e.level;
-    const epic = epicSplit(entries);
-    const g = levelGroups(entries, epic.perEntry);
+    const epic = epicSplit(entries, spans);
+    const g = levelGroups(entries, epic.perEntry, spans);
     const t = totalsFromGroups(g, useFractional);
-    const o = printedOffsets(entries, epic.perEntry);
-    const rc = racialClassStandingOf(entries);
+    const o = printedOffsets(entries, epic.perEntry, spans);
+    const rc = racialClassStandingOf(entries, spans);
     return { bab: t.bab + o.bab + epic.attack, fort: t.fort + o.fort + epic.save,
              ref: t.ref + o.ref + epic.save, will: t.will + o.will + epic.save,
              lvl: lvl - (rc ? rc.folded : 0),
@@ -1434,7 +1672,10 @@
   // `betterCat` ranks none BELOW poor so the per-level max falls through to the
   // live side (max(present, null) = present): UA says to choose the better
   // progression from the two classes, and a dead level has none to offer.
-  function expandTrack(entries) {
+  // `spans` (classSpansOf): which class levels each entry holds. A monster class on both
+  // sides grants Hit Dice by its CLASS level, so the Side B entry holding its levels 4-6
+  // asks the table about 4-6, not 1-3.
+  function expandTrack(entries, spans) {
     const out = [];
     for (const e of (entries || [])) {
       const p = progFor(e);          // ACF save overrides apply on both tracks
@@ -1448,9 +1689,10 @@
         creature: !!(e.racialHD || pool),
       };
       const replaced = fractionalDieReplaced(pool, entries);
+      const from = ((spans && spans.get(e)) || { from: 1 }).from;
       const n = e.level || 0;
       for (let i = 0; i < n; i++) {
-        out.push(replaced || (pool && !pool.at(i + 1).gained) ? {} : cat);
+        out.push(replaced || (pool && !pool.at(from + i).gained) ? {} : cat);
       }
     }
     return out;
@@ -1470,8 +1712,13 @@
   // per-level categories and run the pooled formula once, a continuous good
   // save yields a SINGLE +2 base (no GitP "+2 per class" double-dip).
   // lvl = max(ΣA, ΣB) — legal gestalt keeps the sides equal; we don't sum.
+  // A class on both sides (Wizard at 1-3 on A, 4-6 on B) changes nothing here for an
+  // ordinary class, whose progression is the same at every level: the walk is already
+  // per character level. It matters for a monster class, whose Hit Dice fall on given
+  // CLASS levels, hence the spans.
   function gestaltTotals(sideA, sideB) {
-    const ea = expandTrack(sideA), eb = expandTrack(sideB);
+    const spans = classSpansOf(sideA, sideB);
+    const ea = expandTrack(sideA, spans), eb = expandTrack(sideB, spans);
     const n = Math.max(ea.length, eb.length);
     const g = {
       bab:  { good: 0, avg: 0, poor: 0 },
@@ -1497,24 +1744,24 @@
     }
     const t = totalsFromGroups(g, useFractional);
     t.bab += epicAttack; t.fort += epicSave; t.ref += epicSave; t.will += epicSave;
-    const epicOf = (side) => epicSplit(side).perEntry;
+    const epicOf = (side) => epicSplit(side, spans).perEntry;
     if (ea.length && eb.length) {
       // A printed number above the formula is still that side's number, and UA
       // says to take the better: Minotaur 2 // Wizard 2 keeps its printed Fort +1.
       // A number BELOW the formula (Mohrg 11) gives way to the synthesis.
       for (const side of [sideA, sideB]) {
-        const o = printedOffsets(side, epicOf(side));
+        const o = printedOffsets(side, epicOf(side), spans);
         for (const k of ['bab', 'fort', 'ref', 'will']) {
-          if (o[k] > 0) t[k] = Math.max(t[k], aggregateTotals(side)[k]);
+          if (o[k] > 0) t[k] = Math.max(t[k], aggregateTotals(side, spans)[k]);
         }
       }
     } else {
       const both = (sideA || []).concat(sideB || []);
-      const o = printedOffsets(both, epicOf(both));
+      const o = printedOffsets(both, epicOf(both), spans);
       for (const k of ['bab', 'fort', 'ref', 'will']) t[k] += o[k];
     }
-    const foldA = racialClassStandingOf(sideA || []);
-    const foldB = racialClassStandingOf(sideB || []);
+    const foldA = racialClassStandingOf(sideA || [], spans);
+    const foldB = racialClassStandingOf(sideB || [], spans);
     return { bab: t.bab, fort: t.fort, ref: t.ref, will: t.will,
              lvl: Math.max(ea.length - (foldA ? foldA.folded : 0),
                            eb.length - (foldB ? foldB.folded : 0)),
@@ -1529,7 +1776,7 @@
     // typed number (Ryan, 2026-10-31: a real discrepancy belongs in a value of its own,
     // not in these fields). The exception is a class the DB could not resolve: it adds
     // nothing here, so writing would drop its levels and the next Save would keep the loss.
-    if (!classPool().some(e => e._unhydrated)) {
+    if (!entryPool().some(e => e._unhydrated)) {
       setNumeric('bab-1',     totals.bab);
       setNumeric('fort-base', totals.fort);
       setNumeric('ref-base',  totals.ref);
@@ -1542,7 +1789,10 @@
     // (= slots taken in its tracker); empty until ≥1 slot is taken.
     const ta = document.getElementById('char-class');
     if (ta) {
-      const fmt = (arr) => arr.map(e => `${e.className} ${e.level}`).join(' / ');
+      // A class on both gestalt sides names the class levels each entry holds:
+      // "Wizard 3 (1–3) / Fighter 3 // Rogue 3 / Wizard 3 (4–6)" (entryLabel).
+      const spans = currentSpans();
+      const fmt = (arr) => arr.map(e => entryLabel(e, spans)).join(' / ');
       // Gestalt notation: the two sides joined by " // " (e.g.
       // "Fighter 5 / Rogue 5 // Wizard 10"). Non-gestalt is just Side A.
       let classStr = fmt(pickedClasses);
@@ -1615,8 +1865,7 @@
     gInput.addEventListener('change', () => {
       gestalt = gInput.checked;
       activeSide = 'A';   // reset on any toggle (see apiSetGestalt)
-      applyAggregatesToSheet();
-      renderClassList();
+      afterGestaltToggle();
       if (typeof window.recalcAll === 'function') {
         try { window.recalcAll(); } catch (e) { /* non-fatal */ }
       }
@@ -1692,6 +1941,7 @@
     listEl.appendChild(label);
 
     const custByClass = collectCustomizationsByClass();
+    const spans = currentSpans();
     for (const e of entries) {
       const chip = document.createElement('span');
       chip.className = 'mc-class-chip';
@@ -1701,7 +1951,16 @@
         'border-radius:3px; font-size:0.85em; ' +
         'display:inline-flex; gap:0.35rem; align-items:center;';
       const txt = document.createElement('span');
-      txt.textContent = `${e.className} ${e.level}`;
+      txt.textContent = entryLabel(e, spans);
+      // A class on both sides: say which of its levels this chip holds and what the
+      // class level comes to.
+      const span = spans.get(e);
+      if (span && span.count > 1) {
+        chip.dataset.classLevels = `${span.from}-${span.to}`;
+        chip.title = `${e.className} levels ${span.from}–${span.to} of ${span.total} ` +
+          `(${e.className} ${span.total} across both sides; character levels ` +
+          `${span.start}–${span.end} on Side ${span.side}).`;
+      }
       chip.appendChild(txt);
       const custs = custByClass.get(e.className.toLowerCase()) || [];
       for (const c of custs) {
@@ -1780,6 +2039,24 @@
         note.textContent =
           `⚠ Sides uneven (A=${t.lenA}, B=${t.lenB}). Legal gestalt keeps ` +
           `both sides at the same level; stats use the higher (${t.lvl}).`;
+        listB.appendChild(note);
+      }
+      // Same style as the uneven-sides note: a warning, not a correction. The class
+      // levels still add up (classSpansOf), so the numbers stay what the player picked.
+      for (const o of gestaltOverlaps()) {
+        const note = document.createElement('span');
+        note.className = 'mc-gestalt-overlap';
+        note.style.cssText =
+          'flex:1 1 100%; font-size:0.8em; color:#c9a85a; ' +
+          'padding:0.15rem 0.3rem;';
+        const at = o.from === o.to
+          ? `character level ${o.from}` : `character levels ${o.from}–${o.to}`;
+        note.textContent = o.variant
+          ? `⚠ ${o.a} and ${o.b} are versions of one class, on both sides at ${at}. ` +
+            `A gestalt character can't combine two versions of the same class (UA p.72).`
+          : `⚠ ${o.a} is on both sides at ${at}. A gestalt character takes two ` +
+            `different classes at each level (UA p.72); this counts two ${o.a} levels ` +
+            `per character level.`;
         listB.appendChild(note);
       }
     }
@@ -2367,9 +2644,11 @@
     // Drop advances pointing at the removed class so the chip-list and
     // refreshAllSpellTabs no longer try to advance a class that's gone.
     // Both sides' entries are scanned (advances live on whichever side
-    // carries the advancing PrC).
+    // carries the advancing PrC). Not when the other side still holds the
+    // class: it is not gone, and clearing the target would let the next
+    // refresh hand the advancement to some other class.
     const removedKey = className.toLowerCase();
-    for (const e of pickedClasses.concat(pickedClassesB)) {
+    for (const e of (stillGranted ? [] : pickedClasses.concat(pickedClassesB))) {
       if (e.advancesTargets) {
         e.advancesTargets = e.advancesTargets.map(t =>
           t && t.toLowerCase() === removedKey ? null : t);
@@ -2422,9 +2701,25 @@
     // applyMonsterClassExtensions on the original apply; no-op for
     // non-monster classes. Keyed to the removed ENTRY, so always runs.
     removeMonsterClassExtensions(removed);
+    // A class the other gestalt side still holds keeps its starting racial
+    // package: applied once for the class, it passes to the entry that remains
+    // rather than being taken back.
+    const heir = stillGranted ? otherArr[findClassEntry(className, otherArr)] : null;
+    if (heir && removed.monsterRacial && !heir.monsterRacial) {
+      heir.monsterRacial = removed.monsterRacial;
+      delete removed.monsterRacial;
+    }
     // …and the starting racial package (racial ability adjustments, plus the
     // descriptive fields we set — only those still marked as ours).
     removeMonsterClassRacialTraits(removed);
+    if (stillGranted) {
+      // Its class level just fell to the levels the other side holds: re-stamp
+      // its advancement, hand its monster-class extensions to the entry that
+      // remains, and bring its features and Spells sub-tab down to that level.
+      syncClassStamps();
+      syncSplitMonsterExtensions([className]);
+      resyncClassLevel(className);
+    }
     reconcileCurrentClassSkills();
     applyAggregatesToSheet();
     refreshAllSpellTabs();
@@ -2811,6 +3106,10 @@
       if (data && Array.isArray(data._multiclassB)) {
         for (const stub of data._multiclassB) pickedClassesB.push(hydrateStub(stub));
       }
+      // A class on both gestalt sides advances by its class level: bring the Side A
+      // entry's advancement stamps there (a save written since already holds them, and
+      // this re-derives the same values). Model only; no field is written on load.
+      syncClassStamps();
       renderClassList();
       // Save-stability: restore `data-from-class` markers stamped by
       // setIfEmpty during the original session. The field values are
@@ -2991,6 +3290,7 @@
     if (changed) {
       console.log(`[class-picker] re-hydrated ${changed} class entr` +
                   `${changed === 1 ? 'y' : 'ies'} after DB ready`);
+      syncClassStamps();
       renderClassList();
     }
   }
@@ -3197,7 +3497,24 @@
     return rule.base + (pool ? pool.at(held).hd : held);
   }
 
-  function getMonsterClassExtensions(classId, atLevel) {
+  // `forEntry` (optional): the entry the extensions are for. A monster class on both
+  // gestalt sides is one class, so ONE entry carries its extensions at its class level —
+  // the Side A entry, which speaks for the class (classSpansOf) — and the Side B entry
+  // carries a recorded nothing. Splitting the extensions by level range instead would
+  // break the overlap rule (Dragonfire Adept's Scales use the higher of two numbers,
+  // which a difference of two numbers cannot express). The record of nothing matters:
+  // an entry with no record at all is inferred to have written its overlap value
+  // (unrecordedOverlapNA), which would count the Scales twice.
+  function getMonsterClassExtensions(classId, atLevel, forEntry) {
+    if (forEntry) {
+      const s = currentSpans().get(forEntry);
+      if (s && s.count > 1) {
+        const whole = getMonsterClassExtensions(classId, s.total);
+        if (!whole || s.primary === forEntry) return whole;
+        return { abilityMods: {}, naturalArmor: 0, size: null, racialHD: 0,
+                 spellResistance: null, naStacking: whole.naStacking };
+      }
+    }
     const table = fetchClassTable(classId);
     if (!table.length) return null;
     // A class is "monster-flavored" if any row carries the SS-style
@@ -3300,7 +3617,7 @@
   // `prevLevel` is the replaced entry's level, used only when that entry
   // recorded nothing (see unrecordedOverlapNA).
   function applyMonsterClassExtensions(entry, prevExt, prevLevel) {
-    const ext = getMonsterClassExtensions(entry.classId, entry.level);
+    const ext = getMonsterClassExtensions(entry.classId, entry.level, entry);
     if (!ext) return;
     entry.monsterExt = ext;
     // Ability mods → Template column (matches template-picker's
@@ -3365,6 +3682,33 @@
     // the other still granted SR (report r-sr-two-sources). Character's
     // syncSpellResistance now pulls ext.spellResistance for every class
     // (via spellResistanceAt) plus the race's, and keeps the best.
+  }
+
+  // Re-own the extensions of every monster class held on both gestalt sides (and of any
+  // class named in `alsoNames`: one that just stopped being on both). Each entry moves
+  // from what it recorded to what it should carry now (getMonsterClassExtensions with
+  // the entry): the Side A entry everything at the class level, the Side B entry
+  // nothing, or each entry its own levels again once the class is on one side. A class
+  // never held on both sides is not touched, so this changes nothing for anyone else.
+  // Writes fields, so it runs on a class change or a gestalt switch, never on load.
+  function syncSplitMonsterExtensions(alsoNames) {
+    const names = new Set(classesOnBothSides().map(n => n.toLowerCase()));
+    for (const n of (alsoNames || [])) names.add(String(n).toLowerCase());
+    if (!names.size) return;
+    const spans = currentSpans();
+    const same = (a, b) => !!a && !!b
+      && (a.naturalArmor || 0) === (b.naturalArmor || 0)
+      && (a.size || null) === (b.size || null)
+      && ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'].every(ab =>
+        ((a.abilityMods || {})[ab] || 0) === ((b.abilityMods || {})[ab] || 0));
+    for (const e of pickedClasses.concat(pickedClassesB)) {
+      if (!e || !names.has(classKeyOf(e))) continue;
+      if (!e.classId || e.racialHD || e._unhydrated) continue;
+      if (!spans.has(e)) continue;          // Side B while gestalt is off: inert
+      const want = getMonsterClassExtensions(e.classId, e.level, e);
+      if (!want || same(e.monsterExt, want)) continue;
+      applyMonsterClassExtensions(e, e.monsterExt, e.level);
+    }
   }
 
   // Size → #char-size when this class owns it already, the field is at its default, or
@@ -5116,8 +5460,14 @@
       ? Feats.hasFeat : null;
     if (!hasFeat) return empty;
     // The class being previewed counts at the level being previewed, even if
-    // it isn't applied yet — so the preview answers "what would I get?".
-    const levels = [...pickedClasses, ...pickedClassesB]
+    // it isn't applied yet — so the preview answers "what would I get?". It
+    // replaces what the sheet holds for that class (resolve keeps the higher
+    // of two rows, so leaving the old row in hid a lowered preview), and
+    // `level` is already its class level (previewClassLevel). Every other
+    // class counts at its class level, one row each (featureClasses).
+    const previewKey = String(cls.class).toLowerCase();
+    const levels = featureClasses()
+      .filter(e => classKeyOf(e) !== previewKey)
       .map(e => ({ className: e.className, level: e.level }));
     levels.push({ className: cls.class, level: Number(level) || 0 });
     const grants = ClassLevelStacking.resolve(levels, hasFeat)
@@ -5160,14 +5510,28 @@
     return { map: out, additions };
   }
 
+  // The class level an Apply would give: the levels typed, plus, on a gestalt
+  // character, the class's levels on the OTHER side (Apply replaces this side's
+  // entry for the class, so this side's current levels are not added). Wizard 3
+  // typed for Side B beside Side A's Wizard 3 previews a 6th-level wizard.
+  function previewClassLevel(className, level) {
+    if (!gestalt) return level;
+    const other = activeSide === 'B' ? pickedClasses : pickedClassesB;
+    const k = String(className || '').toLowerCase();
+    return level + other.filter(e => classKeyOf(e) === k)
+      .reduce((n, e) => n + (Number(e.level) || 0), 0);
+  }
+
   function updatePreview(panel, typedName, levelStr) {
     const cls = lookupClass(typedName);
-    const level = parseInt(levelStr, 10);
-    if (!cls || !level || level < 1) {
+    const typed = parseInt(levelStr, 10);
+    if (!cls || !typed || typed < 1) {
       panel.style.display = 'none';
       panel.innerHTML = '';
       return;
     }
+    // Everything below reads the class at its CLASS level (previewClassLevel).
+    const level = previewClassLevel(cls.class, typed);
     const lvlRow = levelData(cls.class_id, level);
 
     // A monster class's labels say nothing about its numbers; its table does. An
@@ -5185,7 +5549,14 @@
     const will = printed ? printed.will : saveAt(cls.will_progression, level) + off.will;
 
     const bits = [];
-    bits.push(`<b>${escapeHtml(cls.class)} ${level}</b>` +
+    // A gestalt class whose levels on the other side add to these says so: the
+    // numbers below are the class's at that class level.
+    const otherSide = activeSide === 'B' ? 'A' : 'B';
+    const joined = level !== typed
+      ? ` <span class="mc-preview-class-level" style="opacity:.8">→ ${escapeHtml(cls.class)} ` +
+        `${level} with Side ${otherSide}'s ${level - typed}</span>`
+      : '';
+    bits.push(`<b>${escapeHtml(cls.class)} ${typed}</b>${joined}` +
       ` <span style="opacity:.7">(${escapeHtml(cls.version || '?')})</span>`);
     // PrC requirements — pull from the entry data and render via
     // Lookup with the Feats sub-field as clickable pills. Goes first
@@ -5393,6 +5764,220 @@
     panel.style.display = 'block';
   }
 
+  // The advancement an entry carries — which levels of which pillar (spell / psionic,
+  // invocation, mystery) it advances — computed at `level`, with the player's choices
+  // carried over from `prev` (the entry it replaces, or the entry itself when it is
+  // re-stamped). `level` is the CLASS level: a gestalt class on both sides advances by
+  // all its levels, through the entry that speaks for it (classSpansOf). Writes onto
+  // `entry`, which may be that class's view (classView); its writes land on the entry.
+  const ADVANCEMENT_STAMP_KEYS = [
+    'advancesTypes', 'advancesLevels', 'advancingLevels', 'advancesOneOf',
+    'perLevelChoice', 'perLevelAuto', 'autoAdvanceLowerLevels', 'requiresStyles',
+    'allowsMultiAdvance', 'advancementSlots', 'advancesTargets',
+    'invocationAdvancesLevels', 'invocationAdvancingLevels', 'invocationAdvancesTarget',
+    'mysteryAdvancesLevels', 'mysteryAdvancingLevels', 'mysteryAdvancesTarget',
+  ];
+  function stampAdvancement(entry, level, prev) {
+    // Read the choices first: `prev` may be `entry` itself, cleared just below.
+    const kept = prev ? {
+      advancesTargets: prev.advancesTargets,
+      perLevelChoice: prev.perLevelChoice,
+      perLevelAuto: prev.perLevelAuto,
+      advancementSlots: prev.advancementSlots,
+      invocationAdvancesTarget: prev.invocationAdvancesTarget,
+      mysteryAdvancesTarget: prev.mysteryAdvancesTarget,
+    } : null;
+    for (const k of ADVANCEMENT_STAMP_KEYS) delete entry[k];
+    // Detect "+1 caster level of existing X spellcasting class" PrCs.
+    const adv = detectSpellAdvancement(entry.className, entry.classId, level);
+    if (adv) {
+      entry.advancesTypes = adv.types;
+      entry.advancesLevels = adv.levels;
+      // Carried for EVERY advancer, not just the pre-declared per-level ones:
+      // refreshAdvanceTargets promotes a classic advancer to per-level
+      // allocation once a second eligible target appears, and it cannot do
+      // that without knowing which PrC levels advance.
+      if (adv.advancingLevels) entry.advancingLevels = adv.advancingLevels;
+      // One-of advancer: advancesTypes is ['any'] and this narrows it.
+      if (adv.oneOf) entry.advancesOneOf = adv.oneOf;
+      if (adv.perLevelChoice) {
+        // Mark the entry so the UI renders per-level pickers and
+        // effectiveSpellLevel routes to advancementSlots.
+        entry.perLevelChoice = true;
+        entry.autoAdvanceLowerLevels = adv.autoAdvanceLowerLevels || [];
+        entry.requiresStyles = adv.requiresStyles;
+        entry.allowsMultiAdvance = adv.allowsMultiAdvance;
+      }
+    }
+    // ToB maneuver-advancement (RKV / JPM / MoN) needs no per-entry
+    // stamping — effectiveInitiatorLevel reads the registry
+    // (getManeuverAdvancementSpec) directly when computing each panel's IL.
+    // Detect invocation-advancement (parallel pillar — Eldritch
+    // Disciple, Eldritch Theurge, Demonbinder). Independent of the
+    // other pillars; ET populates BOTH spell and invocation.
+    const iadv = detectInvocationAdvancement(entry.className, entry.classId, level);
+    if (iadv) {
+      entry.invocationAdvancesLevels = iadv.levels;
+      entry.invocationAdvancingLevels = iadv.advancingLevels;
+    }
+    // Detect mystery-advancement (parallel pillar — Master of Shadow,
+    // Noctumancer). Independent of the other pillars; Noctumancer
+    // populates BOTH spell (arcane) and mystery pillars on the same
+    // schedule.
+    const mystadv = detectMysteryAdvancement(entry.className, entry.classId, level);
+    if (mystadv) {
+      entry.mysteryAdvancesLevels = mystadv.levels;
+      entry.mysteryAdvancingLevels = mystadv.advancingLevels;
+    }
+    if (kept) {
+      // Preserve user-pinned target overrides on re-apply (advancesTargets
+      // / advancementSlots may have been manually selected by the user
+      // later via UI). For perLevelChoice PrCs we preserve slots whose
+      // prcLevel is still within the new advancingLevels list and
+      // discard the rest (e.g. user dropped UM from L5 → L3, slots at
+      // L4+ disappear).
+      if (kept.advancesTargets) entry.advancesTargets = kept.advancesTargets;
+      // ⚠ Carry the PROMOTION forward, not just the slots (report rmtbrjgj4,
+      // fixed 2026-09-01).
+      //
+      // `entry` is rebuilt from scratch on every re-apply, so its
+      // `perLevelChoice` reflects only what the class DECLARES in its
+      // advancement spec. Ultimate Magus declares it; Mystic Theurge,
+      // Archmage, Loremaster and Eldritch Knight do NOT — they are promoted to
+      // per-level allocation at runtime by promoteAdvancerIfAmbiguous, once a
+      // second eligible target appears.
+      //
+      // So gating slot preservation on `entry.perLevelChoice` silently dropped
+      // the slots for exactly the promoted ones: the flag was false on the new
+      // entry, the saved allocation was discarded, and the re-promotion that
+      // followed re-seeded every slot to its default. A player who had put
+      // three Mystic Theurge levels into Wizard and two into Sorcerer got all
+      // five reset to the default pair on the next level-up. Reproduced in the
+      // browser (Bard 4 / Sorcerer 2 / Cleric 3 / MT 4 → hand-allocate → apply
+      // MT 5 → allocation gone).
+      //
+      // Read `kept.perLevelChoice` because that is where the runtime promotion
+      // lives; `perLevelAuto` rides along so the UI still knows the promotion
+      // was automatic rather than declared. Only while the class still
+      // advances at this level: below its first advancing level it has no
+      // advancingLevels, so there is nothing to allocate (and seeding slots
+      // from a missing list threw).
+      if (kept.perLevelChoice && adv) {
+        entry.perLevelChoice = true;
+        if (kept.perLevelAuto) entry.perLevelAuto = true;
+      }
+      if (kept.advancementSlots && entry.perLevelChoice) {
+        // Slots outside the new advancingLevels list are dropped (the player
+        // lowered the PrC's level). An advancer always carries
+        // advancingLevels; fall back to keeping everything rather than
+        // wiping the allocation if it is somehow absent.
+        const keep = Array.isArray(entry.advancingLevels)
+          ? new Set(entry.advancingLevels) : null;
+        entry.advancementSlots = keep
+          ? kept.advancementSlots.filter(s => keep.has(s.prcLevel))
+          : kept.advancementSlots;
+      }
+      // Same for the invocation pillar (matters once we extract more
+      // than one invocation-using base class).
+      if (kept.invocationAdvancesTarget) {
+        entry.invocationAdvancesTarget = kept.invocationAdvancesTarget;
+      }
+      if (kept.mysteryAdvancesTarget) {
+        entry.mysteryAdvancesTarget = kept.mysteryAdvancesTarget;
+      }
+    }
+    // Seed advancementSlots for new perLevelChoice entries (or freshly
+    // re-added slots after a level bump). Defaults each slot to the
+    // first eligible target of the appropriate style; the user can
+    // change via the chip-list UI.
+    if (entry.perLevelChoice && Array.isArray(entry.advancingLevels)) {
+      seedAdvancementSlots(entry);
+    }
+    // Not saved: a loaded entry reads as stamped at its own level.
+    entry._stampLevel = level;
+  }
+
+  // The choices an advancer's entry carries (targets, per-level allocation), as
+  // stampAdvancement reads them from `prev`, with the choices of the class's OTHER
+  // gestalt entries filling whatever `base` lacks. A Side B entry was stamped at its own
+  // levels (it only ever speaks for the class alone), so its slot for its Nth level is
+  // the class's slot for level N + (the class levels before it): its 1st is the class's
+  // 4th when Side A holds three. Nothing `base` holds is overwritten.
+  function withOtherSideChoices(base, raw, spans) {
+    const out = {
+      advancesTargets: base && base.advancesTargets,
+      perLevelChoice: base && base.perLevelChoice,
+      perLevelAuto: base && base.perLevelAuto,
+      advancementSlots: base && Array.isArray(base.advancementSlots)
+        ? base.advancementSlots.slice() : null,
+      invocationAdvancesTarget: base && base.invocationAdvancesTarget,
+      mysteryAdvancesTarget: base && base.mysteryAdvancesTarget,
+    };
+    for (const [other, os] of spans) {
+      if (other === raw || os.primary !== raw) continue;
+      if (!out.advancesTargets && other.advancesTargets) {
+        out.advancesTargets = other.advancesTargets.slice();
+      }
+      if (!out.perLevelChoice && other.perLevelChoice) {
+        out.perLevelChoice = true;
+        out.perLevelAuto = other.perLevelAuto;
+      }
+      if (Array.isArray(other.advancementSlots)) {
+        out.advancementSlots = out.advancementSlots || [];
+        const held = new Set(out.advancementSlots.map(x => x.prcLevel));
+        for (const slot of other.advancementSlots) {
+          const at = slot.prcLevel + os.from - 1;
+          if (held.has(at)) continue;
+          out.advancementSlots.push(Object.assign({}, slot, {
+            prcLevel: at, targets: (slot.targets || []).slice() }));
+          held.add(at);
+        }
+      }
+      if (!out.invocationAdvancesTarget && other.invocationAdvancesTarget) {
+        out.invocationAdvancesTarget = other.invocationAdvancesTarget;
+      }
+      if (!out.mysteryAdvancesTarget && other.mysteryAdvancesTarget) {
+        out.mysteryAdvancesTarget = other.mysteryAdvancesTarget;
+      }
+    }
+    return out;
+  }
+
+  // Keep every class's advancement stamped at its class level. A class's level moves
+  // without the class being applied when its entry on the other gestalt side is added,
+  // re-levelled or removed, or gestalt is switched; this re-stamps the entry that speaks
+  // for it (withOtherSideChoices brings the other entry's allocation along). Idempotent:
+  // a class already stamped at its level is skipped, and a loaded class on both sides is
+  // re-stamped once, to the values its save already holds. Model only, no field written.
+  function syncClassStamps() {
+    const spans = currentSpans();
+    for (const raw of entryPool()) {
+      const s = spans.get(raw);
+      if (!s || s.primary !== raw) continue;
+      if (!raw.classId || raw.racialHD || raw._unhydrated) continue;
+      const have = raw._stampLevel != null ? raw._stampLevel : raw.level;
+      if (have === s.total) continue;
+      if (s.count > 1) stampAdvancement(classView(raw), s.total, withOtherSideChoices(raw, raw, spans));
+      else stampAdvancement(raw, s.total, raw);
+    }
+  }
+
+  // A class's level-driven pieces, at its class level now: its Special Abilities rows,
+  // the Class Features fields it fills, its Spells sub-tab and its incarnum counts. For a
+  // class whose level moved without the class being applied: its levels on the other
+  // gestalt side were removed, or gestalt was switched. refreshAllSpellTabs (the caller
+  // runs it) then brings the spell levels and every pillar through.
+  function resyncClassLevel(className) {
+    const k = String(className || '').toLowerCase();
+    const e = classPool().find(c => classKeyOf(c) === k);
+    if (!e || !e.classId || e.racialHD || e._unhydrated) return;
+    const lvl = e.level;
+    populateSpecialAbilities(e.className, dedupSpecials(levelsUpTo(e.classId, lvl)));
+    populateClassFeaturesTab(e.className, lvl, e.classId);
+    ensureCasterTab(e.className, lvl, e.classId);
+    if (INCARNUM_CLASSES.has(e.className)) populateIncarnumCounts(e.className, lvl, e.classId);
+  }
+
   function applyToSheet(typedName, levelStr, panel) {
     const cls = lookupClass(typedName);
     const level = parseInt(levelStr, 10);
@@ -5440,144 +6025,70 @@
         will: cls.will_progression,
       },
     };
-    // Detect "+1 caster level of existing X spellcasting class" PrCs.
-    const adv = detectSpellAdvancement(cls.class, cls.class_id, level);
-    if (adv) {
-      entry.advancesTypes = adv.types;
-      entry.advancesLevels = adv.levels;
-      // Carried for EVERY advancer, not just the pre-declared per-level ones:
-      // refreshAdvanceTargets promotes a classic advancer to per-level
-      // allocation once a second eligible target appears, and it cannot do
-      // that without knowing which PrC levels advance.
-      if (adv.advancingLevels) entry.advancingLevels = adv.advancingLevels;
-      // One-of advancer: advancesTypes is ['any'] and this narrows it.
-      if (adv.oneOf) entry.advancesOneOf = adv.oneOf;
-      if (adv.perLevelChoice) {
-        // Mark the entry so the UI renders per-level pickers and
-        // effectiveSpellLevel routes to advancementSlots.
-        entry.perLevelChoice = true;
-        entry.autoAdvanceLowerLevels = adv.autoAdvanceLowerLevels || [];
-        entry.requiresStyles = adv.requiresStyles;
-        entry.allowsMultiAdvance = adv.allowsMultiAdvance;
-      }
-    }
-    // ToB maneuver-advancement (RKV / JPM / MoN) needs no per-entry
-    // stamping — effectiveInitiatorLevel reads the registry
-    // (getManeuverAdvancementSpec) directly when computing each panel's IL.
-    // Detect invocation-advancement (parallel pillar — Eldritch
-    // Disciple, Eldritch Theurge, Demonbinder). Independent of the
-    // other pillars; ET populates BOTH spell and invocation.
-    const iadv = detectInvocationAdvancement(cls.class, cls.class_id, level);
-    if (iadv) {
-      entry.invocationAdvancesLevels = iadv.levels;
-      entry.invocationAdvancingLevels = iadv.advancingLevels;
-    }
-    // Detect mystery-advancement (parallel pillar — Master of Shadow,
-    // Noctumancer). Independent of the other pillars; Noctumancer
-    // populates BOTH spell (arcane) and mystery pillars on the same
-    // schedule.
-    const mystadv = detectMysteryAdvancement(cls.class, cls.class_id, level);
-    if (mystadv) {
-      entry.mysteryAdvancesLevels = mystadv.levels;
-      entry.mysteryAdvancingLevels = mystadv.advancingLevels;
-    }
     // Capture the previous entry's monster-class extensions BEFORE
     // the replace below so applyMonsterClassExtensions can diff
     // against them (re-applying Ogre 2 → Ogre 3 only adds the new
     // L3 changes, not the full L1..L3 stack again).
-    const prevMonsterExt = (existingIdx >= 0)
-      ? arr[existingIdx].monsterExt : null;
+    const prev = (existingIdx >= 0) ? arr[existingIdx] : null;
+    const prevMonsterExt = prev ? prev.monsterExt : null;
     // Its level too: an entry that recorded no extensions (an older save) is
     // re-applied by inferring what it wrote at that level.
-    const prevLevel = (existingIdx >= 0) ? arr[existingIdx].level : null;
+    const prevLevel = prev ? prev.level : null;
     // The starting racial package is applied ONCE, not per level — carrying
     // the previous record forward is what stops a re-apply (Ogre 2 → Ogre 3)
     // from adding the racial ability adjustments a second time.
-    const prevMonsterRacial = (existingIdx >= 0)
-      ? arr[existingIdx].monsterRacial : null;
-    if (existingIdx >= 0) {
-      // Preserve user-pinned target overrides on re-apply (advancesTargets
-      // / advancementSlots may have been manually selected by the user
-      // later via UI). For perLevelChoice PrCs we preserve slots whose
-      // prcLevel is still within the new advancingLevels list and
-      // discard the rest (e.g. user dropped UM from L5 → L3, slots at
-      // L4+ disappear).
-      const prev = arr[existingIdx];
-      if (prev.advancesTargets) entry.advancesTargets = prev.advancesTargets;
-      // ⚠ Carry the PROMOTION forward, not just the slots (report rmtbrjgj4,
-      // fixed 2026-09-01).
-      //
-      // `entry` is rebuilt from scratch on every re-apply, so its
-      // `perLevelChoice` reflects only what the class DECLARES in its
-      // advancement spec. Ultimate Magus declares it; Mystic Theurge,
-      // Archmage, Loremaster and Eldritch Knight do NOT — they are promoted to
-      // per-level allocation at runtime by promoteAdvancerIfAmbiguous, once a
-      // second eligible target appears.
-      //
-      // So gating slot preservation on `entry.perLevelChoice` silently dropped
-      // the slots for exactly the promoted ones: the flag was false on the new
-      // entry, the saved allocation was discarded, and the re-promotion that
-      // followed re-seeded every slot to its default. A player who had put
-      // three Mystic Theurge levels into Wizard and two into Sorcerer got all
-      // five reset to the default pair on the next level-up. Reproduced in the
-      // browser (Bard 4 / Sorcerer 2 / Cleric 3 / MT 4 → hand-allocate → apply
-      // MT 5 → allocation gone).
-      //
-      // Read `prev.perLevelChoice` because that is where the runtime promotion
-      // lives; `perLevelAuto` rides along so the UI still knows the promotion
-      // was automatic rather than declared.
-      if (prev.perLevelChoice) {
-        entry.perLevelChoice = true;
-        if (prev.perLevelAuto) entry.perLevelAuto = true;
-      }
-      if (prev.advancementSlots && entry.perLevelChoice) {
-        // Slots outside the new advancingLevels list are dropped (the player
-        // lowered the PrC's level). An advancer always carries
-        // advancingLevels; fall back to keeping everything rather than
-        // wiping the allocation if it is somehow absent.
-        const keep = Array.isArray(entry.advancingLevels)
-          ? new Set(entry.advancingLevels) : null;
-        entry.advancementSlots = keep
-          ? prev.advancementSlots.filter(s => keep.has(s.prcLevel))
-          : prev.advancementSlots;
-      }
-      // Same for the invocation pillar (matters once we extract more
-      // than one invocation-using base class).
-      if (prev.invocationAdvancesTarget) {
-        entry.invocationAdvancesTarget = prev.invocationAdvancesTarget;
-      }
-      if (prev.mysteryAdvancesTarget) {
-        entry.mysteryAdvancesTarget = prev.mysteryAdvancesTarget;
-      }
-      arr[existingIdx] = entry;
+    const prevMonsterRacial = prev ? prev.monsterRacial : null;
+    // Placed BEFORE its advancement is stamped, so a class on both gestalt sides is
+    // stamped at its class level: the levels this side holds plus the other side's.
+    if (existingIdx >= 0) arr[existingIdx] = entry;
+    else arr.push(entry);
+    const spansNow = currentSpans();
+    const span = spansNow.get(entry);
+    if (span && span.count > 1 && span.primary !== entry) {
+      // The other side's entry speaks for the class (classSpansOf). This one's stamps
+      // are its own levels', read only if it comes to stand alone; the class is
+      // re-stamped just below.
+      stampAdvancement(entry, level, prev);
+    } else if (span && span.count > 1) {
+      // This entry now speaks for a class the other side already held: that side's
+      // choices come along rather than being reset to defaults.
+      stampAdvancement(poolMember(entry), span.total, withOtherSideChoices(prev, entry, spansNow));
     } else {
-      arr.push(entry);
+      stampAdvancement(entry, level, prev);
     }
-    // Seed advancementSlots for new perLevelChoice entries (or freshly
-    // re-added slots after a level bump). Defaults each slot to the
-    // first eligible target of the appropriate style; the user can
-    // change via the chip-list UI.
-    if (entry.perLevelChoice) {
-      seedAdvancementSlots(entry);
-    }
+    // The other side's entry, when it speaks for the class, now has more levels.
+    syncClassStamps();
+    // The class as everything below sees it: its class level, all sides together.
+    const asClass = poolMember(entry);
+    const classLevel = asClass.level;
 
     // Apply Savage-Species-style monster-class extensions: per-level
     // ability score bumps land in the Template column, natural armor
     // in #ac-natural, size in #char-size. Diffed against the entry's
     // previous extensions so re-apply at a higher level only adds
-    // the new levels. No-op for non-monster classes.
+    // the new levels. No-op for non-monster classes. A monster class on both
+    // gestalt sides is carried by one entry at its class level (see
+    // getMonsterClassExtensions), so the other side's entry is re-owned too.
     applyMonsterClassExtensions(entry, prevMonsterExt, prevLevel);
+    syncSplitMonsterExtensions();
     // And the STARTING racial package (creature type, racial ability
     // adjustments, movement modes, languages) — level-independent, so it
     // carries the previously-applied record forward instead of re-diffing.
-    applyMonsterClassRacialTraits(entry, prevMonsterRacial);
+    // Once for the class: when the other gestalt side's entry already took
+    // it, this one does not take it again.
+    const otherSide = gestalt ? (arr === pickedClasses ? pickedClassesB : pickedClasses) : [];
+    const twin = otherSide[findClassEntry(cls.class, otherSide)];
+    if (!(twin && twin.monsterRacial && !prevMonsterRacial)) {
+      applyMonsterClassRacialTraits(entry, prevMonsterRacial);
+    }
     const totals = applyAggregatesToSheet();
     renderClassList();
 
     // Cumulative class features into Special Abilities, tagged per-class
     // so re-applying the same class (different level) refreshes only its
     // own entries, leaving other classes' (and the race's) entries alone.
-    const cumulative = dedupSpecials(levelsUpTo(cls.class_id, level));
+    // At the CLASS level: on a gestalt class on both sides, the levels of both.
+    const cumulative = dedupSpecials(levelsUpTo(cls.class_id, classLevel));
     populateSpecialAbilities(cls.class, cumulative);
 
     // Tick class-skill checkboxes (idempotent on re-apply), then point the
@@ -5588,7 +6099,7 @@
     // Auto-populate the Class Features tab (turn-undead, rage, etc.) for
     // classes whose features map onto existing UI fields. Only fills
     // empty fields, so user customizations on re-apply survive.
-    populateClassFeaturesTab(cls.class, level, cls.class_id);
+    populateClassFeaturesTab(cls.class, classLevel, cls.class_id);
 
     // If the class has spellcasting at this level (paladin L4+, wizard L1+,
     // etc.), or uses a spell-adjacent subsystem with its own Spells sub-tab
@@ -5598,14 +6109,14 @@
     // populated. No tab is created when the class doesn't grant spell access
     // at this level (e.g. paladin L1-3) — per the user's "0 or more, not
     // none" rule.
-    const casterPanel = ensureCasterTab(cls.class, level, cls.class_id);
+    const casterPanel = ensureCasterTab(cls.class, classLevel, cls.class_id);
 
     // Incarnum meldshapers (Totemist/Incarnate/Soulborn) have no Spells
     // sub-tab — their soulmelds live on the Equipment tab — so copy the
     // class_table's per-level soulmeld / essentia / chakra-bind counts
     // into the Equipment tab's soulmeld counter fields.
     if (INCARNUM_CLASSES.has(cls.class)) {
-      populateIncarnumCounts(cls.class, level, cls.class_id);
+      populateIncarnumCounts(cls.class, classLevel, cls.class_id);
     }
 
     // Refresh effective spell levels in case this class is an advancer
@@ -5617,8 +6128,8 @@
     // into the target panel's Known list as freebies. See
     // class-spell-additions.js for the catalog. Routes to the first
     // advancement target when the class is an advancer, or to the
-    // class's own panel when it's a native caster.
-    applyClassSpellAdditions(entry);
+    // class's own panel when it's a native caster. At the class level.
+    applyClassSpellAdditions(asClass);
 
     // Trigger the orchestrator's recalc if available.
     if (typeof window.recalcAll === 'function') {
@@ -5637,11 +6148,13 @@
 
     const tabNote = casterPanel ? ' + Spells tab' : '';
     const advParts = [];
-    if (entry.advancesTargets && entry.advancesTargets.some(t => t)) {
-      advParts.push(entry.advancesTargets.filter(Boolean).join(' + '));
-    } else if (entry.advancesTypes && entry.advancesTypes.length) {
-      const want = entry.advancesOneOf
-        ? entry.advancesOneOf.join(' or ') : entry.advancesTypes.join('+');
+    // What the CLASS advances: on a class on both gestalt sides, the entry that
+    // speaks for it (asClass), not this side's levels.
+    if (asClass.advancesTargets && asClass.advancesTargets.some(t => t)) {
+      advParts.push(asClass.advancesTargets.filter(Boolean).join(' + '));
+    } else if (asClass.advancesTypes && asClass.advancesTypes.length) {
+      const want = asClass.advancesOneOf
+        ? asClass.advancesOneOf.join(' or ') : asClass.advancesTypes.join('+');
       advParts.push(`${want} caster — no target found`);
     }
     // ToB IL-advancers (RKV / JPM / MoN) are all-target — they add their
@@ -5653,19 +6166,20 @@
         ? 'initiator level'
         : 'initiator level — no martial adept class');
     }
-    if (entry.invocationAdvancesTarget) {
-      advParts.push(`${entry.invocationAdvancesTarget} invocations`);
-    } else if (entry.invocationAdvancesLevels) {
+    if (asClass.invocationAdvancesTarget) {
+      advParts.push(`${asClass.invocationAdvancesTarget} invocations`);
+    } else if (asClass.invocationAdvancesLevels) {
       advParts.push(`invocations — no invoker base found`);
     }
-    if (entry.mysteryAdvancesTarget) {
-      advParts.push(`${entry.mysteryAdvancesTarget} mysteries`);
-    } else if (entry.mysteryAdvancesLevels) {
+    if (asClass.mysteryAdvancesTarget) {
+      advParts.push(`${asClass.mysteryAdvancesTarget} mysteries`);
+    } else if (asClass.mysteryAdvancesLevels) {
       advParts.push(`mysteries — no mystery base found`);
     }
     const advNote = advParts.length ? ` (advances ${advParts.join(', ')})` : '';
+    const summarySpans = currentSpans();
     const summary = pickedClasses
-      .map(e => `${e.className} ${e.level}`).join(' / ');
+      .map(e => entryLabel(e, summarySpans)).join(' / ');
     flashPanel(panel,
       `Classes: ${summary} → BAB +${totals.bab}, ` +
       `Fort +${totals.fort}, Ref +${totals.ref}, Will +${totals.will}` +
@@ -6391,7 +6905,8 @@
     const strip = s => String(s || '').replace(/\s*\([^)]*\)\s*/g, ' ').trim();
     const wanted = [];
     const seen = new Set();
-    for (const pc of [...pickedClasses, ...pickedClassesB]) {
+    // At the class level: a gestalt class on both sides grants by all its levels.
+    for (const pc of featureClasses()) {
       if (!pc || !pc.classId) continue;
       const cf = fetchClassFeatures(pc.classId);
       if (!cf) continue;
@@ -7300,12 +7815,10 @@
     },
   };
   function getActiveSpeedBonuses() {
-    // Highest level per class name (multiclass-safe; a name can't appear twice
-    // but be defensive). Gestalt: a class on either side still grants it.
+    // One row per class at its class level (featureClasses): a gestalt class on
+    // both sides moves by all its levels; a class on either side still grants it.
     const byName = {};
-    for (const c of pickedClasses.concat(
-        (typeof pickedClassesB !== "undefined" && Array.isArray(pickedClassesB))
-          ? pickedClassesB : [])) {
+    for (const c of featureClasses()) {
       if (!c || !c.className) continue;
       const lvl = parseInt(c.level, 10) || 0;
       byName[c.className] = Math.max(byName[c.className] || 0, lvl);
@@ -7447,9 +7960,9 @@
   function collectAcquiredFeatureBonuses() {
     if (typeof DB === "undefined" || !DB.isLoaded || !DB.isLoaded()) return [];
     const out = [];
-    const all = pickedClasses.concat(
-      (typeof pickedClassesB !== "undefined" && Array.isArray(pickedClassesB))
-        ? pickedClassesB : []);
+    // One row per class at its class level (featureClasses): a gestalt class on
+    // both sides has the features of all its levels.
+    const all = featureClasses();
     const seen = new Set();
     for (const c of all) {
       if (!c || !c.className) continue;
@@ -7529,9 +8042,8 @@
   // structured). Returns the flat bonus to add to each incarnate soulmeld's
   // capacity (0 when no qualifying class).
   function getActiveSoulmeldCapacityBonus() {
-    const all = pickedClasses.concat(
-      (typeof pickedClassesB !== "undefined" && Array.isArray(pickedClassesB))
-        ? pickedClassesB : []);
+    // At the class level (featureClasses): incarnate levels on both gestalt sides add up.
+    const all = featureClasses();
     let bonus = 0;
     for (const c of all) {
       if (!c || !c.className) continue;
@@ -7847,6 +8359,15 @@
   // Expose for testing + integration with future Character module wrappers.
   window.ClassPicker = {
     getState: () => pickedClasses.slice(),
+    // One row per CLASS, at its class level: a class on both gestalt sides is one row
+    // with its levels added (classPool). For readers of "levels in X" (feat
+    // prerequisites; spell resistance, companions and metamagic could follow). getState()
+    // and getStateB() stay the per-side entries, which is what history and saves count.
+    getClasses: apiGetClasses,
+    // Which class levels each entry holds, and the same-level overlaps the Side B row
+    // warns about. Pure over the arrays given; exposed for the suites.
+    classSpansOf,
+    gestaltOverlaps,
     getActiveSpeedBonuses,
     getActiveSkillBonuses, getActiveSaveBonuses, getActiveACBonuses,
     getActiveInitiativeBonuses, getActiveSoulmeldCapacityBonus,

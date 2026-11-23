@@ -8375,6 +8375,84 @@
     expectIncludes(p.querySelector('.adv-cl-bonus').textContent, '+2', 'RQ38: and the panel says so');
   });
 
+  regression('RQ39: a class on both gestalt sides is one class, at its class level', async () => {
+    // Report rmwsaye6v-il8h. UA, gestalt: "Each time he gains a new level, he chooses two
+    // classes", and nothing stops the same class being one of them at different levels:
+    // Wizard at character levels 1-3 on Side A and 4-6 on Side B is a 6th-level wizard.
+    // The sheet read that as two "Wizard 3" entries: caster level 3, 3rd-level slots.
+    await newCharacter();
+    ClassPicker.setGestalt(true);
+    await applyClass('Wizard', 3);
+    await applyClass('Fighter', 3);
+    ClassPicker.setActiveSide('B');
+    await applyClass('Rogue', 3);
+    await applyClass('Wizard', 3);
+    ClassPicker.setActiveSide('A');
+    const wizards = () => $$('#spells-content [data-caster-type="spellcasting"]')
+      .filter(p => /^wizard/i.test(p.querySelector('.caster-notes').value));
+    const slots = (p) => [0, 1, 2, 3]
+      .map(i => p.querySelector(`.sc-per-day[data-lvl="${i}"]`).value).join('/');
+    const wizFeatures = () => $$('#special-abilities-container .special-ability-entry')
+      .filter(t => t.dataset.fromClass === 'Wizard').map(t => t.value).join('; ');
+    expect(wizards().length, 1, 'RQ39: one Wizard panel, not one per side');
+    expect(wizards()[0].querySelector('.sc-caster-level').value, '6', 'RQ39: caster level 6');
+    expect(slots(wizards()[0]), '4/3/3/2', 'RQ39: a 6th-level wizard\'s slots (PHB Table 3-18)');
+    expectIncludes(wizFeatures(), '[Wizard 5] Bonus feat', 'RQ39: the class features run to 6th');
+    expect(ClassPicker.getClasses().find(c => c.className === 'Wizard').level, 6,
+      'RQ39: one Wizard class at class level 6');
+    expectValue('#char-class', 'Wizard 3 (1–3) / Fighter 3 // Rogue 3 / Wizard 3 (4–6)',
+      'RQ39: the Class & Level box says which wizard levels each side holds');
+    // BAB and saves stay the per-level synthesis. Levels 1-3 Wizard // Rogue, 4-6
+    // Fighter // Wizard: BAB 3 average + 3 good = 2 + 3; Fort 3 poor + 3 good = 1 + 3;
+    // Ref 3 good + 3 poor = 3 + 1; Will 6 good = 2 + 3 (one +2, not one per side).
+    expectValue('#char-level', '6', 'RQ39: 6th level, not 12th');
+    expectValue('#bab-1', '5', 'RQ39: BAB');
+    expectValue('#fort-base', '4', 'RQ39: Fort');
+    expectValue('#ref-base', '4', 'RQ39: Ref');
+    expectValue('#will-base', '5', 'RQ39: Will');
+    expect($$('.mc-gestalt-overlap').length, 0, 'RQ39: a split at different levels does not warn');
+
+    // Side B's wizard levels gone, it is a 3rd-level wizard again.
+    ClassPicker.removeClass('Wizard', 'B');
+    await wait(150);
+    expect(wizards().length, 1, 'RQ39: Side A still holds the Wizard panel');
+    expect(wizards()[0].querySelector('.sc-caster-level').value, '3', 'RQ39: caster level back to 3');
+    expect(slots(wizards()[0]), '4/2/1/', 'RQ39: and a 3rd-level wizard\'s slots');
+    if (wizFeatures().includes('Bonus feat')) fail('RQ39: the 5th-level bonus feat should go with them');
+
+    // The same class on both sides at the same character level: warned, not blocked.
+    await newCharacter();
+    ClassPicker.setGestalt(true);
+    await applyClass('Wizard', 3);
+    ClassPicker.setActiveSide('B');
+    await applyClass('Wizard', 3);
+    ClassPicker.setActiveSide('A');
+    const warn = $$('.mc-gestalt-overlap');
+    expect(warn.length, 1, 'RQ39: one overlap warning');
+    expectIncludes(warn[0].textContent, 'character levels 1–3', 'RQ39: naming the levels');
+
+    // A monster class split across the sides: Hit Dice by class level, extensions once.
+    // Savage Species' Ogre has its Hit Dice at 1st, 2nd, 3rd and 5th.
+    const ext = () => ['str-template', 'dex-template', 'con-template', 'ac-natural', 'char-size']
+      .map(id => $('#' + id).value).join('|');
+    await newCharacter();
+    await applyClass('Ogre', 6);
+    const whole = ext();
+    await newCharacter();
+    ClassPicker.setGestalt(true);
+    await applyClass('Ogre', 3);
+    await applyClass('Wizard', 3);
+    ClassPicker.setActiveSide('B');
+    await applyClass('Rogue', 3);
+    await applyClass('Ogre', 3);
+    ClassPicker.setActiveSide('A');
+    expect(ext(), whole, 'RQ39: Ogre 3 on each side writes what Ogre 6 writes');
+    // 4 average + 2 poor BAB levels = 3 + 1; Fort from the Ogre's 4 Hit Dice = 2 + 2.
+    expectValue('#bab-1', '4', 'RQ39: BAB, Ogre 4th and 6th levels grant no Hit Die');
+    expectValue('#fort-base', '4', 'RQ39: Fort counts 4 Ogre Hit Dice, not 6');
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

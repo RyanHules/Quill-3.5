@@ -421,9 +421,16 @@ const FeatPrereqs = (function () {
     // BAB-1 IS the base bonus).
     const babEl = document.getElementById('bab-1');
     s.bab = babEl ? parseInt(babEl.value, 10) || 0 : 0;
-    // Classes: prefer ClassPicker.getState; fall back to parsing the
-    // free-text #char-class textarea if no classes are picked.
-    if (window.ClassPicker && typeof ClassPicker.getState === 'function') {
+    // Classes: prefer ClassPicker's classes at their class levels (getClasses: one row
+    // per class, both gestalt sides, a class held on both counted once with its levels
+    // added — Wizard at 1-3 on Side A and 4-6 on Side B meets "wizard level 6th", report
+    // rmwsaye6v-il8h). getState is Side A's entries only, the fallback for an older
+    // ClassPicker. Then the free-text #char-class textarea if no classes are picked.
+    if (window.ClassPicker && typeof ClassPicker.getClasses === 'function') {
+      for (const e of ClassPicker.getClasses()) {
+        s.classes.push({ name: e.className, level: e.level });
+      }
+    } else if (window.ClassPicker && typeof ClassPicker.getState === 'function') {
       for (const e of ClassPicker.getState()) {
         s.classes.push({ name: e.className, level: e.level });
       }
@@ -970,10 +977,13 @@ const FeatPrereqs = (function () {
     })();
 
     // Classes: cumulative through `level` (inclusive). Gestalt records two
-    // classes per level (class_taken + class_taken_b); each side is an
-    // independent progression. For class-level / caster prereqs we take the
-    // higher level per class name across sides (you don't stack the same
-    // class's levels across sides); BAB is per-side-summed then maxed below.
+    // classes per level (class_taken + class_taken_b). A class on both sides is
+    // ONE class and its levels add: "Each time he gains a new level, he chooses
+    // two classes" (UA, gestalt), so Wizard at 1-3 on Side A and at 4-6 on Side B
+    // is a 6th-level wizard by 6th level (report rmwsaye6v-il8h; this used to
+    // take the higher side, which read that wizard as 3rd). The same as the live
+    // sheet's class level (ClassPicker.getClasses). BAB is the gestalt synthesis
+    // below, never a sum.
     const countSide = (field) => {
       const m = new Map();  // className → count
       for (const e of hist) {
@@ -987,7 +997,7 @@ const FeatPrereqs = (function () {
     const clB = countSide('class_taken_b');  // empty for non-gestalt histories
     const classLevels = new Map(clA);
     for (const [name, n] of clB) {
-      classLevels.set(name, Math.max(classLevels.get(name) || 0, n));
+      classLevels.set(name, (classLevels.get(name) || 0) + n);
     }
     const classes = [...classLevels].map(([name, lvl]) => ({ name, level: lvl }));
 
@@ -1035,8 +1045,8 @@ const FeatPrereqs = (function () {
       }
     }
 
-    // Caster levels: a class's caster level is its level on whichever side it
-    // appears (a max), so the combined `classes` set is correct here.
+    // Caster levels: a class's caster level is its class level, its levels on
+    // both sides together, so the combined `classes` set is correct here.
     const casterLevels = { arcane: 0, divine: 0, psionic: 0, any: 0 };
     for (const { name, level: lvl } of classes) {
       const meta = getClassMetadata(name);

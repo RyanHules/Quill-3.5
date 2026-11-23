@@ -163,11 +163,19 @@ const CharacterHistory = (function () {
       // Gestalt HP defaults to the LARGER Hit Die of the two sides at this
       // level (UA p.73: take the better HD). Non-gestalt uses Side A's die.
       // A monster class level with no Hit Die rolls none: Mind Flayer 15 is 8d8.
-      const classLevel = (arr, name) =>
-        arr.slice(0, lvl).filter((c) => c === name).length;
-      const dieA = cls && !grantsHitDie(cls, classLevel(classByLevel, cls))
+      // The CLASS level counts both gestalt sides: a class on both is one class,
+      // so Ogre at 1-3 on Side A and 4-6 on Side B reaches its 4th level at
+      // character level 4 (report rmwsaye6v-il8h). At a level where both sides
+      // hold it, Side A's comes first (class-picker's classSpansOf does the same).
+      const upTo = (arr, n, name) =>
+        arr.slice(0, Math.max(0, n)).filter((c) => c === name).length;
+      const classLevelA = (name) =>
+        upTo(classByLevel, lvl, name) + upTo(classByLevelB, lvl - 1, name);
+      const classLevelB = (name) =>
+        upTo(classByLevel, lvl, name) + upTo(classByLevelB, lvl, name);
+      const dieA = cls && !grantsHitDie(cls, classLevelA(cls))
         ? 0 : (hitDieByClass[cls] || 8);
-      const dieB = !clsB || !grantsHitDie(clsB, classLevel(classByLevelB, clsB))
+      const dieB = !clsB || !grantsHitDie(clsB, classLevelB(clsB))
         ? 0 : (hitDieByClass[clsB] || 8);
       const die = Math.max(dieA, dieB);
       const entry = {

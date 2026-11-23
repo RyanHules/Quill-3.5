@@ -12252,6 +12252,231 @@ test('lookup: every collapsed printing is reachable from the ones shown', (db) =
     "Spell Compendium's Sink does not reach Stormwrack's (a different spell)");
 });
 
+// ---- tests: gestalt — a class on both sides is ONE class (report rmwsaye6v-il8h) ----
+//
+// UA, gestalt: "Each time he gains a new level, he chooses two classes", and the only
+// limits are no two versions of one class combined and no two prestige classes at the
+// same level. So Wizard on Side A at character levels 1-3 and on Side B at 4-6 is a
+// 6th-level wizard whose 4th-6th wizard levels came on Side B. The sheet used to read
+// that as two "Wizard 3" entries: caster level, spells, features and monster Hit Dice
+// were all counted per entry.
+//
+// The math is lifted out of the shipped class-picker.js (it wires DOM listeners at load,
+// so it is not run whole), with the DB-facing pieces answered from the real DB.
+
+function liftClassPicker(names, consts) {
+  const src = readSource('class-picker.js');
+  const parts = [];
+  for (const re of (consts || [])) {
+    const m = src.match(re);
+    if (m) parts.push(m[0]);
+  }
+  for (const name of names) {
+    // Every top-level function in class-picker.js ends at a line holding only "  }".
+    const m = src.match(new RegExp(`  function ${name}\\s*\\([\\s\\S]*?[\\r\\n]  \\}`));
+    // A helper the code under test does not have is left out rather than thrown on:
+    // the assertions say what is wrong, not the lift.
+    if (m) parts.push(m[0]);
+  }
+  return parts.join('\n');
+}
+
+// classPool and its helpers over a sheet whose sides the test sets.
+function loadClassPool() {
+  const code = liftClassPicker(
+    ['classPool', 'entryPool', 'classKeyOf', 'classSpansOf', 'currentSpans',
+     'classLevelOf', 'classView', 'poolMember'],
+    [/const _classViews = new WeakMap\(\);/]);
+  return new Function(
+    'let gestalt = false, pickedClasses = [], pickedClassesB = [];\n' + code +
+    '\nreturn { set(g, a, b) { gestalt = g; pickedClasses = a; pickedClassesB = b; },' +
+    ' classPool, spansOf: (a, b) => (typeof classSpansOf === "function" ? classSpansOf(a, b) : new Map()) };')();
+}
+
+test('gestalt: a class on both sides is ONE class in classPool, at its class level', () => {
+  const P = loadClassPool();
+  const wizA = { className: 'Wizard', level: 3 }, ftr = { className: 'Fighter', level: 3 };
+  const rog = { className: 'Rogue', level: 3 }, wizB = { className: 'Wizard', level: 3 };
+  P.set(true, [wizA, ftr], [rog, wizB]);
+  const pool = P.classPool();
+  assertEq(pool.map(e => e.className).join(','), 'Wizard,Fighter,Rogue',
+    'one member per class: Side B\'s Wizard is the same class as Side A\'s');
+  const wiz = pool.find(e => e.className === 'Wizard');
+  assertEq(wiz.level, 6, 'the Wizard member reads its CLASS level, 3 + 3');
+  assertEq(wizA.level, 3, 'the Side A entry keeps its own 3 (that is what is saved)');
+  // Writes land on the saved entry: an advancer target or a caster-level ruling chosen
+  // on the class must survive a save.
+  wiz.clCountsAlt = true;
+  assertEq(wizA.clCountsAlt, true, 'a write through the class lands on the Side A entry');
+  assert(P.classPool().find(e => e.className === 'Wizard') === wiz,
+    'the same member every call, so `e === target` comparisons hold');
+  // The Side B entry holds wizard levels 4-6; Side A's holds 1-3.
+  const spans = P.spansOf([wizA, ftr], [rog, wizB]);
+  const b = spans.get(wizB);
+  assertEq(`${b.from}-${b.to}/${b.total}`, '4-6/6', 'Side B\'s Wizard holds levels 4-6 of 6');
+  assert(b.primary === wizA, 'Side A\'s entry speaks for the class');
+  // Character-level order decides which levels are which, not the side.
+  const early = { className: 'Wizard', level: 3 }, late = { className: 'Wizard', level: 3 };
+  const s2 = P.spansOf([{ className: 'Fighter', level: 3 }, late], [early, { className: 'Rogue', level: 3 }]);
+  assertEq(`${s2.get(early).from}-${s2.get(early).to}`, '1-3', 'Side B at character levels 1-3 holds wizard 1-3');
+  assertEq(`${s2.get(late).from}-${s2.get(late).to}`, '4-6', 'Side A at 4-6 holds wizard 4-6');
+  assert(s2.get(early).primary === late, 'and Side A still speaks for the class');
+  // Rows with no class name never merge (the synthesis canary's bare {prog, level} rows).
+  const n1 = { level: 5 }, n2 = { level: 5 };
+  const s3 = P.spansOf([n1], [n2]);
+  assertEq(`${s3.get(n1).total}/${s3.get(n2).total}`, '5/5', 'nameless rows are separate classes');
+  // Gestalt off: Side A exactly as before, Side B inert.
+  P.set(false, [wizA, ftr], [rog, wizB]);
+  const off = P.classPool();
+  assertEq(off.map(e => `${e.className} ${e.level}`).join(','), 'Wizard 3,Fighter 3',
+    'gestalt off: Side A only, at its own levels');
+});
+
+// The synthesis, lifted whole, with monster classes read from the real DB.
+function loadGestaltMath(db) {
+  const DND35 = new Function(readSource('data.js') + '\nreturn DND35;')();
+  const DB = {
+    queryOne: (sql, params) => execOne(db, sql, params),
+    query: (sql, params) => execAll(db, sql, params),
+  };
+  const code = liftClassPicker(
+    ['classKeyOf', 'classSpansOf', 'babCategory', 'saveCategory', 'progFor',
+     'fractionalDieReplaced', 'monsterPool', 'ordinaryOffset', 'printedOffsets',
+     'epicSplit', 'racialClassStandingOf', 'levelGroups', 'totalsFromGroups',
+     'aggregateTotals', 'expandTrack', 'betterCat', 'gestaltTotals', 'fetchClassTable'],
+    [/const monsterPoolCache = new Map\(\);/, /const classTableCache = new Map\(\);/,
+     /const EPIC_AFTER = \d+;/, /const BAB_RANK\s*=\s*\{[^}]*\};/, /const SAVE_RANK\s*=\s*\{[^}]*\};/]);
+  return new Function('DB', 'DND35',
+    'const useFractional = false;\n' + code + '\nreturn { gestaltTotals, aggregateTotals };')(DB, DND35);
+}
+function classRow(db, name, source, level) {
+  const r = execOne(db,
+    "SELECT id, json_extract(data, '$.bab_progression') AS bab, " +
+    "json_extract(data, '$.fort_progression') AS fort, " +
+    "json_extract(data, '$.ref_progression') AS ref, " +
+    "json_extract(data, '$.will_progression') AS will " +
+    "FROM entry WHERE type IN ('class','prc') AND name = ? AND source = ?", [name, source]);
+  assert(r, `no class "${name}" in "${source}"`);
+  return { className: name, classId: r.id, source, level,
+           prog: { bab: r.bab, fort: r.fort, ref: r.ref, will: r.will } };
+}
+
+test('gestalt: a monster class on both sides gains its Hit Dice by CLASS level', (db) => {
+  // Savage Species' Ogre has a Hit Die at its 1st, 2nd, 3rd and 5th levels (4d8 at 6th).
+  // Ogre 3 on Side A, then Ogre 3 on Side B at character levels 4-6, is Ogre 6: levels
+  // 4 and 6 grant nothing, so the wizard beside them fills them. Read per entry, Side B's
+  // levels were Ogre 1-3 again, three more Hit Dice: Fort 5 for a creature whose Ogre 6
+  // has 4 Hit Dice of good Fortitude.
+  const M = loadGestaltMath(db);
+  const PHB = "Player's Handbook (Premium Edition)", SS = 'Savage Species';
+  const t = M.gestaltTotals(
+    [classRow(db, 'Ogre', SS, 3), classRow(db, 'Wizard', PHB, 3)],
+    [classRow(db, 'Rogue', PHB, 3), classRow(db, 'Ogre', SS, 3)]);
+  // BAB: 4 average (Ogre's 3 Hit Dice + its 5th) + 2 poor (wizard at 4 and 6) = 3 + 1.
+  // Fort: 4 good (the same 4 Hit Dice) = 2 + 2; Ref: 3 good (rogue) + 3 poor = 3 + 1;
+  // Will: 3 poor + 3 good (wizard) = 1 + 3.
+  assertEq(`${t.bab}/${t.fort}/${t.ref}/${t.will}`, '4/4/4/4',
+    'Ogre 3 / Wizard 3 // Rogue 3 / Ogre 3');
+  assertEq(t.lvl, 6, 'still 6 character levels');
+  // The class's Fortitude is its Ogre 6 Fortitude, not 6 Hit Dice worth.
+  const alone = M.aggregateTotals([classRow(db, 'Ogre', SS, 6)]);
+  assertEq(alone.fort, 4, 'Ogre 6 alone: Fort +4 from 4 Hit Dice');
+  // Placed the other way round, the same class levels land on the same character
+  // levels' worth: Side B holds Ogre 1-3, Side A Ogre 4-6.
+  const swapped = M.gestaltTotals(
+    [classRow(db, 'Wizard', PHB, 3), classRow(db, 'Ogre', SS, 3)],
+    [classRow(db, 'Ogre', SS, 3), classRow(db, 'Rogue', PHB, 3)]);
+  assertEq(`${swapped.bab}/${swapped.fort}/${swapped.ref}/${swapped.will}`, '4/4/4/4',
+    'Wizard 3 / Ogre 3 // Ogre 3 / Rogue 3');
+});
+
+test('feat-prereqs: a class on both gestalt sides counts all its levels', () => {
+  const fakeDB = {
+    isLoaded: () => true,
+    queryOne: (_sql, params) => {
+      const n = String((params && params[0]) || '').toLowerCase();
+      const bab = { fighter: 'good', wizard: 'poor', rogue: 'average' }[n] || null;
+      return { bab, flavor: n === 'wizard' ? 'arcane' : null };
+    },
+  };
+  const FP = loadFeatPrereqs({ DB: fakeDB });
+  const abil = { STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 };
+  const hist = [];
+  for (let i = 1; i <= 6; i++) {
+    hist.push({ level: i, class_taken: i <= 3 ? 'Wizard' : 'Fighter',
+      class_taken_b: i <= 3 ? 'Rogue' : 'Wizard',
+      feats_taken: [], skills_purchased: {}, ability_boost: null });
+  }
+  const at = (lvl) => FP.snapshotAtLevel(lvl, { history: hist, currentAbilities: abil,
+    currentAlignment: 'true neutral' });
+  const wiz = (s) => (s.classes.find(c => c.name === 'Wizard') || {}).level;
+  assertEq(wiz(at(3)), 3, 'Wizard 3 at character level 3');
+  assertEq(wiz(at(5)), 5, 'Wizard 5 at character level 5: two of them came on Side B');
+  assertEq(wiz(at(6)), 6, 'Wizard 6 at character level 6, not the higher side\'s 3');
+  assertEq(at(6).casterLevels.arcane, 6, 'arcane caster level 6 for "caster level 6th"');
+  // The live snapshot asks ClassPicker for its classes at their class levels.
+  const prev = globalThis.ClassPicker;
+  try {
+    globalThis.ClassPicker = {
+      getState: () => [{ className: 'Wizard', level: 3 }, { className: 'Fighter', level: 3 }],
+      getStateB: () => [{ className: 'Rogue', level: 3 }, { className: 'Wizard', level: 3 }],
+      getClasses: () => [{ className: 'Wizard', level: 6 }, { className: 'Fighter', level: 3 },
+                         { className: 'Rogue', level: 3 }],
+      totalCharacterLevel: () => 6,
+    };
+    const FP2 = new Function('window', 'document', 'DB',
+      readSource('feat-prereqs.js') + '\nreturn FeatPrereqs;')(
+      { DB: fakeDB, ClassPicker: globalThis.ClassPicker },
+      { getElementById: () => null, querySelectorAll: () => [], querySelector: () => null },
+      fakeDB);
+    const live = FP2.snapshotAtLevel(6, { history: [] });
+    assertEq(wiz(live), 6, 'live: "wizard level 6th" is met by Wizard 3 // Wizard 3 at 4-6');
+    assert(live.classes.some(c => c.name === 'Rogue'),
+      'live: a Side B class is a class the character has');
+  } finally {
+    if (prev === undefined) delete globalThis.ClassPicker; else globalThis.ClassPicker = prev;
+  }
+});
+
+test('CharacterHistory: a monster class on both gestalt sides rolls Hit Dice by class level', () => {
+  // Ogre gains a Hit Die at its 1st, 2nd, 3rd and 5th levels. On Side B at character
+  // levels 4-6 it is Ogre 4-6, so it rolls only at character level 5; the wizard's d4
+  // is the die at 4 and 6. Counted per side, Side B's levels were Ogre 1-3: d8 every time.
+  const CH = loadCharacterHistory();
+  const h = CH.reconstructFromTotals(
+    [{ className: 'Ogre', level: 3 }, { className: 'Wizard', level: 3 }], [],
+    { classesB: [{ className: 'Rogue', level: 3 }, { className: 'Ogre', level: 3 }],
+      hitDieByClass: { Ogre: 8, Wizard: 4, Rogue: 6 },
+      grantsHitDie: (cls, classLevel) => cls !== 'Ogre' || [1, 2, 3, 5].includes(classLevel) });
+  assertEq(h.map(e => e.hp_rolled).join(','), '8,5,5,3,5,3',
+    'd8 max, d8, d8, then d4 (Ogre 4), d8 (Ogre 5), d4 (Ogre 6)');
+});
+
+test('gestalt: the same class on both sides at the same level warns; a split does not', () => {
+  const code = liftClassPicker(['classKeyOf', 'gestaltOverlaps']);
+  const G = new Function('variantBaseOf',
+    'const pickedClasses = [], pickedClassesB = [];\n' + code +
+    '\nreturn typeof gestaltOverlaps === "function" ? gestaltOverlaps : null;')(
+    (n) => ({ 'chaos monk': 'Monk', 'mystic ranger': 'Ranger' })[String(n).toLowerCase()] || null);
+  assert(G, 'class-picker.js must define gestaltOverlaps');
+  const c = (className, level, extra) => Object.assign({ className, level }, extra || {});
+  assertEq(G([c('Wizard', 3), c('Fighter', 3)], [c('Rogue', 3), c('Wizard', 3)]).length, 0,
+    'Wizard at 1-3 on A and 4-6 on B is legal');
+  const same = G([c('Wizard', 3)], [c('Wizard', 3)]);
+  assertEq(same.length, 1, 'Wizard on both sides at 1-3 is one overlap');
+  assertEq(`${same[0].from}-${same[0].to}/${same[0].variant}`, '1-3/false', 'at character levels 1-3');
+  const part = G([c('Wizard', 4)], [c('Rogue', 2), c('Wizard', 3)]);
+  assertEq(`${part[0].from}-${part[0].to}`, '3-4', 'a partial overlap reports only the shared levels');
+  const v = G([c('Chaos Monk', 2)], [c('Fighter', 1), c('Monk', 2)]);
+  assertEq(v.length === 1 && v[0].variant && `${v[0].from}-${v[0].to}`, '2-2',
+    'two versions of one class (variant_of) at the same level');
+  assertEq(G([c('Chaos Monk', 2)], [c('Fighter', 2), c('Monk', 2)]).length, 0,
+    'versions of one class at different levels are not this warning');
+  assertEq(G([c('Ogre (racial HD)', 2, { racialHD: true })],
+             [c('Ogre (racial HD)', 2, { racialHD: true })]).length, 0,
+    'racial Hit Dice rows are not classes');
+});
+
 // ---- Report queue round 3 (2026-11-23) --------------------------------------
 
 function loadCharacterHeadless() {
