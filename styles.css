@@ -5007,21 +5007,24 @@ tr.gear-stowed .gear-weight {
 .damage-calc-row .dmg-style { max-width: 11rem; }
 .damage-calc-row .dmg-enh,
 .damage-calc-row .dmg-misc { width: 3.5rem; }
-.dmg-abil-terms { display: inline-flex; flex-wrap: wrap; gap: 0.25rem; align-items: center; }
-.dmg-abil-term {
+.dmg-abil-terms, .grp-abil-terms { display: inline-flex; flex-wrap: wrap; gap: 0.25rem; align-items: center; }
+.dmg-abil-term, .grp-abil-term {
   display: inline-flex; align-items: center; gap: 0.15rem;
   padding: 0 0.2rem;
   background: rgba(255, 255, 255, 0.04);
   border-radius: 3px;
 }
-.dmg-abil-term .dmg-abil { max-width: 4.5rem; }
+.dmg-abil-term .dmg-abil, .grp-abil-term .grp-abil { max-width: 4.5rem; }
 .dmg-abil-term .dmg-abil-mult { max-width: 5rem; }
-.dmg-abil-remove, .dmg-abil-add {
+.dmg-abil-remove, .dmg-abil-add, .grp-abil-remove, .grp-abil-add {
   background: transparent; border: 1px solid #466; color: #9ad;
   cursor: pointer; padding: 0 0.3rem; border-radius: 2px;
   font-size: 0.8em; line-height: 1.4;
 }
 .dmg-abil-remove:hover, .dmg-abil-add:hover { background: #2a3850; color: #fff; }
+/* Grapple's ability part: the summed value, then the editable terms (report rmwscx01x-akxp). */
+.grp-abil-field { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; }
+.grp-abil-field > label { flex-basis: 100%; }
 
 /* Soulmeld effects (soulmeld-effects.js) — structured, essentia-scaled rows
    inside each soulmeld's ⓘ panel. */

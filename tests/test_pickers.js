@@ -12251,6 +12251,38 @@ test('lookup: every collapsed printing is reachable from the ones shown', (db) =
 
 // ---- Report queue round 3 (2026-11-23) --------------------------------------
 
+function loadCharacterHeadless() {
+  const src = fs.readFileSync(path.join(ROOT, 'character.js'), 'utf8');
+  const doc = { getElementById: () => null, querySelector: () => null, querySelectorAll: () => [],
+    addEventListener() {}, createElement: () => ({ style: {}, classList: { add() {} },
+      setAttribute() {}, appendChild() {}, addEventListener() {} }) };
+  return new Function('window', 'document', 'DND35', src + ';return Character;')({}, doc, {});
+}
+
+// Report rmwscx01x-akxp: "add (or substitute) other stat modifiers for grappling,
+// similar to the weapon attack calculations". One term list, shared with companions.
+test('grapple: ability terms default to Strength, and add or substitute', () => {
+  const C = loadCharacterHeadless();
+  const one = C.grappleTermsHtml(undefined);          // an older save: no key
+  assertEq((one.match(/class="grp-abil"/g) || []).length, 1, 'absent key renders one term');
+  assert(/value="STR" selected/.test(one), 'the one term is Strength');
+  assertEq(C.grappleTermsHtml([]), '', 'a list the player emptied stays empty');
+  const swapped = C.grappleTermsHtml(['dex', 'bogus']);
+  assert(/value="DEX" selected/.test(swapped) && (swapped.match(/selected/g) || []).length === 1,
+    'substituted DEX kept, unknown ability dropped');
+  const holder = { querySelectorAll: () => [{ value: 'STR' }, { value: 'WIS' }] };
+  const [sum, why] = C.grappleTermsTotal(holder, (a) => ({ STR: 3, WIS: 2 })[a]);
+  assertEq(sum, 5, 'STR +3 and WIS +2 add');
+  assertEq(why, 'STR +3, WIS +2', 'the breakdown names each term');
+  const ch = fs.readFileSync(path.join(ROOT, 'character.js'), 'utf8');
+  assert(/data\["grapple-abilities"\] = grappleTermsRead/.test(ch), 'collectData saves the terms');
+  assert(/grappleTermsHtml\(data\["grapple-abilities"\]\)/.test(ch), 'loadData restores them');
+  const comp = fs.readFileSync(path.join(ROOT, 'companion.js'), 'utf8');
+  assert(/Character\.grappleTermsTotal\(/.test(comp) && /compGrappleAbilities = Character\.grappleTermsRead/.test(comp),
+    'companion grapple uses the same helper and saves its terms');
+  assert(!/const strMod = mod\("STR"\);/.test(comp), 'companion grapple no longer hard-codes Strength');
+});
+
 // Report rmwsd1q1u-fou5: creature abilities as search results (Ryan: abilities AS results).
 test('lookup: creature abilities are their own searchable rows', (db) => {
   const L = loadLookupReqRenderer(db);

@@ -8283,6 +8283,35 @@
       'RQ33: nor on the spell row\'s ⓘ');
   });
 
+  regression('RQ34: grapple takes another ability, added or substituted, and saves it', async () => {
+    // Report rmwscx01x-akxp (2026-11-23): "add (or substitute) other stat modifiers
+    // for grappling, similar to the weapon attack calculations".
+    await newCharacter();
+    setAbilities({ STR: 14, DEX: 10, CON: 10, INT: 10, WIS: 16, CHA: 10 });
+    await applyClass('Fighter', 4);
+    await showTab('tab-character');
+    const total = () => parseInt($('#grapple-total').textContent, 10);
+    expect(total(), 6, 'RQ34: control: BAB 4 + Str 2');
+    const sel = () => [...document.querySelectorAll('#grapple-abil-terms .grp-abil')];
+    expect(sel().length, 1, 'RQ34: one term to start');
+    sel()[0].value = 'WIS';
+    sel()[0].dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(200);
+    expect(total(), 7, 'RQ34: Wis substituted for Str');
+    $('#grapple-abil-add').click();
+    await wait(200);
+    expect(total(), 9, 'RQ34: Str added beside Wis');
+    expectIncludes($('#grapple-str').title, 'WIS +3', 'RQ34: the breakdown names each term');
+    const saved = Character.collectData();
+    expect(JSON.stringify(saved['grapple-abilities']), '["WIS","STR"]', 'RQ34: both terms are saved');
+    delete saved['grapple-abilities'];               // an older save has no key
+    Character.loadData(saved);
+    window.recalcAll();
+    await wait(200);
+    expect(sel().length, 1, 'RQ34: an older save loads one term');
+    expect(sel()[0].value, 'STR', 'RQ34: and it is Strength');
+  });
+
   regression('RQ35: the lookup searches creature abilities as their own results', async () => {
     // Report rmwsd1q1u-fou5 (Ryan: abilities AS results, each creature's own text).
     const rows = Lookup.creatureAbilityRows();

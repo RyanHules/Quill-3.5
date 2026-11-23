@@ -264,6 +264,55 @@ const Character = (function () {
   let attackCount = 0;
 
   // ============================================================
+  // Grapple ability terms (report rmwscx01x-akxp, 2026-11-23): "add (or
+  // substitute) other stat modifiers for grappling, similar to the weapon
+  // attack calculations". The grapple check is BAB + Strength + size + ...
+  // (PHB p.156), and some effects add or swap an ability. So the ability part
+  // is a LIST of terms, the damage row's idiom: change STR to substitute, "+" to
+  // add another. One helper for the character and every companion panel.
+  // ============================================================
+  const GRAPPLE_ABILITIES = ["STR", "DEX", "CON", "INT", "WIS", "CHA"];
+  function grappleTermsList(v) {
+    const list = Array.isArray(v) ? v.map((a) => String(a).toUpperCase())
+      .filter((a) => GRAPPLE_ABILITIES.includes(a)) : [];
+    return Array.isArray(v) ? list : ["STR"];   // absent (an older save) = Strength alone
+  }
+  function grappleTermsHtml(v) {
+    return grappleTermsList(v).map((ab) =>
+      `<span class="grp-abil-term"><select class="grp-abil" title="Ability modifier added to grapple checks">` +
+      GRAPPLE_ABILITIES.map((a) => `<option value="${a}"${a === ab ? " selected" : ""}>${a}</option>`).join("") +
+      `</select><button type="button" class="grp-abil-remove" title="Remove this ability">&times;</button></span>`)
+      .join("");
+  }
+  function grappleTermsRead(holder) {
+    return holder ? Array.from(holder.querySelectorAll(".grp-abil")).map((s) => s.value) : ["STR"];
+  }
+  // Click handling for a holder + its "+" button; `onChange` recalcs.
+  function grappleTermsWire(holder, addBtn, onChange) {
+    if (!holder || holder.dataset.grpWired) return;
+    holder.dataset.grpWired = "1";
+    holder.addEventListener("click", (e) => {
+      const rm = e.target.closest(".grp-abil-remove");
+      if (!rm) return;
+      rm.closest(".grp-abil-term").remove();
+      onChange();
+    });
+    holder.addEventListener("change", onChange);
+    if (addBtn) addBtn.addEventListener("click", () => {
+      const have = grappleTermsRead(holder);
+      const next = GRAPPLE_ABILITIES.find((a) => !have.includes(a)) || "STR";
+      holder.insertAdjacentHTML("beforeend", grappleTermsHtml([next]));
+      onChange();
+    });
+  }
+  // [sum, "STR +3, WIS +2"] over the holder's terms, `modOf(ability)` per term.
+  function grappleTermsTotal(holder, modOf) {
+    const parts = grappleTermsRead(holder).map((ab) => [ab, modOf(ab)]);
+    return [parts.reduce((a, p) => a + p[1], 0),
+            parts.map(([ab, m]) => `${ab} ${fmt(m)}`).join(", ") || "no ability"];
+  }
+
+  // ============================================================
   // Recalculate character tab fields
   // ============================================================
   function recalc(getAbilityMod, bonuses = {}) {
@@ -810,14 +859,16 @@ const Character = (function () {
       }
     }
 
-    // Grapple
-    const strMod = getAbilityMod("STR");
+    // Grapple. The ability part is the player's list of terms (Strength alone
+    // unless they add or swap one): see grappleTermsHtml.
+    const [strMod, grappleAbilWhy] = grappleTermsTotal($("#grapple-abil-terms"), getAbilityMod);
     const grappleSize = sizeData.grappleMod;
     // Flat feat bonus (Improved Grapple +4, PHB p.95) from Feats.getGrappleBonus.
     const grappleFeat = (bonuses.grapple && bonuses.grapple.amount) || 0;
 
     $("#grapple-bab").textContent = fmt(bab1);
     $("#grapple-str").textContent = fmt(strMod);
+    $("#grapple-str").title = grappleAbilWhy;
     $("#grapple-size").textContent = fmt(grappleSize);
     const grappleFeatEl = $("#grapple-feat");
     if (grappleFeatEl) grappleFeatEl.textContent = fmt(grappleFeat);
@@ -1422,6 +1473,7 @@ const Character = (function () {
     data["init-misc"] = $("#init-misc").value;
     data["bab-1"] = $("#bab-1").value;
     data["grapple-misc"] = $("#grapple-misc").value;
+    data["grapple-abilities"] = grappleTermsRead($("#grapple-abil-terms"));
     data["spell-resistance"] = $("#spell-resistance").value;
     // Whether the sheet derived that SR (and may keep updating it) or the
     // player typed it — the marker must survive the save (save-stability #2).
@@ -1496,6 +1548,9 @@ const Character = (function () {
     }
     const reflEl = $("#sr-reflective");
     if (reflEl) reflEl.checked = !!data["sr-reflective"];
+    // Grapple ability terms: an older save has no key and loads Strength alone.
+    const grpHolder = $("#grapple-abil-terms");
+    if (grpHolder) grpHolder.innerHTML = grappleTermsHtml(data["grapple-abilities"]);
 
     // Abilities (base, racial adjustment, temp)
     DND35.abilities.forEach((ab) => {
@@ -1694,9 +1749,21 @@ const Character = (function () {
     }
   }
 
+  // Grapple ability terms: first render + wiring at module load (this script is
+  // emitted at the end of <body>, so the markup is already parsed).
+  (function () {
+    const h = document.getElementById("grapple-abil-terms");
+    if (h && !h.children.length) h.innerHTML = grappleTermsHtml(["STR"]);
+    grappleTermsWire(h, document.getElementById("grapple-abil-add"), () => {
+      if (typeof window.recalcAll === "function") window.recalcAll();
+    });
+  })();
+
   // ============================================================
   // Public API
   // ============================================================
   return { recalc, addAttack, upsertClassAttack, addAbilityAcRow, collectData,
-           loadData, resetAttacks, restEightHours };
+           loadData, resetAttacks, restEightHours,
+           // the grapple ability-term widget, shared with companion panels
+           grappleTermsHtml, grappleTermsRead, grappleTermsWire, grappleTermsTotal };
 })();

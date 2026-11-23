@@ -187,7 +187,7 @@ const Companion = (function () {
         <h3>Grapple</h3>
         <div class="info-grid">
           <div class="field field-sm"><label>BAB</label><input type="number" class="comp-bab" value="${d.compBab || ""}"></div>
-          <div class="field field-sm"><label>STR Mod</label><span class="comp-grapple-str calc-field">+0</span></div>
+          <div class="field field-sm grp-abil-field"><label>Ability</label><span class="comp-grapple-str calc-field">+0</span><span class="comp-grapple-abil-terms grp-abil-terms">${Character.grappleTermsHtml(d.compGrappleAbilities)}</span><button type="button" class="comp-grapple-abil-add grp-abil-add" title="Add another ability modifier">+</button></div>
           <div class="field field-sm"><label>Size</label><input type="number" class="comp-grapple-size" value="${d.compGrappleSize || ""}"></div>
           <div class="field field-sm"><label>Misc</label><input type="number" class="comp-grapple-misc" value="${d.compGrappleMisc || ""}"></div>
           <div class="field field-sm"><label>Total</label><span class="comp-grapple-total calc-field">--</span></div>
@@ -587,10 +587,16 @@ const Companion = (function () {
       if (totalEl) totalEl.textContent = (total >= 0 ? "+" : "") + total;
     });
 
-    // Grapple
-    const strMod = mod("STR");
+    // Grapple: the same ability-term list as the character's (Character.grappleTerms*).
+    const grpHolder = panel.querySelector(".comp-grapple-abil-terms");
+    Character.grappleTermsWire(grpHolder, panel.querySelector(".comp-grapple-abil-add"),
+      () => recalcCompanion(panel));
+    const [strMod, grpWhy] = Character.grappleTermsTotal(grpHolder, mod);
     const grappleStrEl = panel.querySelector(".comp-grapple-str");
-    if (grappleStrEl) grappleStrEl.textContent = (strMod >= 0 ? "+" : "") + strMod;
+    if (grappleStrEl) {
+      grappleStrEl.textContent = (strMod >= 0 ? "+" : "") + strMod;
+      grappleStrEl.title = grpWhy;
+    }
     const bab = int(panel.querySelector(".comp-bab")?.value);
     const grappleSize = int(panel.querySelector(".comp-grapple-size")?.value);
     const grappleMisc = int(panel.querySelector(".comp-grapple-misc")?.value);
@@ -1786,6 +1792,7 @@ const Companion = (function () {
       d.compBab = panel.querySelector(".comp-bab")?.value || "";
       d.compGrappleSize = panel.querySelector(".comp-grapple-size")?.value || "";
       d.compGrappleMisc = panel.querySelector(".comp-grapple-misc")?.value || "";
+      d.compGrappleAbilities = Character.grappleTermsRead(panel.querySelector(".comp-grapple-abil-terms"));
       d.compPersonality = panel.querySelector(".comp-personality")?.value || "";
       d.compNotes = panel.querySelector(".comp-notes")?.value || "";
       d.compSpecials = Array.from(panel.querySelectorAll(".comp-special-entry")).map((r) => ({
