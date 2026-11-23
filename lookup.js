@@ -77,6 +77,8 @@
   const PRIMARY_TYPES = [
     'spell', 'feat', 'item', 'creature', 'rule',
     'class', 'prc', 'race',
+    // Synthetic: one row per creature ability name (buildCreatureAbilityIndex).
+    'creature_ability',
   ];
   // Display-friendly labels.
   const TYPE_LABELS = {
@@ -104,6 +106,8 @@
     // renders through renderCreatureExtra. A reusable class-levelled sample
     // build ("Drow Priestess") is NOT an npc and stays a creature.
     npc: 'NPC',
+    // Not a DB type: an ability name across creatures (buildCreatureAbilityIndex).
+    creature_ability: 'Creature ability',
   };
 
   function ensureModal() {
@@ -339,11 +343,13 @@
   }
 
   function renderDetail(entryId, entryType) {
-    const data = fetchDetail(entryId);
-    if (!data) return null;
+    const isAbility = entryType === 'creature_ability';
+    const data = isAbility ? null : fetchDetail(entryId);
+    if (!data && !isAbility) return null;
     const wrap = document.createElement('div');
     wrap.className = 'lookup-row-detail';
-    wrap.innerHTML = renderDetailHtml(data, entryType);
+    wrap.innerHTML = isAbility ? renderCreatureAbilityDetail(entryId)
+      : renderDetailHtml(data, entryType);
     // Stop click bubbling so clicking inside the detail (e.g. on a
     // link) doesn't collapse the row.
     //
@@ -4674,9 +4680,87 @@
         for (const t of targets) t.centrality++;
       }
     }
+    buildCreatureAbilityIndex();
     console.log(`[lookup] indexed ${entries.length} entries across ` +
       `${typeCounts.size} types`);
     renderChips();
+  }
+
+  // ---- Creature abilities as search results (report rmwsd1q1u-fou5, 2026-11-23:
+  // "add option to universal lookup to specifically search creature abilities";
+  // Ryan's ruling: abilities AS results). One row per ability NAME across every
+  // creature and npc that describes it in `special_abilities`, its members listed
+  // in the detail, each with ITS OWN text (Improved Grab reads differently on a
+  // kraken and a mind flayer) and openable in place. The rows are synthetic: a
+  // negative id, type `creature_ability`, and they appear only under the
+  // "Creature ability" chip or an `ability:` / `creature_ability:` prefix, so an
+  // ordinary search is not flooded with them.
+  const creatureAbilities = new Map();   // synthetic id -> {name, members}
+  function abilityKey(name) {
+    return squash(String(name || '').replace(/\((?:ex|su|sp|ps|psi)\)/ig, ''));
+  }
+  function buildCreatureAbilityIndex() {
+    creatureAbilities.clear();
+    let rows;
+    try {
+      rows = DB.query(
+        "SELECT id, name, type, source, version, json_extract(data, '$.special_abilities') AS sa " +
+        "FROM entry WHERE type IN ('creature', 'npc') " +
+        "AND json_extract(data, '$.special_abilities') IS NOT NULL");
+    } catch (e) { return; }
+    const groups = new Map();
+    for (const r of rows) {
+      let list;
+      try { list = JSON.parse(r.sa); } catch (e) { continue; }
+      if (!Array.isArray(list)) continue;
+      for (const a of list) {
+        if (!a || typeof a !== 'object' || !a.name) continue;
+        const k = abilityKey(a.name);
+        if (!k) continue;
+        if (!groups.has(k)) groups.set(k, { names: new Map(), members: [] });
+        const g = groups.get(k);
+        g.names.set(a.name, (g.names.get(a.name) || 0) + 1);
+        g.members.push({ id: r.id, creature: r.name, type: r.type, source: r.source,
+                         version: r.version, kind: a.kind || '',
+                         description: String(a.description || '') });
+      }
+    }
+    let n = 0;
+    for (const [k, g] of groups) {
+      const name = [...g.names.entries()].sort((a, b) => b[1] - a[1])[0][0];
+      const id = -(++n);
+      creatureAbilities.set(id, { name, members: g.members });
+      const count = new Set(g.members.map(m => m.id)).size;
+      entries.push({
+        id, name, type: 'creature_ability',
+        source: `${count} creature${count === 1 ? '' : 's'}`,
+        version: null, epic: false, prereqKey: '', centrality: count,
+        tags: new Set(), nameKey: k, aliasKeys: [], incorporates: [],
+        searchKey: k + '·creature ability',
+        bodyKey: squash(g.members.map(m => m.description).join(' ').slice(0, 4000)),
+      });
+    }
+    typeCounts.set('creature_ability', n);
+  }
+  function renderCreatureAbilityDetail(id) {
+    const g = creatureAbilities.get(id);
+    if (!g) return '';
+    const shown = g.members.filter(m => !window.BookFilter
+      || window.BookFilter.allowsEntry({ source: m.source, version: m.version,
+                                         name: m.creature, type: m.type }));
+    shown.sort((a, b) => a.creature.localeCompare(b.creature) || String(a.source).localeCompare(String(b.source)));
+    const rows = shown.map(m =>
+      `<div class="lookup-ability-member">` +
+      `<div class="lookup-rule-see-also">${renderSeeAlsoPill(m.creature, m.id)}` +
+      ` <span class="lookup-inherited-from">${escapeHtml(TYPE_LABELS[m.type] || m.type)} · ${escapeHtml(m.source || '')}` +
+      `${m.kind ? ` · ${escapeHtml(m.kind)}` : ''}</span>` +
+      `<div class="lookup-see-also-expansions"></div></div>` +
+      `<div class="lookup-ability-text">${inheritedProse(m.description)}</div></div>`).join('');
+    const hidden = g.members.length - shown.length;
+    return `<div class="lookup-detail-extra"><b>${escapeHtml(g.name)}</b>: ` +
+      `${shown.length} printing${shown.length === 1 ? '' : 's'}` +
+      `${hidden ? ` <span class="lookup-inherited-from">(${hidden} hidden by the book filter)</span>` : ''}` +
+      ` <span class="lookup-inherited-from">(open a creature to see its full entry)</span>${rows}</div>`;
   }
 
   // Drop case, punctuation, and runs of whitespace so "Bull's Strength"
@@ -4849,6 +4933,11 @@
           if (v.toLowerCase() in TYPE_LABELS) out.types.add(v.toLowerCase());
           else cre('ctype', asText());
         }
+        else if (k === 'ability' || k === 'abilities') {
+          // `ability:grab` = creature abilities named or describing "grab".
+          out.types.add('creature_ability');
+          if (v) parts.push(v);
+        }
         else if (k in TYPE_LABELS || k === 'prc' || k === 'class') {
           // `feat:` (no value) filters to feats; `feat:metamagic`
           // filters to feats AND pushes "metamagic" into the query.
@@ -4918,6 +5007,9 @@
 
   function score(entry, parsed) {
     // Hard filters first.
+    // Creature-ability rows only when asked for (chip or ability: prefix).
+    if (entry.type === 'creature_ability' && !parsed.types.has('creature_ability')
+        && !activeTypes.has('creature_ability')) return 0;
     // `flag:open` — restrict to entries with an open review flag.
     if (parsed.flaggedOnly) {
       if (!window.ReviewFlags ||
@@ -5998,7 +6090,12 @@
   // existing nested-expansion logic.
   window.Lookup = {
     open, close, toggle, search,
+    // A creature's inherited rules (DB rule_links), and the creature-ability
+    // rows the "Creature ability" chip searches; exported for the suites.
     renderInheritedRules,
+    creatureAbilityRows: () => { if (!entries.length) buildIndex();
+      return entries.filter(e => e.type === 'creature_ability'); },
+    renderCreatureAbilityDetail,
     // Headless ranking seam for the usability harness (returns the full
     // score-sorted entry list for a raw query; no DOM). See rankResults.
     rankResults,

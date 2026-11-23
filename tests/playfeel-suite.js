@@ -8283,6 +8283,23 @@
       'RQ33: nor on the spell row\'s ⓘ');
   });
 
+  regression('RQ35: the lookup searches creature abilities as their own results', async () => {
+    // Report rmwsd1q1u-fou5 (Ryan: abilities AS results, each creature's own text).
+    const rows = Lookup.creatureAbilityRows();
+    expect(rows.length > 1000, true, 'RQ35: an ability row per name');
+    const ranked = Lookup.rankResults('ability:improved grab');
+    expect(ranked[0] && ranked[0].name, 'Improved Grab', 'RQ35: the prefix finds it first');
+    expect(Lookup.rankResults('improved grab').slice(0, 40).some(e => e.type === 'creature_ability'),
+      false, 'RQ35: an ordinary search is not flooded with them');
+    const html = Lookup.renderCreatureAbilityDetail(ranked[0].id);
+    const box = document.createElement('div');
+    box.innerHTML = html;
+    expect(box.querySelectorAll('.lookup-ability-member').length >= 50, true,
+      'RQ35: every creature that has it');
+    expect(!!box.querySelector('.lookup-see-also-pill[data-see-also-id]'), true,
+      'RQ35: each opens in place');
+  });
+
   regression('RQ36: a creature shows the rules its family, type and glossary print', async () => {
     // Entry flag fmwscv50v-3urb: "all dragons should have frightful presence".
     const row = DB.queryOne("SELECT id FROM entry WHERE type = 'creature' AND name = 'Red Dragon' " +

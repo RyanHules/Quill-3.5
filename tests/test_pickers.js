@@ -12251,6 +12251,25 @@ test('lookup: every collapsed printing is reachable from the ones shown', (db) =
 
 // ---- Report queue round 3 (2026-11-23) --------------------------------------
 
+// Report rmwsd1q1u-fou5: creature abilities as search results (Ryan: abilities AS results).
+test('lookup: creature abilities are their own searchable rows', (db) => {
+  const L = loadLookupReqRenderer(db);
+  const rows = L.creatureAbilityRows();
+  assertGE(rows.length, 1000, 'distinct creature ability names');
+  const grab = rows.find(r => r.name === 'Improved Grab');
+  assert(grab, 'an Improved Grab row');
+  assertGE(grab.centrality, 50, 'creatures with Improved Grab');
+  const html = L.renderCreatureAbilityDetail(grab.id);
+  assert(/data-see-also-id="\d+"/.test(html), 'each creature opens by id');
+  assert(/lookup-ability-text/.test(html), 'each creature shows its own text');
+  // Only on request: an ordinary search is not flooded with them.
+  const plain = L.rankResults('improved grab').slice(0, 30);
+  assert(!plain.some(e => e.type === 'creature_ability'), 'no ability rows without the chip or prefix');
+  const asked = L.rankResults('ability:improved grab');
+  assert(asked.length && asked[0].type === 'creature_ability' && asked[0].name === 'Improved Grab',
+    `ability: prefix finds the row first (got ${asked[0] && asked[0].name})`);
+});
+
 // Entry flag fmwscv50v-3urb: creatures inherit their family, type and glossary rules
 // (DB rule_links, apply_rule_links.py). Needs a DB built with the links.
 test('lookup: a creature shows the rules it inherits', (db) => {
