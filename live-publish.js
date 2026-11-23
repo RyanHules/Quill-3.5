@@ -606,7 +606,8 @@
       out.power_points.push({
         id: pid.id, label: pid.label, max: maxPP,
         spent: spent, current: remain,
-        manifester_level: intOf(cell(p, '.psi-manifester-level'))
+        manifester_level: (typeof Spells !== 'undefined' && Spells.effectiveCasterLevel && p.dataset.advBonus)
+          ? Spells.effectiveCasterLevel(p) : intOf(cell(p, '.psi-manifester-level'))
       });
     });
 
@@ -645,7 +646,8 @@
           // the input's value rather than re-derived here, so a house rule or
           // a hand-typed correction ships too — same reason every other field
           // in this file reads the DOM.
-          caster_level: intOf(cell(p, '.sc-caster-level')),
+          caster_level: (typeof Spells !== 'undefined' && Spells.effectiveCasterLevel && p.dataset.advBonus)
+            ? Spells.effectiveCasterLevel(p) : intOf(cell(p, '.sc-caster-level')),
           levels: levels
         });
       }

@@ -8340,6 +8340,41 @@
     expectIncludes(html, 'Fire Subtype', 'RQ36: and its subtype');
   });
 
+  regression('RQ37: a monster class that manifests as a psion makes an advanceable panel', async () => {
+    // Entry flag fmwscbj6l-c2wd (the homebrew psionic Mind Flayers) + report
+    // rmwsavxgc-bw67 (advancers advance non-class casting).
+    await newCharacter();
+    HomebrewFilter.setEnabled('entry_HB_class_mind_flayer_psionic_crunched', true);
+    await wait(150);
+    await applyClass('Mind Flayer (Psionic, Crunched)', 11);
+    const panel = () => [...document.querySelectorAll('#spells-content [data-caster-type="psionics"]')]
+      .find(p => p.dataset.fromCastsAs);
+    expect(!!panel(), true, 'RQ37: a psion panel for the mind flayer');
+    expect(panel().querySelector('.psi-manifester-level').value, '9', 'RQ37: manifester level 9');
+    expect(parseInt($('#bab-1').value, 10), 6, 'RQ37: the psion levels add no BAB');
+    await applyClass('Anarchic Initiate', 2);
+    expect(panel().querySelector('.psi-manifester-level').value, '11',
+      'RQ37: a psionic advancer advances it');
+    removeClass('Mind Flayer (Psionic, Crunched)');
+    await wait(500);
+    expect(!!panel(), false, 'RQ37: the panel goes with the class');
+    HomebrewFilter.setEnabled('entry_HB_class_mind_flayer_psionic_crunched', false);
+  });
+
+  regression('RQ38: an advancer advances a hand-added panel without rewriting its typed level', async () => {
+    // Report rmwsavxgc-bw67, third source Ryan ruled in.
+    await newCharacter();
+    Spells.addCaster('spellcasting', { name: 'Innate Sorcery', casterLevel: '5' });
+    await wait(150);
+    await applyClass('Abjurant Champion', 2);
+    const p = [...document.querySelectorAll('#spells-content [data-caster-type="spellcasting"]')]
+      .find(x => x.dataset.advBonus);
+    expect(!!p, true, 'RQ38: the hand-added panel is the target');
+    expect(p.querySelector('.sc-caster-level').value, '5', 'RQ38: the typed level is untouched');
+    expect(Spells.effectiveCasterLevel(p), 7, 'RQ38: the level that applies is 5 + 2');
+    expectIncludes(p.querySelector('.adv-cl-bonus').textContent, '+2', 'RQ38: and the panel says so');
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

@@ -1882,15 +1882,197 @@
   }
 
   function eligibleTargetsForType(advancerEntry, typeStr) {
-    // Union: a Side-A advancer can target a Side-B caster and vice versa.
-    return classPool().filter(e => {
+    // Union: a Side-A advancer can target a Side-B caster and vice versa,
+    // and a casting source that is not a class (virtualCasters) as well.
+    return advanceTargetPool().filter(e => {
       if (e === advancerEntry) return false;
-      if (!e.classId) return false;
-      const t = getClassType(e.className);
-      if (t == null) return false;
-      const ts = Array.isArray(t) ? t : [t];
+      if (!e.classId && !e.virtual) return false;
+      const ts = targetTypes(e);
+      if (!ts) return false;
       return advanceTypeMatches(advancerEntry, typeStr, ts);
     });
+  }
+
+  // ── Casting that is not a class, as an advancement target (report
+  // rmwsavxgc-bw67, 2026-11-23: "allow advancer prcs to advance casting from
+  // non-class sources"; Ryan ruled all three sources in):
+  //   monster  a class that casts AS another class (DB `spellcasting.casts_as` +
+  //            the table's `casts_as_level` column: the homebrew psionic Mind
+  //            Flayer manifests as a psion telepath). Its panel is created and
+  //            levelled here, marked data-from-casts-as.
+  //   race     a race's "casts as an Nth-level sorcerer" panel (race-picker's
+  //            racial_casting panels, data-racial-as-class / -base).
+  //   panel    a spellcasting or psionics panel the player added by hand.
+  // Each is a VIRTUAL target: named for the class it casts as, so the
+  // advancer's stored `advancesTargets` names it like any class, but it lives
+  // only here and in the advancer machinery. It is never in classPool(), so no
+  // BAB, save, hit die, skill or feature ever counts it. A monster or racial
+  // source that "stacks with" a class the character really has (the book's
+  // stacks_with) folds into that class instead (stackedCasterLevels).
+  const _castsAsCache = new Map();
+  function castsAsSpec(classId) {
+    if (_castsAsCache.has(classId)) return _castsAsCache.get(classId);
+    let spec = null;
+    try {
+      const row = DB.queryOne(
+        "SELECT json_extract(data, '$.spellcasting') AS sc FROM entry WHERE id = ?", [classId]);
+      const sc = row && row.sc ? JSON.parse(row.sc) : null;
+      if (sc && typeof sc === 'object' && sc.casts_as) {
+        spec = { asClass: String(sc.casts_as), stacksWith: sc.stacks_with || null,
+                 classType: sc.class_type || null };
+      }
+    } catch (e) { spec = null; }
+    _castsAsCache.set(classId, spec);
+    return spec;
+  }
+  function castsAsLevelAt(classId, level) {
+    const table = fetchClassTable(classId);
+    const row = table.filter(r => r && Number(r.level) <= Number(level))
+      .sort((a, b) => Number(b.level) - Number(a.level))[0];
+    if (!row) return 0;
+    const v = (row.columns && row.columns.casts_as_level) ?? row.casts_as_level;
+    return Number(v) || 0;
+  }
+  const _classIdByName = new Map();
+  function classIdByName(name) {
+    const k = String(name || '').toLowerCase();
+    if (_classIdByName.has(k)) return _classIdByName.get(k);
+    let id = null;
+    try {
+      const row = DB.queryOne(
+        "SELECT e.id FROM entry e LEFT JOIN book b ON b.name = e.source " +
+        "WHERE e.type = 'class' AND LOWER(e.name) = ? " +
+        "ORDER BY CASE e.version WHEN '3.5' THEN 0 ELSE 1 END, b.publication_date DESC LIMIT 1", [k]);
+      id = row ? row.id : null;
+    } catch (e) { id = null; }
+    _classIdByName.set(k, id);
+    return id;
+  }
+  const titleClass = (s) => String(s || '').replace(/\b\w/g, c => c.toUpperCase());
+  function casterTabName(panel) {
+    const idx = panel.id.replace(/^caster-/, '');
+    const btn = document.querySelector(`#spells-tab-bar .inner-tab[data-caster-idx="${idx}"]`);
+    return btn ? btn.textContent.trim() : '';
+  }
+  // Every non-class casting source, BEFORE stacking sources fold away.
+  function castingSources() {
+    const out = [];
+    for (const e of classPool()) {
+      if (!e.classId) continue;
+      const spec = castsAsSpec(e.classId);
+      const lvl = spec ? castsAsLevelAt(e.classId, e.level) : 0;
+      if (!lvl) continue;
+      const name = titleClass(spec.asClass);
+      out.push({ className: name, classId: classIdByName(name), level: lvl, virtual: 'monster',
+                 grantedBy: e.className, stacksWith: spec.stacksWith,
+                 casterType: spec.classType === 'psionic' ? 'psionics' : 'spellcasting' });
+    }
+    for (const p of document.querySelectorAll('#spells-content [data-from-race]')) {
+      const as = p.dataset.racialAsClass;
+      const type = p.dataset.casterType;
+      if (!as || (type !== 'spellcasting' && type !== 'psionics')) continue;
+      const name = titleClass(as);
+      out.push({ className: name, classId: classIdByName(name),
+                 level: parseInt(p.dataset.racialBase, 10) || 0, virtual: 'race',
+                 stacksWith: p.dataset.racialStacksWith || null, casterType: type, panel: p });
+    }
+    return out;
+  }
+  function stacksIntoRealClass(src, realNames) {
+    return !!(src.stacksWith && realNames.has(String(src.stacksWith).toLowerCase()));
+  }
+  // Levels a real class gains from sources that stack with it (Nilshai's
+  // sorcerer 8 with sorcerer levels; the psionic mind flayer with psion levels).
+  function stackedCasterLevels(className) {
+    const realNames = new Set(classPool().map(e => String(e.className || '').toLowerCase()));
+    const k = String(className || '').toLowerCase();
+    return castingSources()
+      .filter(s => stacksIntoRealClass(s, realNames) && String(s.stacksWith).toLowerCase() === k)
+      .reduce((a, s) => a + s.level, 0);
+  }
+  function virtualCasters() {
+    const realNames = new Set(classPool().map(e => String(e.className || '').toLowerCase()));
+    const kept = castingSources().filter(s => !stacksIntoRealClass(s, realNames));
+    const owned = new Set();
+    for (const e of classPool().concat(kept)) {
+      for (const t of ['spellcasting', 'psionics']) {
+        const p = findExistingCasterPanel(t, e.className);
+        if (p) owned.add(p);
+      }
+    }
+    for (const p of document.querySelectorAll(
+        '#spells-content [data-caster-type="spellcasting"], #spells-content [data-caster-type="psionics"]')) {
+      if (owned.has(p) || p.dataset.fromRace || p.dataset.fromCastsAs) continue;
+      const tab = casterTabName(p);
+      if (!tab) continue;
+      const type = p.dataset.casterType;
+      kept.push({ className: `${tab} (hand-added)`, classId: null, level: 0, virtual: 'panel',
+                  casterType: type, panel: p,
+                  types: type === 'psionics' ? ['psionic'] : ['arcane', 'divine'] });
+    }
+    return kept;
+  }
+  // A class that casts AS another class is not itself a target: its casting IS the
+  // virtual source (the psionic Mind Flayer's spellcasting says class_type psionic,
+  // so without this it was a second "psionic" target, the advancer was promoted to
+  // per-level slots, and both slots picked the flayer, which manifests nothing of
+  // its own; RQ37 caught it).
+  function advanceTargetPool() {
+    return classPool().filter(e => !(e.classId && castsAsSpec(e.classId)))
+      .concat(virtualCasters());
+  }
+  function targetTypes(e) {
+    if (Array.isArray(e.types)) return e.types;
+    const t = getClassType(e.className);
+    return t == null ? null : (Array.isArray(t) ? t : [t]);
+  }
+  // Level and counts for every virtual source, and the advancer bonus on a
+  // hand-added panel (kept OFF its typed base: data-adv-bonus + a note beside
+  // it, read through Spells.effectiveCasterLevel). Removes a casts-as panel
+  // whose granting class is gone.
+  function refreshVirtualCasters() {
+    const virt = virtualCasters();
+    const live = new Set(virt.filter(v => v.virtual === 'monster').map(v => v.grantedBy));
+    for (const p of document.querySelectorAll('#spells-content [data-from-casts-as]')) {
+      const owner = p.dataset.fromCastsAs;
+      const ownedByClass = classPool().some(e =>
+        findExistingCasterPanel(p.dataset.casterType, e.className) === p);
+      if (!live.has(owner) && !ownedByClass && typeof Spells?.removeCaster === 'function') {
+        Spells.removeCaster(p.id.replace(/^caster-/, ''));
+      }
+    }
+    for (const v of virt) {
+      const eff = effectiveSpellLevel(v);
+      if (v.virtual === 'panel') {
+        const bonus = eff - v.level;
+        const sel = v.casterType === 'psionics' ? '.psi-manifester-level' : '.sc-caster-level';
+        const input = v.panel.querySelector(sel);
+        if (bonus) v.panel.dataset.advBonus = String(bonus);
+        else delete v.panel.dataset.advBonus;
+        let note = v.panel.querySelector('.adv-cl-bonus');
+        if (input && bonus && !note) {
+          note = document.createElement('span');
+          note.className = 'adv-cl-bonus derived-note';
+          input.insertAdjacentElement('afterend', note);
+        }
+        if (note) {
+          note.hidden = !bonus;
+          note.textContent = bonus ? `+${bonus} from advancing class levels` : '';
+        }
+        continue;
+      }
+      if (!v.classId) continue;
+      const panel = ensureCasterTab(v.className, eff, v.classId);
+      if (v.virtual === 'monster' && panel && !panel.dataset.fromRace) {
+        panel.dataset.fromCastsAs = v.grantedBy;
+      }
+      const pp = v.casterType === 'psionics'
+        ? findExistingCasterPanel('psionics', v.className) : null;
+      if (pp) {
+        makeClassFieldSetter(pp, v.className)('.psi-manifester-level', String(eff));
+        populatePsionicPanelCounts(pp, v.className, eff, v.classId);
+      }
+    }
   }
 
   // Does a class whose type list is `ts` satisfy the advancer's `want`?
@@ -2977,16 +3159,21 @@
   // The latest row at or below `atLevel` governs, since Chain Devil changes rule at 12th.
   // Flesh Golem's Magic Immunity "supersedes the golem's spell resistance ability".
   // Returns the SR value at `atLevel`, or null (class grants none / not reached).
-  function getSpellResistanceValue(classId, table, atLevel) {
+  // `kind` 'power' reads a class's POWER resistance the same way (the homebrew
+  // psionic Mind Flayer, 2026-11-23); one function so SR and PR cannot drift.
+  function getSpellResistanceValue(classId, table, atLevel, kind = 'spell') {
     // A racial class's "class level" is the standard levels it grants (its table's
     // Class Level column): Drow 4th is class 2nd, so 11 + class level is 13, not 15
     // (Drow of the Underdark L23921-23922, L23934-23953). The race's SR reads it
     // (RacePicker.racialSpellResistance, via racialClassStanding), so none here.
     const owner = monsterPool({ classId });
     if (owner && owner.racial) return null;
+    const power = kind === 'power';
+    const words = power ? /power resistance/i : /spell resistance/i;
     const level = Number(atLevel);
     const row = (table || [])
-      .filter(r => /spell resistance|\bSR\b/i.test((r && r.special) || ''))
+      .filter(r => (power ? /power resistance|\bPR\b/i : /spell resistance|\bSR\b/i)
+        .test((r && r.special) || ''))
       .filter(r => Number(r.level) <= level)
       .pop();
     if (!row) return null;
@@ -2998,10 +3185,10 @@
     if (!Array.isArray(feats)) feats = [];
     const text = (f) => String((f && (f.description || f.text)) || '');
     const superseding = feats.find(f => /supersedes[^.]*spell resistance/i.test(text(f)));
-    if (superseding && level >= Number(superseding.level_acquired)) return null;
-    const rule = DND35.parseSpellResistance(row.special)
-      || DND35.parseSpellResistance(
-        text(feats.find(f => /spell resistance/i.test((f && f.name) || ''))));
+    if (!power && superseding && level >= Number(superseding.level_acquired)) return null;
+    const rule = DND35.parseResistance(row.special, kind)
+      || DND35.parseResistance(
+        text(feats.find(f => words.test((f && f.name) || ''))), kind);
     if (!rule) return null;
     if (!rule.per) return rule.base;
     // Past the table the numbers stop, as they do for BAB and saves.
@@ -3483,21 +3670,23 @@
   // target type. 'any' matches the first class with spellcasting at
   // its native level (regardless of type).
   function pickAdvanceTarget(typeStr, advancerEntry) {
-    for (const e of classPool()) {   // union — target either side
+    // Union — target either side, and the non-class casting sources after the
+    // classes (a real class is the default pick when both exist).
+    for (const e of advanceTargetPool()) {
       if (e === advancerEntry) continue;
-      if (!e.classId) continue;
+      if (!e.classId && !e.virtual) continue;
       // A one-of advancer is 'any' restricted by TYPE, so it takes the type
       // comparison below rather than this has-spell-slots test — which a
       // manifester (no spells_per_day row) would fail outright.
       if (typeStr === 'any' && !advancerEntry.advancesOneOf) {
-        if (getSpellcastingDataAtLevel(e.classId, e.level)) return e.className;
+        if (e.virtual === 'panel' ? e.casterType === 'spellcasting'
+            : getSpellcastingDataAtLevel(e.classId, e.level)) return e.className;
         continue;
       }
       // SPELLCASTING_TYPE may be a single string or an array (e.g.
       // Sha'ir = ['arcane', 'divine']). Normalize before comparison.
-      const t = getClassType(e.className);
-      if (t == null) continue;
-      const types = Array.isArray(t) ? t : [t];
+      const types = targetTypes(e);
+      if (!types) continue;
       if (advanceTypeMatches(advancerEntry, typeStr, types)) return e.className;
     }
     return null;
@@ -3515,12 +3704,11 @@
     const wantStyles = entry.requiresStyles || [];
     const types = entry.advancesTypes || ['any'];
     const autoLower = new Set(entry.autoAdvanceLowerLevels || []);
-    const eligible = classPool().filter(e => {   // union — both sides
+    const eligible = advanceTargetPool().filter(e => {   // union — both sides + non-class
       if (e === entry) return false;
-      if (!e.classId) return false;
-      const t = getClassType(e.className);
-      if (t == null) return false;
-      const ts = Array.isArray(t) ? t : [t];
+      if (!e.classId && !e.virtual) return false;
+      const ts = targetTypes(e);
+      if (!ts) return false;
       // 'any' matches anything; specific type must be in the class's type list.
       return types.some(want => advanceTypeMatches(entry, want, ts));
     });
@@ -3703,8 +3891,9 @@
     // and the UI. Refresh slot targets here too so removed classes drop
     // out and new candidates can be auto-picked.
     if (entry.perLevelChoice) {
+      // The same pool targets are picked from, virtual casters included.
       const stillExists = (name) =>
-        classPool().some(e => e.className.toLowerCase() === name.toLowerCase());
+        advanceTargetPool().some(e => e.className.toLowerCase() === name.toLowerCase());
       for (const slot of (entry.advancementSlots || [])) {
         slot.targets = (slot.targets || []).filter(t => t && stillExists(t));
       }
@@ -3713,7 +3902,7 @@
       return;
     }
     const stillExists = (name) =>
-      classPool().some(e => e.className.toLowerCase() === name.toLowerCase());
+      advanceTargetPool().some(e => e.className.toLowerCase() === name.toLowerCase());
     const oldTargets = entry.advancesTargets || [];
     const next = [];
     for (let i = 0; i < entry.advancesTypes.length; i++) {
@@ -3775,7 +3964,10 @@
         }
       }
     }
-    return Math.min(20, target.level + bonus);
+    // A racial or monster-class casting source that stacks with this class
+    // (castingSources) adds its levels to the real class's.
+    const stacked = target.virtual ? 0 : stackedCasterLevels(target.className);
+    return Math.min(20, target.level + bonus + stacked);
   }
 
   // ---- cross-class caster level (DB `caster_level_rule`) --------------------
@@ -4051,6 +4243,8 @@
         applyClassSpellAdditions(e);
       }
     }
+    // Casting that is not a class (monster-class casts-as, racial, hand-added).
+    refreshVirtualCasters();
     applyCrossClassCasterLevels();
   }
 
@@ -7686,6 +7880,8 @@
     // double-dip canary). Pure functions over level/prog entry arrays.
     aggregateTotals,
     gestaltTotals,
+    powerResistanceAt: (classId, level) =>
+      getSpellResistanceValue(classId, fetchClassTable(classId), level, 'power'),
     spellResistanceAt: (classId, level) =>
       getSpellResistanceValue(classId, fetchClassTable(classId), level),
     levelsWithoutHitDice,

@@ -154,7 +154,10 @@ const StaffUse = (function () {
       const name = panel.dataset.casterName || (tab ? tab.textContent.replace('×', '').trim() : '');
       return {
         name,
-        cl: num(panel.querySelector('.sc-caster-level') && panel.querySelector('.sc-caster-level').value),
+        // Spells.effectiveCasterLevel adds an advancer's bonus on a hand-added panel.
+        cl: (typeof Spells !== 'undefined' && Spells.effectiveCasterLevel)
+          ? (Spells.effectiveCasterLevel(panel) || null)
+          : num(panel.querySelector('.sc-caster-level') && panel.querySelector('.sc-caster-level').value),
         dc: (lvl) => {
           const el = panel.querySelector(`.sc-dc[data-lvl="${lvl}"]`);
           return el ? num(el.textContent) : null;

@@ -65,64 +65,80 @@ const Character = (function () {
   // anything — and the box holds the best of them, marked data-from-sr. A
   // value the player typed has no marker and is never touched; clear the box
   // to hand it back to the sheet (type 0 to say "none").
-  const _classSRCache = new Map();
-  function spellResistanceSources() {
+  // Power resistance is pulled the same way from classes that grant it (the
+  // homebrew psionic Mind Flayer, 2026-11-23): one routine, keyed by kind, so
+  // the two boxes cannot drift. Races grant SR only.
+  const RESIST = {
+    spell: { el: "#spell-resistance", marker: "fromSr", cp: "spellResistanceAt", label: "SR", race: true },
+    power: { el: "#power-resistance", marker: "fromPr", cp: "powerResistanceAt", label: "PR", race: false },
+  };
+  const _classResistCache = new Map();
+  function resistanceSources(kind) {
+    const cfg = RESIST[kind];
     const out = [];
     const RP = window.RacePicker;
-    const race = RP && RP.racialSpellResistance ? RP.racialSpellResistance() : null;
+    const race = cfg.race && RP && RP.racialSpellResistance ? RP.racialSpellResistance() : null;
     if (race) out.push(race);
     const CP = window.ClassPicker;
-    if (CP && CP.getState && CP.spellResistanceAt) {
-      for (const e of CP.getState()) {
+    if (CP && CP.getState && CP[cfg.cp]) {
+      // One row per class at its CLASS level, both gestalt sides (getClasses);
+      // getState is Side A's entries only, each at its own entry level.
+      for (const e of (CP.getClasses ? CP.getClasses() : CP.getState())) {
         if (!e || !e.classId || e.racialHD) continue;
-        const k = `${e.classId}|${e.level}`;
-        if (!_classSRCache.has(k)) {
+        const k = `${kind}|${e.classId}|${e.level}`;
+        if (!_classResistCache.has(k)) {
           let v = null;
-          try { v = CP.spellResistanceAt(e.classId, e.level); } catch (err) { v = null; }
-          _classSRCache.set(k, v);
+          try { v = CP[cfg.cp](e.classId, e.level); } catch (err) { v = null; }
+          _classResistCache.set(k, v);
         }
-        const v = _classSRCache.get(k);
+        const v = _classResistCache.get(k);
         if (v != null && v > 0) out.push({ amount: v, from: `${e.className} ${e.level}` });
       }
     }
     return out;
   }
+  function spellResistanceSources() { return resistanceSources("spell"); }
 
-  function syncSpellResistance() {
-    const el = $("#spell-resistance");
+  function syncResistance(kind) {
+    const cfg = RESIST[kind];
+    const el = $(cfg.el);
     if (!el) return;
-    if (!el._srWired) {
-      el._srWired = true;
+    if (!el["_" + cfg.marker + "Wired"]) {
+      el["_" + cfg.marker + "Wired"] = true;
       // A player's own edit takes the box over (synthetic events do not).
       el.addEventListener("input", (ev) => {
-        if (ev.isTrusted) { delete el.dataset.fromSr; el.title = ""; }
+        if (ev.isTrusted) { delete el.dataset[cfg.marker]; el.title = ""; }
       });
     }
-    // Saves written before this tracked ownership with the race's or the
+    // Saves written before this tracked SR ownership with the race's or the
     // class's own marker; either one means "the sheet wrote this".
-    const derivedOwned = el.dataset.fromSr === "1" ||
-      !!el.dataset.raceOwned || !!el.dataset.fromClass;
+    const derivedOwned = el.dataset[cfg.marker] === "1" ||
+      (kind === "spell" && (!!el.dataset.raceOwned || !!el.dataset.fromClass));
     if (!derivedOwned && String(el.value).trim() !== "") return;
-    const sources = spellResistanceSources();
+    const sources = resistanceSources(kind);
     const counted = sources.filter(s => s.amount != null);
     const best = counted.reduce((b, s) => (!b || s.amount > b.amount ? s : b), null);
     const pending = sources.filter(s => s.amount == null);
-    delete el.dataset.raceOwned;
-    delete el.dataset.fromClass;
+    if (kind === "spell") {
+      delete el.dataset.raceOwned;
+      delete el.dataset.fromClass;
+    }
     if (best) {
       if (el.value !== String(best.amount)) el.value = String(best.amount);
-      el.dataset.fromSr = "1";
-      el.title = [`${best.amount} from ${best.from} — the highest source; SR does not stack.`,
+      el.dataset[cfg.marker] = "1";
+      el.title = [`${best.amount} from ${best.from} — the highest source; ${cfg.label} does not stack.`,
         ...counted.filter(s => s !== best).map(s => `Also: ${s.amount} from ${s.from}.`),
         ...pending.map(s => `${s.from}: ${s.why}.`),
         "Type over it to set your own."].join("\n");
     } else {
       if (derivedOwned && el.value !== "") el.value = "";
-      delete el.dataset.fromSr;
+      delete el.dataset[cfg.marker];
       el.title = pending.length
         ? pending.map(s => `${s.from}: ${s.why}.`).join("\n") : "";
     }
   }
+  function syncSpellResistance() { syncResistance("spell"); }
+  function syncPowerResistance() { syncResistance("power"); }
 
   function renderDerivedDefense() {
     const SME = (typeof SoulmeldEffects !== "undefined") ? SoulmeldEffects : null;
@@ -720,6 +736,7 @@ const Character = (function () {
     // the box is the player's, and a value that changes every time an essentia
     // pip moves has no business overwriting what they typed.
     syncSpellResistance();
+    syncPowerResistance();
     renderDerivedDefense();
 
     // Senses and the light source. Recomputed here rather than pushed, because
@@ -1478,6 +1495,7 @@ const Character = (function () {
     // Whether the sheet derived that SR (and may keep updating it) or the
     // player typed it — the marker must survive the save (save-stability #2).
     data._srDerived = $("#spell-resistance").dataset.fromSr === "1";
+    data._prDerived = $("#power-resistance")?.dataset.fromPr === "1";
     data["sr-reflective"] = !!$("#sr-reflective")?.checked;
     data["power-resistance"] = $("#power-resistance")?.value ?? "";
     data["turn-resistance"] = $("#turn-resistance").value;
@@ -1545,6 +1563,14 @@ const Character = (function () {
       if (data["spell-resistance"] === undefined) srEl.value = "";
       if (data._srDerived) srEl.dataset.fromSr = "1";
       else delete srEl.dataset.fromSr;
+    }
+    // PR ownership, the same contract (2026-11-23). Absent on older saves: their
+    // value reads as typed, exactly as before PR was derived at all.
+    const prEl = $("#power-resistance");
+    if (prEl) {
+      if (data["power-resistance"] === undefined) prEl.value = "";
+      if (data._prDerived) prEl.dataset.fromPr = "1";
+      else delete prEl.dataset.fromPr;
     }
     const reflEl = $("#sr-reflective");
     if (reflEl) reflEl.checked = !!data["sr-reflective"];

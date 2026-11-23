@@ -3624,10 +3624,23 @@ const Spells = (function () {
     }
   });
 
+  // A panel's caster / manifester level AS IT APPLIES: the typed (or class-
+  // derived) value plus any advancer bonus the class picker put on a hand-added
+  // panel (data-adv-bonus; report rmwsavxgc-bw67). The one resolver for every
+  // reader: the field the player typed is never rewritten with the bonus, so a
+  // reload cannot count it twice.
+  function effectiveCasterLevel(panel) {
+    if (!panel) return 0;
+    const input = panel.querySelector(".sc-caster-level, .psi-manifester-level");
+    const base = parseInt(input && input.value, 10) || 0;
+    return base + (parseInt(panel.dataset.advBonus, 10) || 0);
+  }
+
   // --- Public API ---
   return {
     addCaster,
     removeCaster,
+    effectiveCasterLevel,
     // Lets the class picker resize a psionics panel after it fills
     // Max Power Level from the class table (report rmssl68sl-at73).
     syncPsiMaxLevel,

@@ -417,9 +417,15 @@ const DND35 = {
   // its class level +8", "is equal to 5 + class level", "11 + its HD from class levels",
   // "SR 13", "spell resistance 17". test_pickers runs this over every monster class,
   // because the last time the wording moved this returned nothing on all 22, silently.
-  parseSpellResistance(text) {
+  parseSpellResistance(text) { return this.parseResistance(text, 'spell'); },
+  // Power resistance reads the same way ("power resistance equal to 10 + its
+  // class level", the homebrew psionic Mind Flayer), so it is the same parser
+  // keyed on its own words (2026-11-23).
+  parseResistance(text, kind) {
     const s = String(text == null ? '' : text).replace(/\s+/g, ' ');
-    const phrase = /(?:[Ss]pell [Rr]esistance|\bSR\b) ?(?:is )?(?:equal to )?/g;
+    const phrase = kind === 'power'
+      ? /(?:[Pp]ower [Rr]esistance|\bPR\b) ?(?:is )?(?:equal to )?/g
+      : /(?:[Ss]pell [Rr]esistance|\bSR\b) ?(?:is )?(?:equal to )?/g;
     while (phrase.exec(s)) {
       const rest = s.slice(phrase.lastIndex);
       let m;

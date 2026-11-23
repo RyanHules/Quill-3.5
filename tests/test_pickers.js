@@ -6953,7 +6953,10 @@ function loadAdvancement(specs, pool) {
         'getAdvancementSpec', 'classHasOwnSpellsPerDay',
         'detectSpellAdvancement', 'pickAdvanceTarget', 'seedAdvancementSlots',
         'eligibleTargetsForType', 'advanceTypeMatches', 'advancerIsAmbiguous',
-        'promoteAdvancerIfAmbiguous', 'refreshAdvanceTargets'].map(fn),
+        'promoteAdvancerIfAmbiguous', 'refreshAdvanceTargets', 'targetTypes'].map(fn),
+    // The non-class casting sources (virtualCasters) read the DOM; this harness
+    // tests advancement over real classes, where the target pool IS the class pool.
+    'const advanceTargetPool = () => classPool();',
     'return { getAdvancementSpec, detectSpellAdvancement,',
     '         eligibleTargetsForType, refreshAdvanceTargets };',
   ];
@@ -12315,6 +12318,58 @@ test('lookup: a creature shows the rules it inherits', (db) => {
     'family, type and subtype blocks');
   assert(!/Paralysis \(Ex or Su\)/.test(html), 'an immunity list is not the Paralysis ability');
   assertEq(L.renderInheritedRules({ name: 'x' }), '', 'nothing for an entry without links');
+});
+
+// The psionic Mind Flayer grants POWER resistance (its SR became PR): the class's
+// PR is pulled into #power-resistance the way SR is pulled into its box.
+test('power resistance: one parser for SR and PR, and the PR box is derived like SR', (db) => {
+  const D = new Function(readSource('data.js') + ';return DND35;')();
+  assertEq(JSON.stringify(D.parseResistance('gains power resistance equal to 14 + its class level.', 'power')),
+    '{"base":14,"per":"level"}', 'PR formula');
+  assertEq(JSON.stringify(D.parseSpellResistance('spell resistance equal to 10 + its class level')),
+    '{"base":10,"per":"level"}', 'SR unchanged');
+  assertEq(D.parseResistance('spell resistance 20', 'power'), null, 'SR text is not PR');
+  const ch = readSource('character.js');
+  assert(/power: \{ el: "#power-resistance", marker: "fromPr", cp: "powerResistanceAt"/.test(ch),
+    'the PR box is synced from ClassPicker.powerResistanceAt');
+  assert(/syncPowerResistance\(\);/.test(ch), 'recalc syncs it');
+  assert(/data\._prDerived = /.test(ch) && /if \(data\._prDerived\) prEl\.dataset\.fromPr = "1";/.test(ch),
+    'the derived marker round-trips (save-stability #2)');
+  const cp = readSource('class-picker.js');
+  assert(/powerResistanceAt: \(classId, level\) =>/.test(cp), 'ClassPicker exposes powerResistanceAt');
+});
+
+// Report rmwsavxgc-bw67 (advancers advance non-class casting) + entry flag
+// fmwscbj6l-c2wd (the homebrew psionic Mind Flayers that manifest as a psion).
+test('class-picker: non-class casting sources are advancement targets', (db) => {
+  const cp = fs.readFileSync(path.join(ROOT, 'class-picker.js'), 'utf8');
+  assert(/function eligibleTargetsForType[\s\S]{0,400}advanceTargetPool\(\)/.test(cp),
+    'eligible targets include virtual casters');
+  assert(/function pickAdvanceTarget[\s\S]{0,300}advanceTargetPool\(\)/.test(cp),
+    'the default pick sees them too');
+  for (const kind of ["virtual: 'monster'", "virtual: 'race'", "virtual: 'panel'"]) {
+    assert(cp.includes(kind), `virtualCasters covers ${kind}`);
+  }
+  assert(/stackedCasterLevels\(target\.className\)/.test(cp), 'a stacking source folds into the real class');
+  // A class that casts AS another class is not itself a target (RQ37 caught the
+  // psionic Mind Flayer being picked instead of its psion panel).
+  assert(/function advanceTargetPool\(\) \{\s*return classPool\(\)\.filter\(e => !\(e\.classId && castsAsSpec\(e\.classId\)\)\)/.test(cp),
+    'a casts-as class leaves the target pool');
+  assert((cp.match(/advanceTargetPool\(\)\.some\(e => e\.className\.toLowerCase\(\) === name\.toLowerCase\(\)\)/g) || []).length === 2,
+    'refreshAdvanceTargets keeps a virtual target (both stillExists checks use the target pool)');
+  assert(/refreshVirtualCasters\(\);\s*applyCrossClassCasterLevels\(\);/.test(cp),
+    'refreshAllSpellTabs levels the virtual panels');
+  for (const f of ['live-publish.js', 'staff-use.js']) {
+    assert(/Spells\.effectiveCasterLevel/.test(fs.readFileSync(path.join(ROOT, f), 'utf8')),
+      `${f} reads the advancer bonus through Spells.effectiveCasterLevel`);
+  }
+  for (const [name, n] of [['Mind Flayer (Psionic)', 15], ['Mind Flayer (Psionic, Crunched)', 11]]) {
+    const e = lookupEntry(db, "type = 'class' AND name = ? AND source = 'Homebrew'", [name]);
+    assert(e, `${name} ships (rebuild the DB?)`);
+    assertEq(e.spellcasting && e.spellcasting.casts_as, 'psion', `${name} casts as`);
+    assertEq(e.class_table.length, n, `${name} levels`);
+    assertEq(e.class_table[n - 1].columns.casts_as_level, 9, `${name} manifests as psion 9 at the end`);
+  }
 });
 
 (async function main() {
