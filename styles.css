@@ -3554,6 +3554,19 @@ tr.gear-stowed .gear-weight {
   margin-top: 0.3rem;
   color: #ccd;
 }
+/* Inherited rules (DB rule_links): family / type / glossary text, labelled with
+   where it comes from so it never reads as the creature's own. */
+.lookup-inherited {
+  margin-top: 0.4rem;
+  padding: 0.3rem 0.5rem;
+  border-left: 2px solid var(--steel);
+  background: rgba(var(--overlay-rgb), 0.03);
+}
+.lookup-inherited-title { margin-bottom: 0.2rem; }
+.lookup-inherited-item { margin: 0.2rem 0; }
+.lookup-inherited-from { color: var(--text-muted); font-size: 0.9em; }
+.lookup-inherited-block { margin: 0.25rem 0; }
+.lookup-inherited-block > summary { cursor: pointer; }
 .lookup-detail-notes .lookup-detail-desc {
   margin-top: 0.15rem;
 }

@@ -12249,6 +12249,23 @@ test('lookup: every collapsed printing is reachable from the ones shown', (db) =
     "Spell Compendium's Sink does not reach Stormwrack's (a different spell)");
 });
 
+// ---- Report queue round 3 (2026-11-23) --------------------------------------
+
+// Entry flag fmwscv50v-3urb: creatures inherit their family, type and glossary rules
+// (DB rule_links, apply_rule_links.py). Needs a DB built with the links.
+test('lookup: a creature shows the rules it inherits', (db) => {
+  const L = loadLookupReqRenderer(db);
+  const red = lookupEntry(db, "type = 'creature' AND name = 'Red Dragon' AND source = 'Monster Manual'", []);
+  assert(red && Array.isArray(red.rule_links), 'Red Dragon carries rule_links (rebuild the DB?)');
+  const html = L.renderInheritedRules(red);
+  assert(/Frightful Presence \(Ex\)/.test(html), 'frightful presence comes from Dragon, True');
+  assert(/young adult or older dragon/.test(html), 'with the family section\'s own words');
+  assert(/Dragon, True/.test(html) && /Dragon Type/.test(html) && /Fire Subtype/.test(html),
+    'family, type and subtype blocks');
+  assert(!/Paralysis \(Ex or Su\)/.test(html), 'an immunity list is not the Paralysis ability');
+  assertEq(L.renderInheritedRules({ name: 'x' }), '', 'nothing for an entry without links');
+});
+
 (async function main() {
   let db;
   try {

@@ -581,7 +581,13 @@
     spell_likes: 'parse of the Sp line (the SLAs row)',
   };
   const HIDDEN_FIELDS_BY_TYPE = Object.fromEntries(Object.entries({
-    rule: { summary: EXTRACTOR_SUMMARY },
+    rule: {
+      summary: EXTRACTOR_SUMMARY,
+      // A family section's ability paragraphs (DB apply_rule_links, 2026-11-23):
+      // verbatim slices of the description this panel already shows, kept so a
+      // creature can link ONE of them (renderInheritedRules).
+      special_abilities: 'slices of the description, for creatures to link',
+    },
     bloodline: { summary: EXTRACTOR_SUMMARY },
     deity: { summary: EXTRACTOR_SUMMARY },
     organization: { summary: EXTRACTOR_SUMMARY },
@@ -3537,6 +3543,9 @@
     // Full rules text for each named special ability (the mechanics behind
     // the one-line special_attacks/special_qualities summaries above).
     formatSpecialAbilities(d.special_abilities).forEach(l => lines.push(l));
+    // The general rules this creature inherits (DB `rule_links`).
+    const inherited = renderInheritedRules(d);
+    if (inherited) lines.push(inherited);
     // Prefer the legacy spell_like_abilities field; fall back to the
     // canonical structured spell_likes (the 2026-06 standard) so creatures
     // whose SLAs live there (e.g. Infernal Conflagration Ooze) still show.
@@ -3569,6 +3578,82 @@
     if (d.construction)   lines.push(`<b>Construction:</b> ${escapeHtml(formatValue(d.construction))}`);
     return lines.length
       ? `<div class="lookup-detail-extra">${lines.join('<br>')}</div>` : '';
+  }
+
+  // ---- Inherited rules (DB `rule_links`, 2026-11-23, Ryan's entry flag
+  // fmwscv50v-3urb on MM's Red Dragon: "creature entries should also inherit from
+  // overarching rules; so all dragons should have frightful presence") ----------
+  // apply_rule_links.py (DB step 11b) links each creature / npc to its FAMILY
+  // section (Dragon, True), its TYPE and SUBTYPE rules, and the glossary rule for
+  // every ability its stat line names but its own entry does not describe. Links
+  // only: the text is read here from the linked rule, and every line says where it
+  // comes from, so an inherited rule is never mistaken for the creature's own.
+  const inheritedRuleCache = new Map();
+  function inheritedRule(name, source) {
+    const key = `${name}|${source}`;
+    if (inheritedRuleCache.has(key)) return inheritedRuleCache.get(key);
+    let out = null;
+    try {
+      const row = DB.queryOne(
+        "SELECT id, data FROM entry WHERE type = 'rule' AND name = ? AND source = ?",
+        [name, source]);
+      if (row) out = { id: row.id, d: JSON.parse(row.data) };
+    } catch (e) { out = null; }
+    inheritedRuleCache.set(key, out);
+    return out;
+  }
+  function inheritedProse(text) {
+    const s = String(text || '').trim();
+    return window.RichText ? RichText.formatFeatureText(s, { collapseAt: Infinity }) : escapeHtml(s);
+  }
+  function renderInheritedRules(d) {
+    const links = Array.isArray(d.rule_links) ? d.rule_links : [];
+    if (!links.length) return '';
+    const from = (l) => `${l.name}, ${l.source}`;
+    const shownItems = new Set();
+    const abilityLines = links.filter(l => l.relation === 'ability').map(l => {
+      const r = inheritedRule(l.name, l.source);
+      if (!r) return '';
+      let head, body;
+      if (l.ability) {
+        const it = (Array.isArray(r.d.special_abilities) ? r.d.special_abilities : [])
+          .find(a => a && a.name === l.ability);
+        if (!it) return '';
+        shownItems.add(`${l.name}|${l.ability}`);
+        head = it.name + (it.kind ? ` (${it.kind})` : '');
+        body = it.description;
+      } else {
+        head = r.d.name;
+        body = r.d.description;
+      }
+      return `<div class="lookup-inherited-item"><b>${escapeHtml(head)}</b>` +
+        ` <span class="lookup-inherited-from">(for “${escapeHtml(l.via || '')}” · from ${escapeHtml(from(l))})</span>: ` +
+        `${inheritedProse(body)}</div>`;
+    }).filter(Boolean);
+    const blocks = [];
+    for (const l of links.filter(x => x.relation === 'family')) {
+      const r = inheritedRule(l.name, l.source);
+      if (!r) continue;
+      const items = (Array.isArray(r.d.special_abilities) ? r.d.special_abilities : [])
+        .filter(a => a && !shownItems.has(`${l.name}|${a.name}`));
+      const body = items.length
+        ? items.map(a => `<div class="lookup-inherited-item"><b>${escapeHtml(a.name + (a.kind ? ` (${a.kind})` : ''))}</b>: ${inheritedProse(a.description)}</div>`).join('')
+        : inheritedProse(r.d.description);
+      blocks.push(`<details class="lookup-inherited-block"><summary>General rules for its family: ` +
+        `<b>${escapeHtml(l.name)}</b> <span class="lookup-inherited-from">(${escapeHtml(l.source)})</span>` +
+        `${items.length ? ` · ${items.length} more` : ''}</summary>${body}</details>`);
+    }
+    for (const l of links.filter(x => x.relation === 'type' || x.relation === 'subtype')) {
+      const r = inheritedRule(l.name, l.source);
+      if (!r) continue;
+      blocks.push(`<details class="lookup-inherited-block"><summary>${l.relation === 'type' ? 'Type' : 'Subtype'}: ` +
+        `<b>${escapeHtml(l.name)}</b> <span class="lookup-inherited-from">(${escapeHtml(l.source)})</span></summary>` +
+        `${inheritedProse(r.d.description)}</details>`);
+    }
+    if (!abilityLines.length && !blocks.length) return '';
+    return `<div class="lookup-inherited"><div class="lookup-inherited-title"><b>Inherited rules</b> ` +
+      `<span class="lookup-inherited-from">(printed once for its family, type or the glossary)</span></div>` +
+      abilityLines.join('') + blocks.join('') + `</div>`;
   }
 
   // A field name as a row label: "higher_order_uses" -> "Higher order uses",
@@ -5913,6 +5998,7 @@
   // existing nested-expansion logic.
   window.Lookup = {
     open, close, toggle, search,
+    renderInheritedRules,
     // Headless ranking seam for the usability harness (returns the full
     // score-sorted entry list for a raw query; no DOM). See rankResults.
     rankResults,

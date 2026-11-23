@@ -8283,6 +8283,17 @@
       'RQ33: nor on the spell row\'s ⓘ');
   });
 
+  regression('RQ36: a creature shows the rules its family, type and glossary print', async () => {
+    // Entry flag fmwscv50v-3urb: "all dragons should have frightful presence".
+    const row = DB.queryOne("SELECT id FROM entry WHERE type = 'creature' AND name = 'Red Dragon' " +
+      "AND source = 'Monster Manual'");
+    const html = Lookup.renderEntryRules(row.id, 'creature');
+    expectIncludes(html, 'Inherited rules', 'RQ36: the block is there');
+    expectIncludes(html, 'Frightful Presence (Ex)', 'RQ36: frightful presence, from Dragon, True');
+    expectIncludes(html, 'A young adult or older dragon can unsettle foes', 'RQ36: in the book\'s words');
+    expectIncludes(html, 'Fire Subtype', 'RQ36: and its subtype');
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();
