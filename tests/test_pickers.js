@@ -12492,6 +12492,40 @@ test('gestalt: class-level readers use getClasses (companion, metamagic, Sha\'ir
   }
 });
 
+test('monster class: taking it fills an empty Race with its "(Monster Class)" race', (db) => {
+  // RQ3 leftovers lead 6 (Ryan: "Fill Race if empty"). The class's racial_traits is the
+  // book's printed list, so the old reader (a structured dict) applied nothing; the
+  // package lives on the "<X> (Monster Class)" race.
+  const src = readSource('class-picker.js');
+  assert(!/starting_ability_adjustments/.test(src),
+    'class-picker must not read the class racial_traits as a structured block (it is printed text)');
+  const code = liftClassPicker(['monsterClassRaceName']);
+  const DB = { queryOne: (s, p) => execOne(db, s, p), query: (s, p) => execAll(db, s, p) };
+  const raceOf = new Function('DB', code + '\nreturn monsterClassRaceName;')(DB);
+  const classes = execAll(db, "SELECT id, name, source FROM entry WHERE type IN ('class','prc') " +
+    "AND json_extract(data, '$.racial_traits') IS NOT NULL");
+  const got = Object.fromEntries(classes.map(c =>
+    [`${c.name}|${c.source}`, raceOf({ className: c.name, classId: c.id, source: c.source })]));
+  for (const c of classes.filter(c => c.source === 'Savage Species')) {
+    assert(got[`${c.name}|${c.source}`], `${c.name} (Savage Species) must resolve to its race`);
+  }
+  assertEq(got['Air Elemental, Large|Savage Species'], 'Air Elemental (Monster Class)',
+    'a size suffix is not part of the race name');
+  assertEq(got['Mind Flayer (Psionic)|Homebrew'], 'Mind Flayer (Monster Class)',
+    'the homebrew psionic flayer takes the race of the class it varies (variant_of)');
+  for (const c of classes.filter(c => c.source === 'Libris Mortis')) {
+    assertEq(got[`${c.name}|${c.source}`], null,
+      `${c.name} (Libris Mortis) is laid over a base race: no race fill (not SS's Mummy)`);
+  }
+  // Fill only an empty race, and give back only what it filled.
+  const apply = src.slice(src.indexOf('function applyMonsterClassRacialTraits'));
+  assert(/String\(el\.value \|\| ''\)\.trim\(\)\)\s*return/.test(apply.slice(0, 900)),
+    'applyMonsterClassRacialTraits must leave a race the player has alone');
+  const rem = src.slice(src.indexOf('function removeMonsterClassRacialTraits'));
+  assert(/el\.value\.trim\(\) === applied\.race/.test(rem.slice(0, 1200)),
+    'removal must clear the race only while it still holds the race the class filled in');
+});
+
 test('gestalt: the same class on both sides at the same level warns; a split does not', () => {
   const code = liftClassPicker(['classKeyOf', 'gestaltOverlaps']);
   const G = new Function('variantBaseOf',

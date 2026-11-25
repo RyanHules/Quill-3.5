@@ -1509,19 +1509,14 @@
       .replace(/\s*\(3\.0\)\s*$/, '').replace(/\s*\(3\.5\)\s*$/, '');
     if (!name) return [];
     let raceId = raceIndex.get(name.toLowerCase());
-    // MONSTER CLASSES: class-picker sets #char-race to the QUALIFIED name
-    // ("Mind Flayer (Monster Class)") deliberately, so the auto-fill misses
-    // the race index and the full racial package is not applied on top of the
-    // monster class's own starting adjustments. That deliberate miss silently
-    // cost those characters their SENSES too, because this reader keys off the
-    // same index — a Mind Flayer PC published NO structured senses at all, so
-    // the only sense signal reaching a consumer was the free-text
-    // `special_abilities`, and the player had to type darkvision in by hand.
-    //
-    // Falling back to the base race is safe HERE and nowhere else: this
-    // function only READS the canonical `senses` list and applies nothing, so
-    // it cannot double-apply the ability mods the qualified name exists to
-    // avoid. (Verified: senses.js is the only caller.)
+    // MONSTER CLASSES. "<X> (Monster Class)" is a race entry of its own now (56
+    // of them, Savage Species), in the index like any race, and class-picker
+    // fills an empty #char-race with it when the class is taken (2026-11-23). The
+    // fallback below dates from when the qualified name deliberately missed the
+    // index and cost those characters their senses; it now fires only for a
+    // qualified name the book filter hides. It is safe HERE and nowhere else:
+    // this function only READS the canonical `senses` list and applies nothing.
+    // (Verified: senses.js is the only caller.)
     //
     // Deliberately reads the canonical top-level `senses` list, NOT
     // `racial_traits.darkvision_ft` — that field exists on 51 entries, all of

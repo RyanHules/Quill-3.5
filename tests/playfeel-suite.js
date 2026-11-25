@@ -8453,6 +8453,80 @@
     await newCharacter();
   });
 
+  regression('RQ40: a Drider casts as the class its player picks, and keeps the pick', async () => {
+    // RQ3 leftovers lead 5 (Ryan: "Player picks on apply"). Savage Species L17620: "either
+    // as a cleric, sorcerer, or wizard (chosen at 1st level)"; it casts as a character of
+    // its Hit Dice (Drider 4 = 3 HD).
+    await newCharacter();
+    await applyClass('Drider', 4);
+    const castsAs = () => [...document.querySelectorAll('#spells-content [data-from-casts-as]')];
+    expect(castsAs().length, 0, 'RQ40: no panel until the player picks');
+    const sel = $('.mc-castsas-select');
+    expect(!!sel, true, 'RQ40: the class row offers the choice');
+    sel.value = 'wizard';
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(400);
+    expect(castsAs().length, 1, 'RQ40: one casts-as panel');
+    expect(castsAs()[0].querySelector('.sc-caster-level').value, '3', 'RQ40: as a 3rd-level wizard');
+    const blob = appCollect();
+    await newCharacter();
+    appLoad(blob);
+    await wait(600);
+    expect($('.mc-castsas-select')?.value, 'wizard', 'RQ40: the pick survives a reload');
+    const s2 = $('.mc-castsas-select');
+    s2.value = 'cleric';
+    s2.dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(400);
+    expect(castsAs().length, 1, 'RQ40: switching gives up the old panel');
+    const idx = castsAs()[0].id.replace(/^caster-/, '');
+    expectIncludes($(`#spells-tab-bar .inner-tab[data-caster-idx="${idx}"]`)?.textContent || '',
+      'Cleric', 'RQ40: now a cleric panel');
+    await newCharacter();
+  });
+
+  regression('RQ41: a Savage Species class that casts as another class levels its panel', async () => {
+    // RQ3 leftovers lead 5. Rakshasa L20489: "Starting at 2nd level, a rakshasa casts
+    // spells as a sorcerer of a level equal to its Hit Dice from class levels" (6 at 11th).
+    await newCharacter();
+    await applyClass('Rakshasa', 1);
+    const panel = () => [...document.querySelectorAll('#spells-content [data-from-casts-as]')][0];
+    expect(!!panel(), false, 'RQ41: no casting at 1st level');
+    await applyClass('Rakshasa', 11);
+    expect(!!panel(), true, 'RQ41: a sorcerer panel from 2nd');
+    expect(panel().querySelector('.sc-caster-level').value, '6', 'RQ41: Rakshasa 11 casts as a 6th-level sorcerer');
+    removeClass('Rakshasa');
+    await wait(500);
+    expect(!!panel(), false, 'RQ41: the panel goes with the class');
+    await newCharacter();
+  });
+
+  regression('RQ42: taking a monster class fills an empty Race with its "(Monster Class)" race', async () => {
+    // RQ3 leftovers lead 6 (Ryan: "Fill Race if empty"). The starting package (Ogre: Str
+    // +2, Int -4, Cha -4, Giant, 40 ft.) comes from the race entry, through the race picker.
+    const raceCol = () => ['str', 'int', 'cha'].map(a => $(`#${a}-race`).value || '0').join('/');
+    await newCharacter();
+    await applyClass('Ogre', 1);
+    await wait(300);
+    expectValue('#char-race', 'Ogre (Monster Class)', 'RQ42: the race is filled in');
+    expect(raceCol(), '2/-4/-4', 'RQ42: and its starting adjustments applied');
+    await applyClass('Ogre', 3);
+    expect(raceCol(), '2/-4/-4', 'RQ42: a level-up does not apply them twice');
+    removeClass('Ogre');
+    await wait(400);
+    expectValue('#char-race', '', 'RQ42: removing the class gives the race back');
+    expect(raceCol(), '0/0/0', 'RQ42: and its adjustments');
+    // A race the player has is theirs.
+    await newCharacter();
+    set('char-race', 'Human');
+    await wait(300);
+    await applyClass('Ogre', 1);
+    expectValue('#char-race', 'Human', 'RQ42: a typed race is never replaced');
+    removeClass('Ogre');
+    await wait(300);
+    expectValue('#char-race', 'Human', 'RQ42: nor cleared');
+    await newCharacter();
+  });
+
   regression('RQ43: an npc\'s class abilities link to its class\'s feature', async () => {
     // RQ3 leftovers lead 4 (Ryan: "Class features, Spells, Feats").
     const row = DB.queryOne("SELECT id FROM entry WHERE type = 'npc' AND name = 'Kelemvor' " +

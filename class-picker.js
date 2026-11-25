@@ -1983,7 +1983,10 @@
       listEl.appendChild(chip);
     }
 
-    if (withAdvancers) renderAdvancerChoosers(listEl);
+    if (withAdvancers) {
+      renderAdvancerChoosers(listEl);
+      renderCastsAsChoosers(listEl);
+    }
   }
 
   function renderClassList() {
@@ -2197,6 +2200,14 @@
       if (sc && typeof sc === 'object' && sc.casts_as) {
         spec = { asClass: String(sc.casts_as), stacksWith: sc.stacks_with || null,
                  classType: sc.class_type || null };
+      } else if (sc && typeof sc === 'object' && Array.isArray(sc.casts_as_options)
+                 && sc.casts_as_options.length) {
+        // A class that prints a CHOICE (Savage Species' Drider: "either as a cleric,
+        // sorcerer, or wizard (chosen at 1st level)"). The player's pick is the entry's
+        // `castsAsChoice`, made on the class row (renderCastsAsChoosers); none yet, no
+        // panel (Ryan, 2026-11-23: "Player picks on apply").
+        spec = { asClass: null, options: sc.casts_as_options.map(String),
+                 stacksWith: sc.stacks_with || null, classType: sc.class_type || null };
       }
     } catch (e) { spec = null; }
     _castsAsCache.set(classId, spec);
@@ -2209,6 +2220,49 @@
     if (!row) return 0;
     const v = (row.columns && row.columns.casts_as_level) ?? row.casts_as_level;
     return Number(v) || 0;
+  }
+  // The player's pick for a class that prints a choice, if it is one of the options.
+  function castsAsChoiceOf(e, spec) {
+    const c = e && e.castsAsChoice ? String(e.castsAsChoice).toLowerCase() : null;
+    return c && spec && spec.options && spec.options.some(o => o.toLowerCase() === c) ? c : null;
+  }
+  // A row under the class list for each class that casts as a class of the player's
+  // choosing. Saved on the entry (castsAsChoice, in the _multiclass stub).
+  function renderCastsAsChoosers(listEl) {
+    for (const e of classPool()) {
+      const spec = e.classId ? castsAsSpec(e.classId) : null;
+      if (!spec || !spec.options) continue;
+      const row = document.createElement('div');
+      row.className = 'mc-castsas-row';
+      row.style.cssText =
+        'flex:1 1 100%; font-size:0.82em; display:flex; gap:0.5rem; align-items:center; ' +
+        'padding:0.15rem 0.4rem; background:rgba(var(--overlay-rgb), 0.03); ' +
+        'border-left:2px solid var(--steel); border-radius:0 3px 3px 0;';
+      const label = document.createElement('span');
+      label.textContent = `${e.className} casts spells as:`;
+      label.style.cssText = 'opacity:0.7;';
+      const sel = document.createElement('select');
+      sel.className = 'mc-castsas-select';
+      sel.style.cssText =
+        'background:var(--slate-1a1f29); color:var(--blue-eef); border:1px solid var(--slate-44516a); ' +
+        'border-radius:3px; padding:0.05rem 0.3rem; font:inherit; font-size:1em;';
+      sel.title = `Chosen at 1st level; the casting panel follows it`;
+      const cur = castsAsChoiceOf(e, spec);
+      sel.appendChild(new Option('— choose —', ''));
+      for (const o of spec.options) {
+        const opt = new Option(titleClass(o), o.toLowerCase());
+        if (cur === o.toLowerCase()) opt.selected = true;
+        sel.appendChild(opt);
+      }
+      sel.addEventListener('change', () => {
+        e.castsAsChoice = sel.value || undefined;
+        refreshAllSpellTabs();
+        renderClassList();
+      });
+      row.appendChild(label);
+      row.appendChild(sel);
+      listEl.appendChild(row);
+    }
   }
   const _classIdByName = new Map();
   function classIdByName(name) {
@@ -2237,9 +2291,10 @@
     for (const e of classPool()) {
       if (!e.classId) continue;
       const spec = castsAsSpec(e.classId);
-      const lvl = spec ? castsAsLevelAt(e.classId, e.level) : 0;
+      const as = spec && (spec.asClass || castsAsChoiceOf(e, spec));
+      const lvl = as ? castsAsLevelAt(e.classId, e.level) : 0;
       if (!lvl) continue;
-      const name = titleClass(spec.asClass);
+      const name = titleClass(as);
       out.push({ className: name, classId: classIdByName(name), level: lvl, virtual: 'monster',
                  grantedBy: e.className, stacksWith: spec.stacksWith,
                  casterType: spec.classType === 'psionic' ? 'psionics' : 'spellcasting' });
@@ -2309,12 +2364,17 @@
   // whose granting class is gone.
   function refreshVirtualCasters() {
     const virt = virtualCasters();
-    const live = new Set(virt.filter(v => v.virtual === 'monster').map(v => v.grantedBy));
+    // Keyed on the granting class AND the class it casts as: a Drider whose player
+    // switches cleric -> wizard gives up the cleric panel.
+    const key = (owner, cls) => `${owner}|${String(cls || '').toLowerCase()}`;
+    const live = new Set(virt.filter(v => v.virtual === 'monster')
+      .map(v => key(v.grantedBy, v.className)));
     for (const p of document.querySelectorAll('#spells-content [data-from-casts-as]')) {
       const owner = p.dataset.fromCastsAs;
       const ownedByClass = classPool().some(e =>
         findExistingCasterPanel(p.dataset.casterType, e.className) === p);
-      if (!live.has(owner) && !ownedByClass && typeof Spells?.removeCaster === 'function') {
+      if (!live.has(key(owner, p.dataset.castsAsClass || casterTabName(p))) && !ownedByClass
+          && typeof Spells?.removeCaster === 'function') {
         Spells.removeCaster(p.id.replace(/^caster-/, ''));
       }
     }
@@ -2342,6 +2402,7 @@
       const panel = ensureCasterTab(v.className, eff, v.classId);
       if (v.virtual === 'monster' && panel && !panel.dataset.fromRace) {
         panel.dataset.fromCastsAs = v.grantedBy;
+        panel.dataset.castsAsClass = v.className;
       }
       const pp = v.casterType === 'psionics'
         ? findExistingCasterPanel('psionics', v.className) : null;
@@ -2958,6 +3019,7 @@
       mysteryAdvancesTarget:  e.mysteryAdvancesTarget,
       mysteryAdvancingLevels: e.mysteryAdvancingLevels,
       monsterExt: e.monsterExt,
+      castsAsChoice: e.castsAsChoice,
       monsterRacial: e.monsterRacial,
       racialHD:     e.racialHD || undefined,
       creatureRace: e.creatureRace || undefined,
@@ -3000,6 +3062,7 @@
         advancesTypes:   stub.advancesTypes   || undefined,
         advancesLevels:  stub.advancesLevels  || undefined,
         advancesTargets: stub.advancesTargets || undefined,
+        castsAsChoice:   stub.castsAsChoice   || undefined,
         advancesOneOf:   stub.advancesOneOf   || undefined,
         perLevelChoice:         stub.perLevelChoice         || undefined,
         advancingLevels:        stub.advancingLevels        || undefined,
@@ -3032,6 +3095,7 @@
       advancesTypes:   stub.advancesTypes   || undefined,
       advancesLevels:  stub.advancesLevels  || undefined,
       advancesTargets: stub.advancesTargets || undefined,
+      castsAsChoice:   stub.castsAsChoice   || undefined,
       advancesOneOf:   stub.advancesOneOf   || undefined,
       perLevelChoice:        stub.perLevelChoice         || undefined,
       advancingLevels:        stub.advancingLevels        || undefined,
@@ -3752,33 +3816,49 @@
   // ability adjustments, movement modes, creature type, and languages. So a
   // player who took Ogre 1 got the +3 natural armor and Medium size, but not
   // Giant type, 40 ft. speed, Giant language, or the starting Str +2/Int -4/
-  // Cha -4. All 54 SS monster classes carry the block.
+  // Cha -4.
   //
-  // Two things make this DIFFERENT from the per-level extensions:
+  // ONE HOME (RQ3 leftovers, 2026-11-23; Ryan: "Fill Race if empty"). The class's
+  // `racial_traits` is the book's printed list ({name, description}), not the
+  // structured block this code used to read, so for months it applied nothing.
+  // The structured package lives on the "<X> (Monster Class)" RACE entry (56 of
+  // them, Savage Species): ability adjustments, type, speed, senses, languages.
+  // So taking the class fills an EMPTY #char-race with that race, and the race
+  // picker applies it exactly as if the player had typed it, with its own delta
+  // model for natural armor and size and its own teardown. Never over a race the
+  // player has: the bare "Ogre" would be the MM Ogre's package (Str +10, Con +4),
+  // which is what the "(Monster Class)" race exists to avoid, and MC9 warns about.
   //
-  //   1. It is LEVEL-INDEPENDENT — a starting package, applied once when the
-  //      class is first taken, not re-diffed on every level-up. So it is
-  //      tracked on its own key (`entry.monsterRacial`) and skipped when that
-  //      key already exists.
-  //   2. The ability adjustments go to the `-race` column, not `-template`.
-  //      They ARE racial; the per-level ability_changes are the class ramp.
-  //      Keeping them in separate columns is what lets removal subtract
-  //      exactly the right amount from the right place.
+  // LEVEL-INDEPENDENT: a starting package, set once when the class is first taken,
+  // tracked on `entry.monsterRacial` ({ race }) and carried forward on level-ups.
+  // Saves from before this carry the old record ({ abilityMods, setRace, ... });
+  // removeMonsterClassRacialTraits still takes those back.
   //
-  // #char-race is set to the FULL class name ("Ogre (Monster Class)") rather
-  // than the bare creature name on purpose: race-picker auto-fills only on an
-  // EXACT match against its race index, so the bare "Ogre" would fire it and
-  // stack the full MM Ogre racial package (Str +10, Con +4) on top of the
-  // monster class's STARTING adjustments (Str +2). The qualified name misses
-  // the index, race-picker no-ops, and the player can see what they are.
-  function fetchRacialTraits(classId) {
-    const row = DB.queryOne(
-      "SELECT json_extract(data, '$.racial_traits') AS rt "
-      + "FROM entry WHERE id = ?", [classId]);
-    if (!row || !row.rt) return null;
+  // Which race: "<base> (Monster Class)", where base is the class's `variant_of`
+  // (the homebrew psionic mind flayers vary Savage Species' Mind Flayer) or its own
+  // name less a size suffix ("Air Elemental, Large" -> "Air Elemental"). The race
+  // must come from the class's own book, or for a variant from the book of the class
+  // it varies: Libris Mortis's Mummy class is an undead class laid over a base race
+  // ("the same as that of the base race"), and Savage Species' "Mummy (Monster
+  // Class)" is not its race.
+  function monsterClassRaceName(entry) {
+    if (!entry || !entry.className) return null;
     try {
-      const rt = JSON.parse(row.rt);
-      return (rt && typeof rt === 'object' && !Array.isArray(rt)) ? rt : null;
+      const cls = entry.classId ? DB.queryOne(
+        "SELECT source, json_extract(data, '$.variant_of') AS v FROM entry WHERE id = ?",
+        [entry.classId]) : null;
+      const variantOf = cls && cls.v ? String(cls.v) : null;
+      const base = (variantOf || entry.className).replace(/,\s*(?:large|huge|small)$/i, '');
+      const books = new Set([cls ? cls.source : entry.source]);
+      if (variantOf) {
+        for (const r of DB.query(
+            "SELECT DISTINCT source FROM entry WHERE type IN ('class','prc') AND LOWER(name) = ?",
+            [variantOf.toLowerCase()])) books.add(r.source);
+      }
+      const row = DB.query(
+        "SELECT name, source FROM entry WHERE type = 'race' AND LOWER(name) = ?",
+        [`${base} (Monster Class)`.toLowerCase()]).find(r => books.has(r.source));
+      return row ? row.name : null;
     } catch (e) { return null; }
   }
 
@@ -3788,58 +3868,40 @@
       return;
     }
     if (!getMonsterClassExtensions(entry.classId, entry.level)) return;
-    const rt = fetchRacialTraits(entry.classId);
-    if (!rt) return;
-
-    const applied = { abilityMods: {} };
-    // Racial ability adjustments -> the `-race` column.
-    const adj = rt.starting_ability_adjustments || {};
-    for (const [rawAb, rawVal] of Object.entries(adj)) {
-      const ab = String(rawAb).toUpperCase().slice(0, 3);
-      const val = Number(rawVal) || 0;
-      if (!ab || !val) continue;
-      const el = document.getElementById(`${ab.toLowerCase()}-race`);
-      if (!el) continue;
-      el.value = String((parseInt(el.value, 10) || 0) + val);
-      el.dispatchEvent(new Event('input', { bubbles: true }));
-      applied.abilityMods[ab] = val;
+    const race = monsterClassRaceName(entry);
+    const el = document.getElementById('char-race');
+    if (!race || !el || String(el.value || '').trim()) return;   // fill only an EMPTY race
+    el.value = race;
+    el.dataset.fromClass = entry.className;
+    if (window.RacePicker && typeof RacePicker.applyByName === 'function') {
+      RacePicker.applyByName(race);
     }
-    // Fill-if-empty for the descriptive fields, matching race-picker's
-    // contract so a manual entry is never clobbered.
-    const setIfEmpty = (id, val) => {
-      const el = document.getElementById(id);
-      if (!el || val == null || val === '') return false;
-      if (String(el.value || '').trim()) return false;
-      el.value = String(val);
-      el.dispatchEvent(new Event('input', { bubbles: true }));
-      el.dataset.fromClass = entry.className;
-      return true;
-    };
-    applied.setRace = setIfEmpty('char-race', entry.className);
-    applied.setType = setIfEmpty('char-type', rt.creature_type);
-    // Skip FALSY speeds, matching race-picker's `if (race.base_speed_ft)`
-    // convention: a Large Air Elemental has base_speed_ft 0 (it cannot walk),
-    // and writing a literal "0" into Land reads as data entry rather than
-    // "no land movement" — every other creature just leaves the box blank.
-    applied.setSpeeds = [
-      ['speed-land', rt.base_speed_ft],
-      ['speed-fly', rt.fly_speed_ft],
-      ['speed-fly-maneuver', rt.fly_maneuverability],
-      ['speed-swim', rt.swim_speed_ft],
-      ['speed-climb', rt.climb_speed_ft],
-    ].filter(([id, v]) => v && setIfEmpty(id, v)).map(([id]) => id);
-    const langs = Array.isArray(rt.automatic_languages) ? rt.automatic_languages : [];
-    applied.setLangs = langs.length ? setIfEmpty('languages', langs.join(', ')) : false;
-
-    entry.monsterRacial = applied;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    entry.monsterRacial = { race };
   }
 
-  // Inverse — subtract the racial ability adjustments and clear only the
-  // descriptive fields we actually set (tracked per field, so a value the
-  // player typed themselves is left alone).
+  // Inverse. The race the class filled in goes back out only while #char-race
+  // still holds it and still carries the class's marker: a race the player typed
+  // over it (MC9's "Mind Flayer") is theirs. The race picker takes back its own
+  // writes. Below that, an older save's record ({ abilityMods, setType, ... },
+  // from when the class wrote the package itself) is taken back field by field.
   function removeMonsterClassRacialTraits(removedEntry) {
     const applied = removedEntry && removedEntry.monsterRacial;
     if (!applied) return;
+    if (applied.race) {
+      const el = document.getElementById('char-race');
+      if (el && el.value.trim() === applied.race
+          && el.dataset.fromClass === removedEntry.className) {
+        if (window.RacePicker && typeof RacePicker.resetWrites === 'function') {
+          RacePicker.resetWrites();
+        }
+        el.value = '';
+        delete el.dataset.fromClass;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      delete removedEntry.monsterRacial;
+      return;
+    }
     for (const [ab, val] of Object.entries(applied.abilityMods || {})) {
       const el = document.getElementById(`${ab.toLowerCase()}-race`);
       if (!el) continue;
@@ -6038,6 +6100,8 @@
     // the previous record forward is what stops a re-apply (Ogre 2 → Ogre 3)
     // from adding the racial ability adjustments a second time.
     const prevMonsterRacial = prev ? prev.monsterRacial : null;
+    // A casts-as choice (Drider's cleric / sorcerer / wizard) is made once, at 1st level.
+    if (prev && prev.castsAsChoice && !entry.castsAsChoice) entry.castsAsChoice = prev.castsAsChoice;
     // Placed BEFORE its advancement is stamped, so a class on both gestalt sides is
     // stamped at its class level: the levels this side holds plus the other side's.
     if (existingIdx >= 0) arr[existingIdx] = entry;
@@ -6414,6 +6478,10 @@
       // A monster class's size is given back by removeMonsterClassExtensions (to the
       // race's size). Blanking it here left the size select empty.
       if (el.id === 'char-size') continue;
+      // Same for the race a monster class filled in: removeMonsterClassRacialTraits gives
+      // it back through the race picker, which takes back the ability adjustments it
+      // wrote. Blanking it here first left those adjustments behind (RQ42).
+      if (el.id === 'char-race') continue;
       el.value = '';
       delete el.dataset.fromClass;
       // Notify any downstream listeners (recalcAll, etc.) that the
