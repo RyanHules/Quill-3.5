@@ -305,10 +305,11 @@
   // Arcane Thesis, Easy Metamagic), and each metamagic feat's cost
   // still clamps to min +1 (RAW).
   //
-  // Read from `ClassPicker.getState()` at compute time — the
-  // class-picker's applied-class chip list is the canonical source
-  // of truth for which classes (and at what levels) the character
-  // currently has.
+  // Read from `ClassPicker.getClasses()` at compute time: one row per
+  // class at its CLASS level, both gestalt sides, a class on both sides
+  // counted once with its levels added (Incantatrix 1-2 on Side A and
+  // 3 on Side B is Incantatrix 3). `getState()` (Side A entries only) is
+  // the fallback for an older ClassPicker.
   //
   // Rule schema per class entry:
   //   { minLevel: int        — character level in this class to unlock
@@ -407,11 +408,12 @@
     }
 
     // -- Class-source reductions (Incantatrix Improved Metamagic, etc.).
-    // ClassPicker.getState() returns entries with field `className`
-    // (not `name`) — that's the canonical shape.
+    // ClassPicker.getClasses() / getState() return entries with field
+    // `className` (not `name`) — that's the canonical shape.
     if (typeof window !== "undefined" && window.ClassPicker
         && typeof window.ClassPicker.getState === "function") {
-      const applied = window.ClassPicker.getState();
+      const applied = typeof window.ClassPicker.getClasses === "function"
+        ? window.ClassPicker.getClasses() : window.ClassPicker.getState();
       for (const cls of applied) {
         const clsName = cls.className || cls.name;
         const rules = CLASS_REDUCTIONS[clsName];

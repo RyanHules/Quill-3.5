@@ -38,7 +38,10 @@ const ShairRetrieval = (function () {
   function shairLevel() {
     const CP = window.ClassPicker;
     if (!CP || !CP.getState) return 0;
-    return CP.getState().filter((e) => isShair(e.className))
+    // getClasses: the Sha'ir's CLASS level across both gestalt sides (getState is
+    // Side A's entries only, the fallback for an older ClassPicker).
+    const rows = typeof CP.getClasses === 'function' ? CP.getClasses() : CP.getState();
+    return rows.filter((e) => isShair(e.className))
       .reduce((n, e) => n + (Number(e.level) || 0), 0);
   }
 

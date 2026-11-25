@@ -640,7 +640,12 @@ const Companion = (function () {
     }
     if (!window.DB || !DB.isLoaded()) return out;
 
-    const picked = ClassPicker.getState();
+    // One row per class at its CLASS level, both gestalt sides (getClasses): a druid
+    // with levels on Side A and Side B has one companion at the levels added, and a
+    // class taken only on Side B still grants its companion. getState() is Side A's
+    // entries only, the fallback for an older ClassPicker.
+    const picked = typeof ClassPicker.getClasses === "function"
+      ? ClassPicker.getClasses() : ClassPicker.getState();
     for (const p of picked) {
       const className = p.className;
       const classLevel = p.level;

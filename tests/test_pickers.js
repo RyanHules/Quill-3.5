@@ -12459,6 +12459,39 @@ test('CharacterHistory: a monster class on both gestalt sides rolls Hit Dice by 
     'd8 max, d8, d8, then d4 (Ogre 4), d8 (Ogre 5), d4 (Ogre 6)');
 });
 
+test('gestalt: class-level readers use getClasses (companion, metamagic, Sha\'ir)', () => {
+  // RQ3 leftovers lead 7: a class split across the gestalt sides (Incantatrix 1-6 on
+  // Side A, 7-10 on Side B) is Incantatrix 10. getState() is Side A's entries, so a
+  // reader on it saw Incantatrix 6 and lost the L10 reduction; a class only on Side B
+  // was invisible to it.
+  const CP = {
+    getState: () => [{ className: 'Incantatrix', level: 6 }],
+    getStateB: () => [{ className: 'Rogue', level: 6 }, { className: 'Incantatrix', level: 4 }],
+    getClasses: () => [{ className: 'Incantatrix', level: 10 }, { className: 'Rogue', level: 6 }],
+  };
+  const win = { ClassPicker: CP };
+  const doc = { querySelectorAll: () => [], querySelector: () => null,
+                getElementById: () => null, addEventListener: () => {} };
+  new Function('window', 'document', readSource('metamagic-preparer.js'))(win, doc);
+  const red = win.MetamagicPreparer.readReductionFeats().classReductions;
+  assertEq(red.length, 1, 'the split Incantatrix reaches its L10 Improved Metamagic');
+  assertEq(red[0].classLevel, 10, 'at its class level, both sides together');
+  // An older ClassPicker without getClasses still works off getState.
+  const old = { ClassPicker: { getState: CP.getState } };
+  new Function('window', 'document', readSource('metamagic-preparer.js'))(old, doc);
+  assertEq(old.MetamagicPreparer.readReductionFeats().classReductions.length, 0,
+    'fallback: Side A alone is Incantatrix 6, below L10');
+  // companion.js and shair-retrieval.js: the same choke point, read in the source (both
+  // need a full DOM to run). getClasses first, getState only as the fallback.
+  for (const f of ['companion.js', 'shair-retrieval.js']) {
+    const src = readSource(f);
+    const i = src.indexOf('getClasses()');
+    assert(i >= 0, `${f} must read ClassPicker.getClasses() for class levels`);
+    assert(/typeof\s+(?:ClassPicker|CP)\.getClasses\s*===\s*["']function["']\s*\?/.test(src),
+      `${f} must fall back to getState() only when getClasses is missing`);
+  }
+});
+
 test('gestalt: the same class on both sides at the same level warns; a split does not', () => {
   const code = liftClassPicker(['classKeyOf', 'gestaltOverlaps']);
   const G = new Function('variantBaseOf',
