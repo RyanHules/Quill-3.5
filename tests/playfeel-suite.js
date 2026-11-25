@@ -8453,6 +8453,15 @@
     await newCharacter();
   });
 
+  regression('RQ43: an npc\'s class abilities link to its class\'s feature', async () => {
+    // RQ3 leftovers lead 4 (Ryan: "Class features, Spells, Feats").
+    const row = DB.queryOne("SELECT id FROM entry WHERE type = 'npc' AND name = 'Kelemvor' " +
+      "AND source = 'Faiths and Pantheons'");
+    const html = Lookup.renderEntryRules(row.id, 'npc');
+    expectIncludes(html, 'Turn or Rebuke Undead', 'RQ43: the cleric feature, by name');
+    expectIncludes(html, 'from Cleric', 'RQ43: attributed to its class');
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

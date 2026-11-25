@@ -11195,6 +11195,13 @@ test('mantle picker: the info line lists every deity, marks cross-book grants, k
 // LOOKUP_PROBE_LIMITS are (type, field) pairs that ARE shown but which a text probe cannot see,
 // each with how it is shown. A pair goes there only after checking the panel by hand.
 const LOOKUP_PROBE_LIMITS = {
+  // The first string leaf of a link is its `relation` tag ("ability", "family"), which is
+  // structure, not text: the panel shows the linked rule's or feature's own words under
+  // "Inherited rules" (renderInheritedRules). Checked by hand 2026-11-23 on npc #214
+  // (Tasthania Silvershade, Druid 7: Animal Companion and Nature Sense, from Druid PHB),
+  // and pinned by playfeel RQ36 / RQ43.
+  'npc.rule_links': 'Inherited rules block (linked text, not the tags)',
+  'creature.rule_links': 'Inherited rules block (linked text, not the tags)',
 };
 
 function lookupNorm(s) {

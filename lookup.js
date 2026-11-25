@@ -2858,6 +2858,10 @@
     unique_powers_day: 'Unique/Day', draconic_auras_known: 'Draconic Auras',
     // Miniatures Handbook Marshal, Table 1-5 "Auras Known: Minor / Major" (DB 2026-11-22).
     minor_auras_known: 'Minor Auras', major_auras_known: 'Major Auras',
+    // A monster class's casting level as the class it casts as (homebrew psionic Mind
+    // Flayer; Savage Species' six casting classes, DB 2026-11-23). No book prints the
+    // column; Aranea prints it in Special as "Spells (Sor1)".
+    casts_as_level: 'Casts As',
     mysteries_known: 'Mysteries', utterances_evolving_mind: 'Utt: Evolving Mind',
     utterances_crafted_tool: 'Utt: Crafted Tool',
     utterances_perfected_map: 'Utt: Perfected Map',
@@ -3595,14 +3599,17 @@
   // only: the text is read here from the linked rule, and every line says where it
   // comes from, so an inherited rule is never mistaken for the creature's own.
   const inheritedRuleCache = new Map();
-  function inheritedRule(name, source) {
-    const key = `${name}|${source}`;
+  // A link's target is a rule unless it says otherwise (`target_type`: class, prc,
+  // spell, feat; DB 2026-11-23, Ryan: class features, spells and feats link too).
+  function inheritedRule(name, source, type) {
+    const t = type || 'rule';
+    const key = `${t}|${name}|${source}`;
     if (inheritedRuleCache.has(key)) return inheritedRuleCache.get(key);
     let out = null;
     try {
       const row = DB.queryOne(
-        "SELECT id, data FROM entry WHERE type = 'rule' AND name = ? AND source = ?",
-        [name, source]);
+        "SELECT id, data FROM entry WHERE type = ? AND name = ? AND source = ?",
+        [t, name, source]);
       if (row) out = { id: row.id, d: JSON.parse(row.data) };
     } catch (e) { out = null; }
     inheritedRuleCache.set(key, out);
@@ -3618,10 +3625,21 @@
     const from = (l) => `${l.name}, ${l.source}`;
     const shownItems = new Set();
     const abilityLines = links.filter(l => l.relation === 'ability').map(l => {
-      const r = inheritedRule(l.name, l.source);
+      const r = inheritedRule(l.name, l.source, l.target_type);
       if (!r) return '';
       let head, body;
-      if (l.ability) {
+      if (l.feature) {
+        // A class feature of a class the entry has levels in.
+        const f = (Array.isArray(r.d.class_features) ? r.d.class_features : [])
+          .find(x => x && x.name === l.feature);
+        if (!f) return '';
+        head = f.name;
+        // raw_text first, as the class panel does: `description` is often an old summary.
+        body = f.raw_text || f.description || '';
+      } else if (l.target_type === 'feat') {
+        head = r.d.name;
+        body = r.d.benefit || r.d.description || '';
+      } else if (l.ability) {
         const it = (Array.isArray(r.d.special_abilities) ? r.d.special_abilities : [])
           .find(a => a && a.name === l.ability);
         if (!it) return '';
@@ -3658,7 +3676,7 @@
     }
     if (!abilityLines.length && !blocks.length) return '';
     return `<div class="lookup-inherited"><div class="lookup-inherited-title"><b>Inherited rules</b> ` +
-      `<span class="lookup-inherited-from">(printed once for its family, type or the glossary)</span></div>` +
+      `<span class="lookup-inherited-from">(printed once elsewhere: its family, type, the glossary, its class, a spell or a feat)</span></div>` +
       abilityLines.join('') + blocks.join('') + `</div>`;
   }
 
