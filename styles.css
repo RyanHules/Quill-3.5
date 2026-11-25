@@ -117,6 +117,18 @@
   --violet-9678c8-rgb: 150, 120, 200;
   --violet-b496e6-rgb: 180, 150, 230;
   --violet-c9a0ff: #c9a0ff;
+  /* JS inline colours that had no exact token (theme notes section B, 2026-11-23):
+     each at its old literal, so the default renders identically; Graphite maps them
+     to the luminance-equal gray like the rest of the long tail. */
+  --slate-2b3050: #2b3050;
+  --slate-557: #557;
+  --blue-79b: #79b;
+  --blue-9bd: #9bd;
+  --blue-96b4ff-rgb: 150, 180, 255;
+  --blue-78b4e6-rgb: 120, 180, 230;
+  --violet-8c6eb4-rgb: 140, 110, 180;
+  --violet-b39ddb: #b39ddb;
+  --violet-b8d: #b8d;
 }
 
 body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); line-height: 1.4; min-height: 100vh; padding-bottom: 2rem; }
@@ -5524,4 +5536,14 @@ tr.gear-stowed .gear-weight {
   --violet-9678c8-rgb: 135, 135, 135;
   --violet-b496e6-rgb: 164, 164, 164;
   --violet-c9a0ff: #b2b2b2;
+  /* Section B (2026-11-23): luminance-equal grays, as above. */
+  --slate-2b3050: #323232;
+  --slate-557: #585858;
+  --blue-79b: #969696;
+  --blue-9bd: #b7b7b7;
+  --blue-96b4ff-rgb: 181, 181, 181;
+  --blue-78b4e6-rgb: 174, 174, 174;
+  --violet-8c6eb4-rgb: 124, 124, 124;
+  --violet-b39ddb: #a7a7a7;
+  --violet-b8d: #9c9c9c;
 }

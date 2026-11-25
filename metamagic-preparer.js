@@ -691,7 +691,7 @@
     html +=
       `<div class="sc-mm-summary" style="display:flex;align-items:center;` +
       `gap:0.5rem;flex-wrap:wrap;padding:0.4rem 0.6rem;` +
-      `background:rgba(150,180,255,0.06);border-radius:3px;margin-bottom:0.4rem">` +
+      `background:rgba(var(--blue-96b4ff-rgb), 0.06);border-radius:3px;margin-bottom:0.4rem">` +
       `<span style="opacity:0.8">Effective level:</span>` +
       `<b class="sc-mm-eff-lvl">${esc(baseLvlLabel)}</b>` +
       `<span style="opacity:0.7" class="sc-mm-eff-name">→ ${esc(name)}</span>` +
@@ -920,7 +920,7 @@
       if (summaryEl) {
         summaryEl.insertAdjacentHTML(
           "afterbegin",
-          `<span style="font-size:0.85em;color:#9bd;background:rgba(120,180,230,0.12);` +
+          `<span style="font-size:0.85em;color:var(--blue-9bd);background:rgba(var(--blue-78b4e6-rgb), 0.12);` +
           `padding:0.1rem 0.4rem;border-radius:3px;margin-right:0.4rem">EDIT</span>`
         );
       }

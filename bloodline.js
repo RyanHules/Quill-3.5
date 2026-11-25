@@ -422,7 +422,7 @@ const Bloodline = (function () {
         chip.className = 'template-chip bloodline-chip';
         chip.dataset.blIndex = String(idx);
         chip.style.cssText =
-          'background:rgba(140,110,180,0.22); padding:0.15rem 0.5rem; '
+          'background:rgba(var(--violet-8c6eb4-rgb),0.22); padding:0.15rem 0.5rem; '
           + 'border-radius:3px; font-size:0.85em; margin:0.15rem 0.25rem 0 0; '
           + 'display:inline-flex; gap:0.35rem; align-items:center;';
         const txt = document.createElement('span');
@@ -437,7 +437,7 @@ const Bloodline = (function () {
         x.textContent = '×';
         x.title = `Remove ${bl.name}`;
         x.style.cssText =
-          'background:transparent; border:0; color:#b39ddb; cursor:pointer; '
+          'background:transparent; border:0; color:var(--violet-b39ddb); cursor:pointer; '
           + 'font-size:1.1em; padding:0; line-height:1;';
         chip.appendChild(txt);
         chip.appendChild(x);
@@ -498,7 +498,7 @@ const Bloodline = (function () {
     const hasData = !!(bl.resolved && bl.resolved.strengths);
     const out = [];
     out.push(`<div class="bloodline-block" data-bl-index="${idx}" `
-      + `style="border:1px solid rgba(140,110,180,0.35);border-radius:5px;`
+      + `style="border:1px solid rgba(var(--violet-8c6eb4-rgb),0.35);border-radius:5px;`
       + `padding:0.5rem 0.6rem;margin:0 0 0.6rem">`);
 
     // --- Header (name + origin + summary + remove) ---
@@ -508,7 +508,7 @@ const Bloodline = (function () {
         + `<b>${escapeHtml(bl.name)}</b>`
         + `<button type="button" class="bloodline-remove" data-bl-index="${idx}" `
         + `title="Remove ${escapeHtml(bl.name)}" `
-        + `style="margin-left:auto;background:transparent;border:0;color:#b39ddb;`
+        + `style="margin-left:auto;background:transparent;border:0;color:var(--violet-b39ddb);`
         + `cursor:pointer;font-size:1.1em;line-height:1">×</button></div>`
         + `<div style="margin-top:0.3rem;color:var(--gold);font-style:italic">`
         + `Bloodline details unavailable — the DB isn't loaded, or this `
@@ -523,7 +523,7 @@ const Bloodline = (function () {
             : '')
         + `<button type="button" class="bloodline-remove" data-bl-index="${idx}" `
         + `title="Remove ${escapeHtml(bl.name)}" `
-        + `style="margin-left:auto;background:transparent;border:0;color:#b39ddb;`
+        + `style="margin-left:auto;background:transparent;border:0;color:var(--violet-b39ddb);`
         + `cursor:pointer;font-size:1.1em;line-height:1">×</button></div>`);
       if (bl.resolved.bloodline_origin) {
         out.push(`<div><b>Origin:</b> ${escapeHtml(bl.resolved.bloodline_origin)}</div>`);

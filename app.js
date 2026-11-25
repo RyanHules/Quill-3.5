@@ -877,8 +877,8 @@
     banner.id = 'save-migration-banner';
     banner.style.cssText =
       'position:fixed;bottom:1rem;left:50%;transform:translateX(-50%);' +
-      'background:#2b3050;color:var(--blue-dde);padding:0.75rem 1rem;border-radius:6px;' +
-      'border:1px solid #557;box-shadow:0 4px 16px rgba(var(--shadow-rgb), 0.5);' +
+      'background:var(--slate-2b3050);color:var(--blue-dde);padding:0.75rem 1rem;border-radius:6px;' +
+      'border:1px solid var(--slate-557);box-shadow:0 4px 16px rgba(var(--shadow-rgb), 0.5);' +
       'font-size:0.9rem;max-width:540px;z-index:2000;display:flex;' +
       'gap:0.5rem;align-items:center;flex-wrap:wrap;';
     banner.innerHTML =
@@ -888,11 +888,11 @@
         )).length + '</b> ' +
       'saves in browser storage. Migrate them to the server so they ' +
       'survive port / browser changes?</span>' +
-      '<button id="mig-yes" style="background:#557;color:white;border:0;' +
+      '<button id="mig-yes" style="background:var(--slate-557);color:white;border:0;' +
       'padding:0.4rem 0.8rem;border-radius:4px;cursor:pointer;">' +
       'Migrate</button>' +
       '<button id="mig-no" style="background:transparent;color:var(--gray-bbb);' +
-      'border:1px solid #557;padding:0.4rem 0.8rem;border-radius:4px;' +
+      'border:1px solid var(--slate-557);padding:0.4rem 0.8rem;border-radius:4px;' +
       'cursor:pointer;">Keep in browser</button>';
     document.body.appendChild(banner);
 

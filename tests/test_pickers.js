@@ -12652,6 +12652,40 @@ test('theme: every listed theme has a :root[data-theme] block in styles.css', ()
   }
 });
 
+test('theme: the section-B JS colours read tokens, default value unchanged, gray in Graphite', () => {
+  // RQ3 leftovers lead 8. Fourteen inline colours with no exact token still showed
+  // violet / blue in Graphite (the save-migration banner, the bloodline violets, the
+  // metamagic-preparer blues, the item familiar stripes). Each got a token at its old
+  // literal, so the default theme renders exactly as before.
+  const css = readSource('styles.css');
+  const rootBlock = css.slice(css.indexOf(':root {'), css.indexOf('}', css.indexOf(':root {')));
+  const gi = css.indexOf(':root[data-theme="graphite"]');
+  const graphite = css.slice(gi, css.indexOf('}', gi));
+  const want = {
+    'slate-2b3050': '#2b3050', 'slate-557': '#557', 'blue-79b': '#79b', 'blue-9bd': '#9bd',
+    'blue-96b4ff-rgb': '150, 180, 255', 'blue-78b4e6-rgb': '120, 180, 230',
+    'violet-8c6eb4-rgb': '140, 110, 180', 'violet-b39ddb': '#b39ddb', 'violet-b8d': '#b8d',
+  };
+  for (const [tok, val] of Object.entries(want)) {
+    assert(rootBlock.includes(`--${tok}: ${val};`), `default :root must set --${tok}: ${val}`);
+    const m = graphite.match(new RegExp(`--${tok}:\\s*([^;]+);`));
+    assert(m, `Graphite must override --${tok}`);
+    const v = m[1].trim();
+    const gray = /^#([0-9a-f]{2})\1\1$/i.test(v) || /^(\d+),\s*\1,\s*\1$/.test(v);
+    assert(gray, `Graphite --${tok} must be a gray, got ${v}`);
+  }
+  const gone = {
+    'app.js': ['#2b3050', "#557;", '#557 ', '1px solid #557'],
+    'bloodline.js': ['rgba(140,110,180', '#b39ddb'],
+    'item-familiar.js': ['solid #79b', 'solid #b8d'],
+    'metamagic-preparer.js': ['rgba(150,180,255', 'color:#9bd', 'rgba(120,180,230'],
+  };
+  for (const [f, lits] of Object.entries(gone)) {
+    const src = readSource(f);
+    for (const lit of lits) assert(!src.includes(lit), `${f} still has the literal ${lit}`);
+  }
+});
+
 test('theme: applied before first paint, loaded by the module list', () => {
   const html = readSource('index.html');
   const head = html.slice(0, html.indexOf('</head>'));

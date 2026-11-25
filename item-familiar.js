@@ -243,7 +243,7 @@
     <!-- Spell Slots invested + bonus slots gained -->
     <details class="ifam-card ifam-card-slots" open
              style="margin-bottom:0.5rem;padding:0.4rem 0.6rem;
-             background:rgba(var(--overlay-rgb), 0.03);border-left:3px solid #79b;
+             background:rgba(var(--overlay-rgb), 0.03);border-left:3px solid var(--blue-79b);
              border-radius:0 3px 3px 0">
       <summary style="cursor:pointer">
         <b>Spell Slots</b>
@@ -273,7 +273,7 @@
     <details class="ifam-card ifam-card-sapience" ${showSapience ? "" : "style=\"display:none\""}
              ${d.sapienceUnlocked ? "open" : ""}
              style="margin-bottom:0.5rem;padding:0.4rem 0.6rem;
-             background:rgba(var(--overlay-rgb), 0.03);border-left:3px solid #b8d;
+             background:rgba(var(--overlay-rgb), 0.03);border-left:3px solid var(--violet-b8d);
              border-radius:0 3px 3px 0;${showSapience ? "" : "display:none"}">
       <summary style="cursor:pointer">
         <b>Sapience</b>
