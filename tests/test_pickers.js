@@ -13163,6 +13163,21 @@ test('companion: a nonability stays null, its modifier is +0, and it round-trips
     'both HD summaries treat a creature with no Int as mindless (no skills, no feats)');
 });
 
+test('senses: the list knows every vision key the DB carries', (db) => {
+  const src = readSource('senses.js');
+  const kinds = new Set([...src.matchAll(/\['([a-z_]+)', '[^']+', '(?:range|mult|flag)'\]/g)].map(m => m[1]));
+  assert(/\['superior_low_light_vision', 'superior low-light vision', 'mult'\]/.test(src),
+    'superior low-light vision is a multiplier (shadar-kai x4)');
+  assert(/\['see_in_darkness', 'see in darkness', 'flag'\]/.test(src), 'see in darkness is a flag');
+  const keys = new Set();
+  for (const r of execAll(db, "SELECT data FROM entry WHERE json_extract(data, '$.senses') IS NOT NULL")) {
+    const v = JSON.parse(r.data).senses;
+    if (Array.isArray(v)) v.forEach(s => s && s.sense && keys.add(s.sense));
+  }
+  const missing = [...keys].filter(k => !kinds.has(k));
+  assertEq(missing.join(','), '', 'every list-shaped sense key in the DB has a SENSE_KINDS entry');
+});
+
 (async function main() {
   let db;
   try {

@@ -39,6 +39,12 @@ const Senses = (function () {
   const SENSE_KINDS = [
     ['darkvision', 'darkvision', 'range'],
     ['low_light_vision', 'low-light vision', 'mult'],
+    // The DB's other vision keys (RQ4 deferral, 2026-11-26): Fiend Folio's
+    // shadar-kai see four times as far in shadowy light, and devils "see
+    // perfectly in darkness of any kind". Without an entry here they rendered
+    // as bare words and the x4 was lost.
+    ['superior_low_light_vision', 'superior low-light vision', 'mult'],
+    ['see_in_darkness', 'see in darkness', 'flag'],
     ['blindsense', 'blindsense', 'range'],
     ['blindsight', 'blindsight', 'range'],
     ['tremorsense', 'tremorsense', 'range'],
