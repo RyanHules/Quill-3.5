@@ -13040,6 +13040,29 @@ test('senses: arcane sight is a sense the player can add (rmwv5hdb4-1s1g)', () =
     'SENSE_KINDS offers arcane sight as a flag sense');
 });
 
+// Report rmwvb64xt-b2gd (reorder feats and special abilities), 2026-11-26.
+test('reorder: feat and special-ability rows carry a handle; level-ups update class rows in place', () => {
+  const fe = readSource('feats.js');
+  assert(/div\.prepend\(makeDragHandle\(\)\);/.test(fe), 'feat rows get a handle');
+  assert(/div\.appendChild\(makeDragHandle\(\)\);\s*div\.appendChild\(ta\);/.test(fe),
+    'special-ability rows get one too');
+  assert(/function isDerivedRow\(row\) \{[\s\S]{0,200}fromSoulmeld[\s\S]{0,80}fromClassFeat[\s\S]{0,80}fromBloodline/.test(fe),
+    'rows rebuilt on load (soulmeld / class / bloodline bonus feats) do not move');
+  const css = readSource('styles.css');
+  assert(/\.feat-row\[data-from-class-feat="1"\] > \.row-drag/.test(css), 'and show no handle');
+  const cp = readSource('class-picker.js');
+  const body = cp.match(/function populateSpecialAbilities[\s\S]*?\n  \}/);
+  assert(body, 'populateSpecialAbilities exists');
+  assert(/const same = \(oldByKey\.get\(featureKey\(label\)\) \|\| \[\]\)\.find/.test(body[0])
+      && /for \(const row of oldRows\) if \(!keptRows\.has\(row\)\) row\.remove\(\);/.test(body[0]),
+    'it matches each feature to its row by name and removes only what the class no longer grants');
+  const m = cp.match(/const featureKey = \(label\) => [\s\S]*?\.trim\(\);/);
+  const featureKey = new Function(`${m[0]} return featureKey;`)();
+  assertEq(featureKey('Sneak attack +2d6'), featureKey('Sneak attack +4d6'), 'a scaling feature is one feature');
+  assertEq(featureKey('trap sense +1'), featureKey('Trap sense +2'), 'case and step set aside');
+  assert(featureKey('Uncanny dodge') !== featureKey('Improved uncanny dodge'), 'a different feature is not');
+});
+
 (async function main() {
   let db;
   try {

@@ -95,6 +95,7 @@ const Feats = (function () {
   // rms23xqqq-c0yf). Rebuilding the row keeps its POSITION in the list.
   function addFeat(text = "", opts = {}) {
     const container = $("#feats-container");
+    wireReorder(container);
     const div = document.createElement("div");
     div.className = "feat-row";
     // Granting level for an auto-added BONUS feat (class/bloodline/…). Lets the
@@ -195,6 +196,7 @@ const Feats = (function () {
     } else {
       div.appendChild(ta);
     }
+    div.prepend(makeDragHandle());
     div.appendChild(info);
     div.appendChild(prereq);
     div.appendChild(btn);
@@ -418,6 +420,7 @@ const Feats = (function () {
 
   function addSpecialAbility(text = "", fromClass = null) {
     const container = $("#special-abilities-container");
+    wireReorder(container);
     const div = document.createElement("div");
     div.className = "feat-row";
     const ta = document.createElement("textarea");
@@ -448,10 +451,103 @@ const Feats = (function () {
     btn.textContent = "X";
     btn.addEventListener("click", () => div.remove());
     ta.addEventListener("input", () => collapseAbilityRules(div));
+    div.appendChild(makeDragHandle());
     div.appendChild(ta);
     div.appendChild(info);
     div.appendChild(btn);
     container.appendChild(div);
+  }
+
+  // ---- Reordering (report rmwvb64xt-b2gd; Ryan, 2026-11-26: a drag handle) ----
+  //
+  // Both lists save in screen order, so moving a row IS its persistence, and
+  // class-granted Special Abilities keep their place through a level-up
+  // (class-picker updates them where they stand). Bonus-feat rows derived from
+  // a class, a bloodline or a soulmeld are rebuilt on every load and appended
+  // after the player's, so they get no handle: a place they cannot keep is not
+  // offered. Keyboard: focus a handle, Alt+Up / Alt+Down.
+  function makeDragHandle() {
+    const h = document.createElement("span");
+    h.className = "row-drag";
+    h.textContent = "⠿";
+    h.title = "Drag to reorder (or focus it and press Alt+Up / Alt+Down)";
+    h.draggable = true;
+    h.tabIndex = 0;
+    h.setAttribute("role", "button");
+    h.setAttribute("aria-label", "Move this row");
+    return h;
+  }
+  function isDerivedRow(row) {
+    return row.dataset.fromSoulmeld === "1" || row.dataset.fromClassFeat === "1"
+      || row.dataset.fromBloodline === "1";
+  }
+  function wireReorder(container) {
+    if (!container || container.dataset.reorderWired) return;
+    container.dataset.reorderWired = "1";
+    let dragging = null;
+    const rowsOf = () => [...container.children].filter(r => r.classList.contains("feat-row"));
+    const clearMarks = () => container.querySelectorAll(".drop-before, .drop-after")
+      .forEach(r => r.classList.remove("drop-before", "drop-after"));
+    // The row the dragged one goes in front of: the first whose middle is
+    // below the pointer. None means the end of the list.
+    const targetFor = (y) => rowsOf().find(r => r !== dragging
+      && y < r.getBoundingClientRect().top + r.getBoundingClientRect().height / 2) || null;
+    const moved = () => document.dispatchEvent(
+      new CustomEvent("feats-reordered", { detail: { list: container.id } }));
+    const finish = () => {
+      clearMarks();
+      if (dragging) dragging.classList.remove("row-dragging");
+      dragging = null;
+    };
+    container.addEventListener("dragstart", (e) => {
+      const h = e.target.closest && e.target.closest(".row-drag");
+      if (!h) return;
+      const row = h.closest(".feat-row");
+      if (!row || isDerivedRow(row)) { e.preventDefault(); return; }
+      dragging = row;
+      row.classList.add("row-dragging");
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = "move";
+        try { e.dataTransfer.setData("text/plain", ""); } catch (_) { /* Firefox needs data */ }
+        try { e.dataTransfer.setDragImage(row, 12, 12); } catch (_) { /* optional */ }
+      }
+    });
+    container.addEventListener("dragover", (e) => {
+      if (!dragging) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+      clearMarks();
+      const t = targetFor(e.clientY);
+      if (t) t.classList.add("drop-before");
+      else {
+        const rows = rowsOf().filter(r => r !== dragging);
+        if (rows.length) rows[rows.length - 1].classList.add("drop-after");
+      }
+    });
+    container.addEventListener("drop", (e) => {
+      if (!dragging) return;
+      e.preventDefault();
+      container.insertBefore(dragging, targetFor(e.clientY));
+      finish();
+      moved();
+    });
+    container.addEventListener("dragend", finish);
+    container.addEventListener("keydown", (e) => {
+      const h = e.target.closest && e.target.closest(".row-drag");
+      if (!h || !e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+      const row = h.closest(".feat-row");
+      if (!row || isDerivedRow(row)) return;
+      e.preventDefault();
+      if (e.key === "ArrowUp") {
+        const prev = row.previousElementSibling;
+        if (prev) container.insertBefore(row, prev);
+      } else {
+        const next = row.nextElementSibling;
+        if (next) container.insertBefore(next, row);
+      }
+      h.focus();
+      moved();
+    });
   }
 
   function toggleAbilityRules(row) {

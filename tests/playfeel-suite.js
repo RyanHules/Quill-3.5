@@ -8763,6 +8763,83 @@
     await newCharacter();
   });
 
+  // Report rmwvb64xt-b2gd (Ryan: a drag handle). Drag events are dispatched
+  // with a real DataTransfer; the drop point is a row's top edge.
+  function dragRowBefore(container, row, beforeRow) {
+    const dt = new DataTransfer();
+    const h = row.querySelector('.row-drag');
+    h.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    const y = beforeRow ? beforeRow.getBoundingClientRect().top + 1
+      : container.getBoundingClientRect().bottom + 5;
+    container.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt, clientY: y }));
+    container.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientY: y }));
+    h.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }));
+  }
+  const featNames = () => $$('#feats-container .feat-entry').map(t => t.value.split('\n')[0]);
+  const specialNames = () => $$('#special-abilities-container .special-ability-entry').map(t => t.value.split('\n')[0]);
+
+  regression('RQ52: feats and special abilities reorder by their handle, and keep the order', async () => {
+    await newCharacter();
+    $('.tab[data-tab="tab-feats"]').click();
+    await wait(100);
+    ['Power Attack', 'Cleave', 'Toughness'].forEach(f => Feats.addFeat(f));
+    Feats.addFeat('Track', { sourceLabel: 'Ranger 1' });
+    const fc = $('#feats-container');
+    const rows = () => $$('#feats-container .feat-row');
+    dragRowBefore(fc, rows()[2], rows()[0]);
+    expect(featNames().slice(0, 3).join(','), 'Toughness,Power Attack,Cleave', 'RQ52: Toughness dragged to the top');
+    const h = rows()[0].querySelector('.row-drag');
+    h.focus();
+    h.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }));
+    expect(featNames().slice(0, 3).join(','), 'Power Attack,Toughness,Cleave', 'RQ52: Alt+Down moves it one down');
+    // A derived bonus-feat row is rebuilt on load: it shows no handle and will not drag.
+    const derived = rows().find(r => r.querySelector('.feat-entry').value === 'Track');
+    derived.dataset.fromClassFeat = '1';
+    expect(getComputedStyle(derived.querySelector('.row-drag')).visibility, 'hidden', 'RQ52: no handle on a derived row');
+    dragRowBefore(fc, derived, rows()[0]);
+    expect(featNames()[0], 'Power Attack', 'RQ52: and dragging it does nothing');
+    Feats.addSpecialAbility('Alpha');
+    Feats.addSpecialAbility('Beta');
+    const sc = $('#special-abilities-container');
+    const srows = () => $$('#special-abilities-container .feat-row');
+    dragRowBefore(sc, srows()[1], srows()[0]);
+    expect(specialNames().join(','), 'Beta,Alpha', 'RQ52: special abilities drag too');
+    delete derived.dataset.fromClassFeat;
+    derived.remove();
+    const blob = appCollect();
+    await newCharacter();
+    appLoad(blob);
+    await wait(300);
+    expect(featNames().join(','), 'Power Attack,Toughness,Cleave', 'RQ52: the feat order is saved');
+    expect(specialNames().join(','), 'Beta,Alpha', 'RQ52: and the special-ability order');
+    $('.tab[data-tab="tab-character"]').click();
+    await newCharacter();
+  });
+
+  regression('RQ53: a level-up keeps class features where the player put them', async () => {
+    // Report rmwvb64xt-b2gd: populateSpecialAbilities used to delete and
+    // re-append every row of the class, so any ordering was lost on level-up.
+    await newCharacter();
+    Feats.addSpecialAbility('My own note');
+    await applyClass('Rogue', 3);
+    $('.tab[data-tab="tab-feats"]').click();   // drops are placed by row position
+    await wait(100);
+    const sc = $('#special-abilities-container');
+    const rowOf = (re) => $$('#special-abilities-container .feat-row')
+      .find(x => re.test(x.querySelector('.special-ability-entry').value));
+    dragRowBefore(sc, rowOf(/sneak attack/i), sc.querySelector('.feat-row'));
+    expect(/sneak attack \+2d6/i.test(specialNames()[0]), true, 'RQ53: Sneak attack moved to the top');
+    await applyClass('Rogue', 8);
+    const names = specialNames();
+    expect(/sneak attack \+4d6/i.test(names[0]), true, `RQ53: still on top, now +4d6 (${names[0]})`);
+    expect(names.filter(n => /sneak attack/i.test(n)).length, 1, 'RQ53: once');
+    const at = (re) => names.findIndex(n => re.test(n));
+    expect(at(/My own note/) < at(/trap sense \+2/i), true, 'RQ53: trap sense updated where it stood, after the note');
+    expect(at(/Evasion/) + 1, at(/\] Uncanny dodge/), 'RQ53: a new feature goes after the one before it');
+    $('.tab[data-tab="tab-character"]').click();
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

@@ -7914,23 +7914,47 @@
     const container = document.getElementById('special-abilities-container');
     if (!container || typeof Feats?.addSpecialAbility !== 'function') return;
 
-    // 1. Remove previously class-added entries for this specific class.
-    //    Match on the data-from-class marker AND — as a backstop for
-    //    characters saved before that marker round-tripped (feats.js
-    //    persistence fix) — on the "[<ClassName> <lvl>] " text prefix this
-    //    function stamps. Without the backstop, a legacy save's untagged
-    //    class features wouldn't be found, so re-apply/level-up would re-add
-    //    the cumulative set on top of them (the duplication bug).
+    // 1. This class's rows already on the list, in screen order. Matched on
+    //    the data-from-class marker AND — as a backstop for characters saved
+    //    before that marker round-tripped (feats.js persistence fix) — on the
+    //    "[<ClassName> <lvl>] " text prefix this function stamps. Without the
+    //    backstop, a legacy save's untagged class features wouldn't be found,
+    //    so re-apply/level-up would re-add the cumulative set on top of them
+    //    (the duplication bug).
+    //
+    //    They are UPDATED WHERE THEY STAND, not deleted and re-appended (report
+    //    rmwvb64xt-b2gd: the player can reorder these rows, and a level-up used
+    //    to put every one of them back at the bottom). A row is the same
+    //    feature when its name, numbers set aside, agrees: "[Rogue 3] Sneak
+    //    attack +2d6" becomes "[Rogue 5] Sneak attack +3d6" in place. Not the
+    //    level too: a scaling feature's label is dated by its current step, so
+    //    the level moves with the number. Same-named rows pair off in order. A
+    //    new feature goes after the row of the feature before it; a row the
+    //    class no longer grants, or a duplicate (the old bug), is removed.
     const tag = String(className);
     const prefix = `[${className} `;
+    const oldRows = [];
     container.querySelectorAll('.special-ability-entry').forEach(ta => {
       const tagged = ta.dataset.fromClass === tag;
       const prefixed = (ta.value || '').startsWith(prefix);
-      if (tagged || prefixed) {
-        const row = ta.closest('.feat-row');
-        if (row) row.remove();
-      }
+      const row = ta.closest('.feat-row');
+      if ((tagged || prefixed) && row) oldRows.push(row);
     });
+    const featureKey = (label) => String(label).toLowerCase()
+      .replace(/[+\-−×]?\s*\d+(?:d\d+)?/g, '#').replace(/\s+/g, ' ').trim();
+    const oldByKey = new Map();          // name key -> rows, in screen order
+    for (const row of oldRows) {
+      const v = row.querySelector('.special-ability-entry').value || '';
+      const m = v.match(/^\[.+? \d+\]\s*([^\n]*)/);
+      if (!m) continue;
+      const k = featureKey(m[1]);
+      if (!oldByKey.has(k)) oldByKey.set(k, []);
+      oldByKey.get(k).push(row);
+    }
+    const keptRows = new Set();
+    let placedAfter = null;            // the row of the previous feature
+    const insertionPoint = () => (placedAfter ? placedAfter.nextSibling
+      : (oldRows.find(r => r.isConnected && !keptRows.has(r)) || null));
 
     // 2. Add new cumulative entries.
     //
@@ -7963,13 +7987,32 @@
           (sign === '+' ? m : m.replace(/\d+d\d+/, blastNow.damage)));
       }
       const text = `[${className} ${c.firstLevel}] ${label}`;
+      const same = (oldByKey.get(featureKey(label)) || []).find(r => !keptRows.has(r));
+      if (same) {
+        const ta = same.querySelector('.special-ability-entry');
+        if (ta.value !== text) {
+          ta.value = text;
+          same.querySelector('.feat-rules')?.remove();   // its rules were for the old text
+          same.querySelector('.btn-feat-info')?.setAttribute('aria-expanded', 'false');
+          if (typeof window.autoExpand === 'function') window.autoExpand(ta);
+        }
+        ta.setAttribute('data-from-class', tag);
+        keptRows.add(same);
+        placedAfter = same;
+        continue;
+      }
+      const at = insertionPoint();
       Feats.addSpecialAbility(text);
       const rows = container.querySelectorAll('.feat-row');
-      const lastTa = rows[rows.length - 1]?.querySelector(
-        '.special-ability-entry'
-      );
+      const fresh = rows[rows.length - 1];
+      const lastTa = fresh?.querySelector('.special-ability-entry');
       if (lastTa) lastTa.setAttribute('data-from-class', tag);
+      if (fresh && at && at !== fresh && at.parentNode === container) {
+        container.insertBefore(fresh, at);
+      }
+      if (fresh) placedAfter = fresh;
     }
+    for (const row of oldRows) if (!keptRows.has(row)) row.remove();
   }
 
   // Minimal CSS.escape polyfill — quotes selector parts that contain

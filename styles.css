@@ -1606,6 +1606,28 @@ input.atk-bonus-auto { background: var(--calc-bg); color: var(--calc-text); font
   flex-wrap: wrap;
 }
 
+/* Reorder handle on feat and special-ability rows (report rmwvb64xt-b2gd).
+   Derived bonus-feat rows are rebuilt on load, so they keep their place and
+   show no handle (feats.js#isDerivedRow). */
+.row-drag {
+  flex-shrink: 0;
+  align-self: flex-start;
+  margin-top: 0.35rem;
+  padding: 0 0.15rem;
+  color: var(--text-muted);
+  cursor: grab;
+  user-select: none;
+  line-height: 1.2;
+  border-radius: 3px;
+}
+.row-drag:hover, .row-drag:focus-visible { color: var(--accent); background: rgba(var(--overlay-rgb), 0.06); outline: none; }
+.feat-row[data-from-soulmeld="1"] > .row-drag,
+.feat-row[data-from-class-feat="1"] > .row-drag,
+.feat-row[data-from-bloodline="1"] > .row-drag { visibility: hidden; cursor: default; }
+.feat-row.row-dragging { opacity: 0.45; }
+.feat-row.drop-before { box-shadow: 0 -2px 0 var(--accent); }
+.feat-row.drop-after { box-shadow: 0 2px 0 var(--accent); }
+
 .btn-feat-info {
   flex-shrink: 0;
   margin-top: 0.2rem;
