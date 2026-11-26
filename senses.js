@@ -57,6 +57,20 @@ const Senses = (function () {
     ['arcane_sight', 'arcane sight', 'flag'],
     ['lifesense', 'lifesense', 'range'],
     ['mindsight', 'mindsight', 'range'],
+    // The senses the later stat blocks print on their Senses line (DB
+    // 2026-11-26, when 550 printed lines became rows): a range where the books
+    // print one (keen scent 180 ft., sense emotions 60 ft., dweomersight 120
+    // ft.), a flag where they never do.
+    ['all_around_vision', 'all-around vision', 'flag'],
+    ['keen_senses', 'keen senses', 'flag'],
+    ['keen_sight', 'keen sight', 'flag'],
+    ['keen_scent', 'keen scent', 'range'],
+    ['scent_goodness', 'scent goodness', 'flag'],
+    ['wide_vision', 'wide vision', 'flag'],
+    ['sense_emotions', 'sense emotions', 'range'],
+    ['sense_magic', 'sense magic', 'range'],
+    ['dweomersight', 'dweomersight', 'range'],
+    ['ghost_sight', 'ghost sight', 'flag'],
   ];
   const KIND_OF = {};
   const LABEL_OF = {};

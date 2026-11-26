@@ -3576,6 +3576,20 @@
       ? `<div class="lookup-detail-extra">${lines.join('<br>')}</div>` : '';
   }
 
+  // A `senses` row as the books print it: "darkvision 60 ft.", "low-light
+  // vision", "superior low-light vision (×4)", "tremorsense 60 ft. (see below)".
+  // Low-light vision's ×2 is its definition and is never printed. Until
+  // 2026-11-26 this wrote "low-light-vision" and dropped the multiplier and note.
+  function formatSenseRow(r) {
+    let s = String(r.sense).replace(/_/g, ' ')
+      .replace(/\blow light\b/, 'low-light').replace(/\ball around\b/, 'all-around');
+    if (r.range_ft != null) s += ` ${r.range_ft} ft.`;
+    if (r.plus_ft != null) s += ` (+${r.plus_ft} ft.)`;
+    if (r.multiplier != null && r.multiplier !== 2) s += ` (×${r.multiplier})`;
+    if (r.note) s += ` (${r.note})`;
+    return s;
+  }
+
   function renderCreatureExtra(d) {
     const lines = [];
     // Ability scores.
@@ -3589,6 +3603,22 @@
     }
     if (d.hit_dice)       lines.push(`<b>HD:</b> ${escapeHtml(d.hit_dice)}`);
     if (d.initiative)     lines.push(`<b>Init:</b> ${escapeHtml(formatValue(d.initiative))}`);
+    // Senses, where the books print them: right after Init. The printed line
+    // (DB `senses_line`, 2026-11-26) is shown verbatim, since it carries the
+    // Listen / Spot and qualifiers the rows do not; an older blob still holds
+    // that line in `senses` itself. Without a printed line, the rows.
+    {
+      const senses = d.senses;
+      const line = typeof d.senses_line === 'string' ? d.senses_line
+        : (typeof senses === 'string' ? senses : '');
+      if (line.trim()) {
+        lines.push(`<b>Senses:</b> ${escapeHtml(line)}`);
+      } else if (Array.isArray(senses) && senses.length) {
+        const parts = senses.map(r => (r && typeof r.sense === 'string')
+          ? formatSenseRow(r) : String(r == null ? '' : r)).filter(Boolean);
+        if (parts.length) lines.push(`<b>Senses:</b> ${escapeHtml(parts.join(', '))}`);
+      }
+    }
     if (d.speed)          lines.push(`<b>Speed:</b> ${escapeHtml(formatValue(d.speed))}`);
     if (d.armor_class)    lines.push(`<b>AC:</b> ${escapeHtml(formatValue(d.armor_class))}`);
     if (d.saves || (d.fort_save != null || d.ref_save != null || d.will_save != null)) {
@@ -3800,9 +3830,7 @@
       if ('amount' in v && 'bypass' in v) return escapeHtml(`${v.amount}/${v.bypass}`);
       // The DB's structured senses / energy resistance / movement rows, in the
       // form the books print them: "darkvision 60 ft.", "cold 10", "fly 40 ft. (good)".
-      if (typeof v.sense === 'string') {
-        return escapeHtml(v.sense.replace(/_/g, '-') + (v.range_ft != null ? ` ${v.range_ft} ft.` : ''));
-      }
+      if (typeof v.sense === 'string') return escapeHtml(formatSenseRow(v));
       if (typeof v.damage_type === 'string' && v.amount != null) {
         return escapeHtml(`${v.damage_type} ${v.amount}`);
       }

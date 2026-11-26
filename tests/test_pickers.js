@@ -13178,6 +13178,35 @@ test('senses: the list knows every vision key the DB carries', (db) => {
   assertEq(missing.join(','), '', 'every list-shaped sense key in the DB has a SENSE_KINDS entry');
 });
 
+// DB 2026-11-26: a creature's printed Senses line ("blindsight 60 ft.; Listen +4,
+// Spot +4") is `senses_line`, verbatim, and `senses` is its rows. The panel shows the
+// line once, after Init, because the line carries the Listen / Spot the rows do not;
+// without a line, the rows, worded as printed. An older blob holds the line in
+// `senses` itself, and this holds there too.
+test('lookup: a creature shows its Senses once, the printed line when there is one', (db) => {
+  const L = loadLookupReqRenderer(db);
+  const rows = execAll(db,
+    "SELECT name, source, type, data FROM entry WHERE type IN ('creature', 'npc') " +
+    "AND json_extract(data, '$.senses') IS NOT NULL");
+  assert(rows.length > 700, `expected the creature/npc senses carriers, found ${rows.length}`);
+  const bad = [];
+  let lines = 0;
+  for (const r of rows) {
+    const d = JSON.parse(r.data);
+    const html = L.renderDetailHtml(d, r.type);
+    const n = (html.match(/<b>Senses:<\/b>/g) || []).length;
+    const line = typeof d.senses_line === 'string' ? d.senses_line
+      : (typeof d.senses === 'string' ? d.senses : '');
+    if (line) lines++;
+    const expectRow = line || (Array.isArray(d.senses) && d.senses.length);
+    if (n !== (expectRow ? 1 : 0)) bad.push(`${r.name} [${r.source}]: ${n} Senses rows`);
+    else if (line && !html.includes(`<b>Senses:</b> ${lookupEsc(line)}`)) bad.push(`${r.name}: line not verbatim`);
+    else if (/low-light-vision|\[object Object\]|Senses line:/i.test(html)) bad.push(`${r.name}: leaked`);
+  }
+  assert(lines > 450, `expected the printed Senses lines, found ${lines}`);
+  assert(!bad.length, `${bad.length} of ${rows.length}: ${bad.slice(0, 5).join('; ')}`);
+});
+
 (async function main() {
   let db;
   try {
