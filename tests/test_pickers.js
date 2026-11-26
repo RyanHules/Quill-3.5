@@ -13121,6 +13121,21 @@ test('lookup: docks beside the sheet; the dock is a browser preference, never a 
 });
 
 // RQ4 deferrals (Ryan, 2026-11-26: "take care of the deferred stuff").
+test('advancement: a slot that loses its target takes the default; a hand-emptied one stays', () => {
+  const panel = handPanel(['divine']);
+  const pool = [{ className: 'Cleric', classId: 5, level: 5 }];
+  const specs = Object.assign({ Cleric: { entry_type: 'class', class_type: 'divine' } }, RQ4_SPECS);
+  const A = loadAdvancement(specs, pool, { virtualPool: [panel] });
+  const e = addAdvancer(A, pool, 'Divine PrC', 2);
+  A.refreshAdvanceTargets(e);
+  assert(e.perLevelChoice === true, 'two divine targets: per-level slots');
+  e.advancementSlots.forEach(s => { s.targets = ['Cleric (hand-added)']; });
+  e.advancementSlots[1].targets = [];              // the player emptied this one
+  panel.types = ['arcane'];                        // ...and re-typed the panel
+  A.refreshAdvanceTargets(e);
+  assertEq(e.advancementSlots[0].targets.join(','), 'Cleric', 'the slot that lost the panel takes the default');
+  assertEq(e.advancementSlots[1].targets.length, 0, 'the slot the player emptied stays empty');
+});
 test('companion: a nonability stays null, its modifier is +0, and it round-trips', () => {
   const src = readSource('companion.js');
   assert(/const has = \(k\) => base\[k\] != null;/.test(src)

@@ -4425,8 +4425,14 @@
       && types.some(want => advanceTypeMatches(entry, want, targetTypes(e) || [])));
     if (entry.perLevelChoice) {
       for (const slot of (entry.advancementSlots || [])) {
+        const had = (slot.targets || []).length;
         slot.targets = (slot.targets || [])
           .filter(t => t && stillEligible(t, entry.advancesTypes));
+        // A choice slot emptied HERE lost its target (the class was removed, the
+        // panel re-typed): it takes the default again, as a new slot would
+        // (seedAdvancementSlots fills a slot with no `targets`). One the player
+        // emptied by hand was already empty, so it stays as they left it.
+        if (had && !slot.targets.length && slot.kind === 'choice') slot.targets = undefined;
       }
       // Re-seed any slots emptied by class removal.
       seedAdvancementSlots(entry);
