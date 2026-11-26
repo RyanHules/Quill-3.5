@@ -9991,7 +9991,8 @@ test('senses: every template with senses rows delivers exactly those rows, and r
   const carriers = execAll(db,
     "SELECT name, source, version, data FROM entry WHERE type='template' " +
     "AND json_type(data, '$.senses') = 'array'");
-  assert(carriers.length >= 20, `expected the template senses carriers, found ${carriers.length}`);
+  // 77 since DB 2026-11-26's declared template senses (_template_senses_data.py).
+  assert(carriers.length >= 77, `expected the template senses carriers, found ${carriers.length}`);
   const bad = [];
   let delivered = 0;
   for (const c of carriers) {
@@ -10018,19 +10019,28 @@ test('senses: every template with senses rows delivers exactly those rows, and r
     if (S.api.getActiveSenses().length) bad.push(`${c.name}: rows outlived the template`);
   }
   // A floor on the templates that DID deliver rows, so an empty getActiveSenses
-  // cannot pass by matching empty printings everywhere (18 today).
-  assert(delivered >= 18, `only ${delivered} templates delivered their senses rows`);
+  // cannot pass by matching empty printings everywhere (75 of 77 since DB
+  // 2026-11-26: Savage Species' Mummified / Umbral lose the name, above).
+  assert(delivered >= 75, `only ${delivered} templates delivered their senses rows`);
   assert(!bad.length, `${bad.length}: ${bad.slice(0, 4).join('; ')}`);
 
-  // Prose-only senses contribute nothing (MM V's Thoon Thrall today): no parser.
-  const prose = execAll(db,
-    "SELECT name FROM entry WHERE type='template' AND json_type(data, '$.senses_added') = 'text' " +
-    "AND json_type(data, '$.senses') IS NOT 'array'");
-  for (const p of prose) {
+  // Prose senses with no row contribute nothing: no parser here. MM's Ghost names
+  // "Darkvision 60 ft." in its special qualities and carries no rows by the DB's
+  // ruling (the template prints no sense; that item is the sample ghost's). This
+  // used to be Thoon Thrall's prose-only `senses_added`, which has rows now.
+  const ghost = execOne(db,
+    "SELECT data FROM entry WHERE type='template' AND name='Ghost' AND source='Monster Manual'");
+  assert(ghost, 'MM Ghost template missing');
+  const gd = JSON.parse(ghost.data);
+  assert(/darkvision/i.test(JSON.stringify(gd.special_qualities_added || '')),
+    'precondition: Ghost names darkvision in its special qualities');
+  assert(!Array.isArray(gd.senses), 'precondition: Ghost carries no senses rows');
+  {
     const S = loadTemplatePickerSandbox(db, {});
     await S.ready; await new Promise(r => setImmediate(r));
-    S.api.apply(p.name, S.el('template-info'));
-    assertEq(S.api.getActiveSenses().length, 0, `${p.name}: prose senses must not become rows here`);
+    S.api.apply('Ghost', S.el('template-info'));
+    assert(S.api.getApplied().some(t => t.name === 'Ghost'), 'Ghost did not apply');
+    assertEq(S.api.getActiveSenses().length, 0, 'Ghost: prose senses must not become rows here');
   }
 });
 
