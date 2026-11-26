@@ -13121,6 +13121,19 @@ test('lookup: docks beside the sheet; the dock is a browser preference, never a 
 });
 
 // RQ4 deferrals (Ryan, 2026-11-26: "take care of the deferred stuff").
+test('timeline: reordering feats does not move them between levels of an automatic timeline', () => {
+  const src = readSource('app.js');
+  assert(/keepPlacedFeatOrder\(tlFeats\.regular, existing\)/.test(src),
+    'the automatic reconstruct keeps placed feats at their levels');
+  const m = src.match(/function keepPlacedFeatOrder\(names, history\) \{[\s\S]*?\n  \}/);
+  const keep = new Function(`${m[0]}; return keepPlacedFeatOrder;`)();
+  const history = [{ level: 1, feats_taken: ['Power Attack'] }, { level: 3, feats_taken: ['Cleave'] },
+                   { level: 6, feats_taken: ['Toughness'] }];
+  // The player dragged Toughness to the top and added Dodge.
+  assertEq(keep(['Toughness', 'Power Attack', 'Cleave', 'Dodge'], history).join(','),
+    'Power Attack,Cleave,Toughness,Dodge', 'placed feats keep their levels; the new one follows');
+  assertEq(keep(['Cleave', 'Dodge'], []).join(','), 'Cleave,Dodge', 'no timeline yet: list order');
+});
 test('advancement: a slot that loses its target takes the default; a hand-emptied one stays', () => {
   const panel = handPanel(['divine']);
   const pool = [{ className: 'Cleric', classId: 5, level: 5 }];

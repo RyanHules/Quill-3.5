@@ -1131,6 +1131,26 @@
   // reconstructed history row exists, we leave it alone and let the
   // Build Timeline view handle reconciliation drift via its own
   // audit warnings.
+  // Reordering the Feats tab is display only (RQ4 deferral, 2026-11-26). An
+  // automatic timeline places regular feats on the feat levels in the order it
+  // is given, and that order used to be the list's, so dragging a feat moved it
+  // to another level at the next class or bloodline change. Feats the previous
+  // automatic timeline placed keep their levels (in that timeline's order); only
+  // feats it never placed follow, in list order, into the slots that remain.
+  function keepPlacedFeatOrder(names, history) {
+    const placed = new Map();          // feat name -> [level, order seen]
+    let n = 0;
+    for (const row of (Array.isArray(history) ? history : [])) {
+      for (const f of (row && row.feats_taken) || []) {
+        if (!placed.has(f)) placed.set(f, [Number(row.level) || 0, n++]);
+      }
+    }
+    const key = (f) => placed.get(f);
+    const old = names.filter(f => placed.has(f))
+      .sort((a, b) => key(a)[0] - key(b)[0] || key(a)[1] - key(b)[1]);
+    return old.concat(names.filter(f => !placed.has(f)));
+  }
+
   function reconstructTimelineFromState() {
     if (typeof CharacterHistory === "undefined") return;
     if (typeof BuildTimeline === "undefined") return;
@@ -1164,7 +1184,7 @@
     const tlFeats = collectFeatsForTimeline();
     const rebuilt = CharacterHistory.reconstructFromTotals(
       pickedClasses,
-      tlFeats.regular,
+      keepPlacedFeatOrder(tlFeats.regular, existing),
       {
         pathfinderFeats: false,
         hitDieByClass: collectHitDiceFromDB(pickedClasses.concat(pickedClassesB)),
