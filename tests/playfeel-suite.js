@@ -8745,6 +8745,24 @@
     await newCharacter();
   });
 
+  regression('RQ51: arcane sight can be added as a sense, and is saved', async () => {
+    // Report rmwv5hdb4-1s1g.
+    await newCharacter();
+    $('#senses-add').click();
+    await wait(50);
+    const sel = $('#senses-manual .sense-kind');
+    sel.value = 'arcane_sight';
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(50);
+    expectIncludes($('#senses-list').textContent, 'arcane sight', 'RQ51: the chip reads arcane sight');
+    const blob = appCollect();
+    await newCharacter();
+    appLoad(blob);
+    await wait(200);
+    expectIncludes($('#senses-list').textContent, 'arcane sight', 'RQ51: and survives a reload');
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

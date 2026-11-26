@@ -45,6 +45,10 @@ const Senses = (function () {
     ['scent', 'scent', 'flag'],
     ['see_invisibility', 'see invisibility', 'flag'],
     ['true_seeing', 'true seeing', 'flag'],
+    // Arcane sight (report rmwv5hdb4-1s1g): the PHB spell's "see magical auras
+    // within 120 feet", which Zern Arcanovore, the Dweomerkeeper and others
+    // grant constantly. A flag, like true seeing: its 120 ft. is the spell's.
+    ['arcane_sight', 'arcane sight', 'flag'],
     ['lifesense', 'lifesense', 'range'],
     ['mindsight', 'mindsight', 'range'],
   ];

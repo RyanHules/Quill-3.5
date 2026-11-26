@@ -13035,6 +13035,11 @@ test('grapple: worn items add a typed grapple bonus (rmwvczl2a-4w47)', () => {
     'and the grapple total adds it');
 });
 
+test('senses: arcane sight is a sense the player can add (rmwv5hdb4-1s1g)', () => {
+  assert(/\['arcane_sight', 'arcane sight', 'flag'\]/.test(readSource('senses.js')),
+    'SENSE_KINDS offers arcane sight as a flag sense');
+});
+
 (async function main() {
   let db;
   try {
