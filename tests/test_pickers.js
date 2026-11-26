@@ -6935,7 +6935,12 @@ test('advancement: each small fallback registry mirrors what the DB carries', (d
 // Same approach as loadFindReplacement: the functions are lifted out of the
 // real source text, so this is the shipped code, not a copy. Only the leaves
 // that reach the DOM or the class table (classPool, levelsUpTo, …) are stubs.
-function loadAdvancement(specs, pool) {
+function loadAdvancement(specs, pool, opts = {}) {
+  // opts.noSlots: class names with no spell slots at their level (Spellthief 1,
+  // Paladin 3). opts.virtualPool: the target pool also holds these virtual
+  // members (hand-added panels) after the classes, as advanceTargetPool does.
+  const noSlots = new Set(opts.noSlots || []);
+  const virtualPool = opts.virtualPool || [];
   const src = readSource('class-picker.js');
   const grab = (re, what) => {
     const m = src.match(re);
@@ -6953,12 +6958,13 @@ function loadAdvancement(specs, pool) {
         'getAdvancementSpec', 'classHasOwnSpellsPerDay',
         'detectSpellAdvancement', 'pickAdvanceTarget', 'seedAdvancementSlots',
         'eligibleTargetsForType', 'advanceTypeMatches', 'advancerIsAmbiguous',
-        'promoteAdvancerIfAmbiguous', 'refreshAdvanceTargets', 'targetTypes'].map(fn),
+        'promoteAdvancerIfAmbiguous', 'refreshAdvanceTargets', 'targetTypes',
+        'canCastNow'].map(fn),
     // The non-class casting sources (virtualCasters) read the DOM; this harness
-    // tests advancement over real classes, where the target pool IS the class pool.
-    'const advanceTargetPool = () => classPool();',
+    // stands them in as plain members (opts.virtualPool), after the classes.
+    'const advanceTargetPool = () => classPool().concat(virtualPool);',
     'return { getAdvancementSpec, detectSpellAdvancement,',
-    '         eligibleTargetsForType, refreshAdvanceTargets };',
+    '         eligibleTargetsForType, refreshAdvanceTargets, canCastNow };',
   ];
   // One row per class, in the column shape loadDbMetadata SELECTs.
   const rows = Object.entries(specs).map(([name, s]) => ({
@@ -6972,10 +6978,11 @@ function loadAdvancement(specs, pool) {
   // A manifester has no spells_per_day row, so the has-slots test plain 'any'
   // auto-picks by is false for it — as it is against the real table.
   const getSpellcastingDataAtLevel = (id) =>
-    pool.some(e => e.classId === id && e.className !== 'Psion') ? {} : null;
+    pool.some(e => e.classId === id && e.className !== 'Psion'
+                   && !noSlots.has(e.className)) ? {} : null;
   return new Function('window', 'DB', 'classPool', 'fetchClassTable',
-    'levelsUpTo', 'getSpellcastingDataAtLevel', parts.join('\n'))(
-    { DB }, DB, () => pool, () => [], levelsUpTo, getSpellcastingDataAtLevel);
+    'levelsUpTo', 'getSpellcastingDataAtLevel', 'virtualPool', parts.join('\n'))(
+    { DB }, DB, () => pool, () => [], levelsUpTo, getSpellcastingDataAtLevel, virtualPool);
 }
 
 const ONE_OF_SPECS = {
@@ -12823,8 +12830,9 @@ test('class-picker: non-class casting sources are advancement targets', (db) => 
   // psionic Mind Flayer being picked instead of its psion panel).
   assert(/function advanceTargetPool\(\) \{\s*return classPool\(\)\.filter\(e => !\(e\.classId && castsAsSpec\(e\.classId\)\)\)/.test(cp),
     'a casts-as class leaves the target pool');
-  assert((cp.match(/advanceTargetPool\(\)\.some\(e => e\.className\.toLowerCase\(\) === name\.toLowerCase\(\)\)/g) || []).length === 2,
-    'refreshAdvanceTargets keeps a virtual target (both stillExists checks use the target pool)');
+  assert(/const stillEligible = \(name, types\) => advanceTargetPool\(\)\.some\(e =>/.test(cp)
+      && (cp.match(/stillEligible\(/g) || []).length === 2,
+    'refreshAdvanceTargets keeps a virtual target (one stillEligible over the target pool, both branches)');
   assert(/refreshVirtualCasters\(\);\s*applyCrossClassCasterLevels\(\);/.test(cp),
     'refreshAllSpellTabs levels the virtual panels');
   for (const f of ['live-publish.js', 'staff-use.js']) {
@@ -12838,6 +12846,125 @@ test('class-picker: non-class casting sources are advancement targets', (db) => 
     assertEq(e.class_table.length, n, `${name} levels`);
     assertEq(e.class_table[n - 1].columns.casts_as_level, 9, `${name} manifests as psion 9 at the end`);
   }
+});
+
+// Reports rmwtpn3fr-jyd7 (advancers on non-class casting gate on casting type)
+// and rmwtq20h6-3t11 (Quall's stale Spellthief tab), 2026-11-26. The functions
+// run are lifted from class-picker.js by loadAdvancement; hand-added panels are
+// stood in as virtual pool members typed the way handAddedPanelTypes types them.
+const RQ4_SPECS = {
+  Spellthief: { entry_type: 'class', class_type: 'arcane' },
+  Wizard:     { entry_type: 'class', class_type: 'arcane' },
+  'Any PrC':    { advancement: { types: ['any'], advances_all_levels: true } },
+  'Arcane PrC': { advancement: { types: ['arcane'], advances_all_levels: true } },
+  'Divine PrC': { advancement: { types: ['divine'], advances_all_levels: true } },
+};
+const handPanel = (types) => ({ className: 'Cleric (hand-added)', classId: null, level: 0,
+  virtual: 'panel', casterType: 'spellcasting', types });
+
+test('advancement: a hand-added panel is a target only for its casting type (rmwtpn3fr-jyd7)', () => {
+  // [panel types, arcane advancer takes it, divine takes it, "any" takes it]
+  for (const [types, arcane, divine, any] of [
+      [[], false, false, true],                   // not set, nothing to infer
+      [['divine'], false, true, true],
+      [['arcane'], true, false, true],
+      [['arcane', 'divine'], true, true, true]]) { // "Arcane and divine" (Ryan: Sha'ir-like)
+    for (const [prc, want] of [['Arcane PrC', arcane], ['Divine PrC', divine], ['Any PrC', any]]) {
+      const pool = [{ className: 'Wizard', classId: 3, level: 5 }];
+      const A = loadAdvancement(RQ4_SPECS, pool, { virtualPool: [handPanel(types)] });
+      const e = addAdvancer(A, pool, prc, 2);
+      const names = A.eligibleTargetsForType(e, e.advancesTypes[0]).map(x => x.className);
+      assertEq(names.includes('Cleric (hand-added)'), want,
+        `${prc} and a panel typed ${JSON.stringify(types)}`);
+    }
+  }
+  const cp = readSource('class-picker.js');
+  assert(/const CASTING_TYPE_SETS = \{ arcane: \['arcane'\], divine: \['divine'\], both: \['arcane', 'divine'\] \};/.test(cp),
+    'the select offers arcane, divine and both');
+  assert(/const typed = handAddedPanelTypes\(p\);[\s\S]{0,200}types: typed\.types/.test(cp),
+    'virtualCasters types a hand-added panel by handAddedPanelTypes, not as arcane AND divine');
+  const sp = readSource('spells.js');
+  assert(/class="sc-casting-type"[\s\S]{0,300}data\.castingType/.test(sp),
+    'the template reads data.castingType (save-stability #3)');
+  assert(/caster\.castingType = panel\.querySelector\("\.sc-casting-type"\)/.test(sp),
+    'the collector saves it');
+});
+
+test('advancement: a re-typed panel leaves an advancer it no longer fits', () => {
+  const panel = handPanel(['divine']);
+  const pool = [{ className: 'Wizard', classId: 3, level: 5 }];
+  const A = loadAdvancement(RQ4_SPECS, pool, { virtualPool: [panel] });
+  const e = addAdvancer(A, pool, 'Divine PrC', 2);
+  A.refreshAdvanceTargets(e);
+  assertEq(e.advancesTargets.join(','), 'Cleric (hand-added)', 'the divine panel is the target');
+  panel.types = ['arcane'];
+  A.refreshAdvanceTargets(e);
+  assertEq(e.advancesTargets[0], null, 'marked arcane, the divine advancer lets it go');
+});
+
+test('advancement: the default target can cast now (rmwtq20h6-3t11, Quall)', () => {
+  // Spellthief 1 (no spells until 4th) beside a hand-added Cleric; an "any" advancer.
+  const pool = [{ className: 'Spellthief', classId: 4, level: 1 }];
+  const panel = handPanel(['divine']);
+  const A = loadAdvancement(RQ4_SPECS, pool, { noSlots: ['Spellthief'], virtualPool: [panel] });
+  assertEq(A.canCastNow(pool[0]), false, 'Spellthief 1 casts nothing yet');
+  assertEq(A.canCastNow(panel), true, 'a hand-added panel casts');
+  const e = addAdvancer(A, pool, 'Any PrC', 3);
+  A.refreshAdvanceTargets(e);
+  assert(e.perLevelChoice === true, 'two targets promote it');
+  for (const s of e.advancementSlots) {
+    assertEq(s.targets.join(','), 'Cleric (hand-added)', `L${s.prcLevel} defaults to the caster`);
+  }
+  // Preferred, not exclusive: alone, Spellthief is still an arcane advancer's target.
+  const pool2 = [{ className: 'Spellthief', classId: 4, level: 1 }];
+  const A2 = loadAdvancement(RQ4_SPECS, pool2, { noSlots: ['Spellthief'] });
+  const e2 = addAdvancer(A2, pool2, 'Arcane PrC', 3);
+  A2.refreshAdvanceTargets(e2);
+  assertEq(e2.advancesTargets.join(','), 'Spellthief', 'the only arcane class is still advanced');
+});
+
+test('advancement: promotion keeps the whole-PrC pick in every slot', () => {
+  // The pick is Spellthief (the only target); then a Wizard arrives, which the
+  // default would prefer (it casts now). Promotion must not move the advancement.
+  const pool = [{ className: 'Spellthief', classId: 4, level: 1 }];
+  const A = loadAdvancement(RQ4_SPECS, pool, { noSlots: ['Spellthief'] });
+  const e = addAdvancer(A, pool, 'Arcane PrC', 3);
+  A.refreshAdvanceTargets(e);
+  assertEq(e.advancesTargets.join(','), 'Spellthief', 'the whole PrC advances the spellthief');
+  pool.splice(0, 0, { className: 'Wizard', classId: 3, level: 5 });
+  A.refreshAdvanceTargets(e);
+  assert(e.perLevelChoice === true, 'promoted');
+  for (const s of e.advancementSlots) {
+    assertEq(s.targets.join(','), 'Spellthief', `L${s.prcLevel} keeps the player's pick`);
+  }
+});
+
+test('class-picker: hand-added target names drop the tab glyph, and saves migrate', () => {
+  const cp = readSource('class-picker.js');
+  const m = cp.match(/function cleanTargetName\(t\) \{[\s\S]*?\n  \}/);
+  assert(m, 'cleanTargetName exists');
+  const cleanTargetName = new Function(`${m[0]}; return cleanTargetName;`)();
+  assertEq(cleanTargetName('Cleric× (hand-added)'), 'Cleric (hand-added)', "Quall's saved form");
+  assertEq(cleanTargetName('Cleric (hand-added)'), 'Cleric (hand-added)', 'idempotent');
+  assertEq(cleanTargetName('Wizard'), 'Wizard', 'a class name is untouched');
+  assertEq(cleanTargetName(null), null, 'an empty slot stays empty');
+  assert(/function casterTabName\(panel\) \{[\s\S]{0,300}btn\.textContent\.replace\('×', ''\)\.trim\(\)/.test(cp),
+    'casterTabName reads the label the way the spells collector does');
+  assert(/function hydrateStub\(stub\) \{[\s\S]{0,1200}s\.targets\.map\(cleanTargetName\)/.test(cp),
+    'hydrateStub cleans saved slot targets');
+  assert(/advancesTargets\.map\(cleanTargetName\)/.test(cp), 'and classic targets');
+});
+
+test('class-picker: a class panel with no spells is retired, and loads re-derive hand-added bonuses', () => {
+  const cp = readSource('class-picker.js');
+  assert(/if \(!sc\) \{ retireClassPanelWithoutSpells\(target, effLvl\); continue; \}/.test(cp),
+    'refreshAllSpellTabs retires a class panel when the class has no spells at its effective level');
+  assert(/function retireClassPanelWithoutSpells[\s\S]{0,500}if \(!panelHoldsPlayerEntries\(p\)\)/.test(cp),
+    'only when the panel holds nothing the player made (Ryan: remove if untouched)');
+  assert(/function reconcileClassPillars\(\) \{[\s\S]*?syncHandAddedPanels\(virtualCasters\(\)\);\s*renderClassList\(\);/.test(cp),
+    'the post-load reconcile re-derives the hand-added panels and redraws the choosers');
+  assert(/function reconcileClassPillars\(\) \{[\s\S]*?retireClassPanelWithoutSpells\(target, effLvl\);[\s\S]*?\n  \}/.test(cp),
+    'and retires a stale class panel a save already holds (Quall)');
 });
 
 (async function main() {

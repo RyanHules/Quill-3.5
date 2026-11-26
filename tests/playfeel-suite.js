@@ -8364,7 +8364,9 @@
   regression('RQ38: an advancer advances a hand-added panel without rewriting its typed level', async () => {
     // Report rmwsavxgc-bw67, third source Ryan ruled in.
     await newCharacter();
-    Spells.addCaster('spellcasting', { name: 'Innate Sorcery', casterLevel: '5' });
+    // Typed arcane: since report rmwtpn3fr-jyd7 an untyped panel is no target
+    // for a typed advancer (RQ45), and Abjurant Champion advances arcane.
+    Spells.addCaster('spellcasting', { name: 'Innate Sorcery', casterLevel: '5', castingType: 'arcane' });
     await wait(150);
     await applyClass('Abjurant Champion', 2);
     const p = [...document.querySelectorAll('#spells-content [data-caster-type="spellcasting"]')]
@@ -8534,6 +8536,129 @@
     const html = Lookup.renderEntryRules(row.id, 'npc');
     expectIncludes(html, 'Turn or Rebuke Undead', 'RQ43: the cleric feature, by name');
     expectIncludes(html, 'from Cleric', 'RQ43: attributed to its class');
+  });
+
+  // ---- Report queue round 4 (2026-11-26) -------------------------------------
+  const scPanels = () => [...document.querySelectorAll('#spells-content [data-caster-type="spellcasting"]')];
+  const scPanelNamed = (n) => scPanels().find(p => p.querySelector('.caster-notes').value === n);
+  async function pickSlots(advancer, levels, value) {
+    for (const lvl of levels) {
+      const cb = [...document.querySelectorAll(
+        `.mc-advance-perlevel input[name="mc-slot-${advancer}-${lvl}"]`)].find(c => c.value === value);
+      if (!cb) throw new Error(`no ${value} option at ${advancer} L${lvl}`);
+      cb.checked = true;
+      cb.dispatchEvent(new Event('change', { bubbles: true }));
+      await wait(250);
+    }
+  }
+
+  regression('RQ44: a class panel with no spells at its effective level goes (Quall\'s Spellthief)', async () => {
+    // Report rmwtq20h6-3t11. Spellthief 1 has no spells until 4th; Walker in the
+    // Waste advances "any" casting, one level at a time.
+    await newCharacter();
+    await applyClass('Spellthief', 1);
+    Spells.addCaster('spellcasting', { name: 'Cleric', notes: 'Cleric', casterLevel: '3' });
+    await wait(150);
+    await applyClass('Walker in the Waste', 4);
+    const slots = () => ClassPicker.getState().find(e => e.className === 'Walker in the Waste')
+      .advancementSlots.map(s => s.targets.join(',')).join('|');
+    expect(slots(), 'Cleric (hand-added)|Cleric (hand-added)|Cleric (hand-added)',
+      'RQ44: the slots default to the panel that casts, not Spellthief 1');
+    expect(!!scPanelNamed('Spellthief'), false, 'RQ44: so no Spellthief tab opens');
+    await pickSlots('Walker in the Waste', [2, 3, 4], 'Spellthief');
+    expectValue(`#${scPanelNamed('Spellthief').id} .sc-caster-level`, '4',
+      'RQ44: advanced to 4, the spellthief casts and gets its tab');
+    await pickSlots('Walker in the Waste', [2, 3, 4], 'Cleric (hand-added)');
+    expect(!!scPanelNamed('Spellthief'), false,
+      'RQ44: advanced back to 1, the untouched tab goes (it used to stay at CL 4)');
+    await pickSlots('Walker in the Waste', [2, 3, 4], 'Spellthief');
+    Spells.addKnownSpell(scPanelNamed('Spellthief'), 1, 'Sleep');
+    await pickSlots('Walker in the Waste', [2, 3, 4], 'Cleric (hand-added)');
+    const kept = scPanelNamed('Spellthief');
+    expect(!!kept, true, 'RQ44: a tab holding a spell the player added stays');
+    expectIncludes(kept.querySelector('.sc-no-spells-note')?.textContent || '',
+      'no spells at its effective level', 'RQ44: and says why it has none');
+    // A save that already holds the stale tab (Quall's shape): gone on load.
+    kept.querySelectorAll('.sc-known-row').forEach(r => r.remove());
+    const blob = appCollect();
+    expect(blob.casters.some(c => c.name === 'Spellthief'), true, 'RQ44: the blob carries a stale Spellthief tab');
+    await newCharacter();
+    appLoad(blob);
+    await wait(500);
+    expect(!!scPanelNamed('Spellthief'), false, 'RQ44: loading it retires the untouched tab');
+    expect(!!scPanelNamed('Cleric'), true, 'RQ44: and keeps the hand-added Cleric');
+    await newCharacter();
+  });
+
+  regression('RQ45: a hand-added panel advances only as the casting type it is', async () => {
+    // Report rmwtpn3fr-jyd7. Ryan: infer it, else a select that can also say both.
+    await newCharacter();
+    await applyClass('Sorcerer', 4);
+    Spells.addCaster('spellcasting', { name: 'Spellcasting', casterLevel: '5' });
+    await wait(150);
+    await applyClass('Eldritch Knight', 3);          // arcane only
+    const hand = scPanels().find(p => !/sorcerer/i.test(p.querySelector('.caster-notes').value));
+    const offered = () => [...document.querySelectorAll('.mc-advance-perlevel input, .mc-advance-row option')]
+      .some(i => i.value === 'Spellcasting (hand-added)');
+    expect(hand.querySelector('.sc-casting-type-field').hidden, false, 'RQ45: the select shows on a hand-added panel');
+    expect(scPanelNamed('Sorcerer').querySelector('.sc-casting-type-field').hidden, true,
+      'RQ45: and not on a class panel');
+    expect(offered(), false, 'RQ45: unset and nothing to infer: no target for an arcane advancer');
+    const setType = async (v) => {
+      hand.querySelector('.sc-casting-type').value = v;
+      hand.querySelector('.sc-casting-type').dispatchEvent(new Event('change', { bubbles: true }));
+      await wait(300);
+    };
+    await setType('divine');
+    expect(offered(), false, 'RQ45: divine: still none');
+    await setType('both');
+    expect(offered(), true, 'RQ45: arcane and divine: offered');
+    await setType('arcane');
+    expect(offered(), true, 'RQ45: arcane: offered');
+    await pickSlots('Eldritch Knight', [2, 3], 'Spellcasting (hand-added)');
+    expect(Spells.effectiveCasterLevel(hand), 7, 'RQ45: and advanced, 5 + 2');
+    await setType('divine');
+    expect(Spells.effectiveCasterLevel(hand), 5, 'RQ45: re-typed divine, the arcane advancer lets it go');
+    // A panel named for a class infers its type and says so.
+    Spells.addCaster('spellcasting', { name: 'Cleric', notes: 'Cleric', casterLevel: '3' });
+    await wait(150);
+    const cler = scPanelNamed('Cleric');
+    cler.querySelector('.sc-casting-type').dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(300);
+    expectIncludes(cler.querySelector('.sc-casting-type option[value=""]').textContent, 'Inferred: Divine',
+      'RQ45: a panel named Cleric is read as divine');
+  });
+
+  regression('RQ46: a hand-added panel keeps its advancer and its type through save and load', async () => {
+    // Found beside rmwtq20h6-3t11: after a load the hand-added panel lost its
+    // advancer bonus (the class hook runs before the panels exist), and saves
+    // held the tab's close glyph in the target name ("Cleric× (hand-added)").
+    await newCharacter();
+    await applyClass('Spellthief', 1);
+    Spells.addCaster('spellcasting', { name: 'Cleric', notes: 'Cleric', casterLevel: '3', castingType: 'both' });
+    await wait(150);
+    await applyClass('Walker in the Waste', 4);
+    const blob = appCollect();
+    expect(blob.casters.find(c => c.name === 'Cleric').castingType, 'both', 'RQ46: the type is saved');
+    await newCharacter();
+    appLoad(blob);
+    await wait(600);
+    const p = scPanelNamed('Cleric');
+    expectValue(`#${p.id} .sc-casting-type`, 'both', 'RQ46: and restored');
+    expect(Spells.effectiveCasterLevel(p), 6, 'RQ46: the +3 survives the load');
+    expect(!!document.querySelector('.mc-advance-perlevel input[value="Cleric (hand-added)"]:checked'), true,
+      'RQ46: and the chooser shows it picked');
+    const legacy = JSON.parse(JSON.stringify(blob));
+    legacy._multiclass.find(e => e.className === 'Walker in the Waste').advancementSlots
+      .forEach(s => { s.targets = ['Cleric× (hand-added)']; });
+    await newCharacter();
+    appLoad(legacy);
+    await wait(600);
+    expect(Spells.effectiveCasterLevel(scPanelNamed('Cleric')), 6,
+      'RQ46: a save holding the glyphed name still advances the panel');
+    expect(appCollect()._multiclass.find(e => e.className === 'Walker in the Waste')
+      .advancementSlots[0].targets[0], 'Cleric (hand-added)', 'RQ46: and saves it clean');
+    await newCharacter();
   });
 
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {

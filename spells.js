@@ -496,6 +496,14 @@ const Spells = (function () {
             <label>Bonus Spell Ability <span style="opacity:.6;font-weight:normal">(if different)</span></label>
             <select class="sc-bonus-ability">${buildAbilityOptions(data.bonusAbility || "", true)}</select>
           </div>
+          <!-- Hand-added panels only (class-picker shows it): which advancers may
+               pick this panel. Unset falls back to what the panel's class name
+               says; "both" is for casting granted as two lists at once. -->
+          <div class="field sc-casting-type-field" hidden
+               title="Which prestige classes can advance this tab: an arcane advancer takes an arcane tab, a divine one a divine tab. Left unset, the sheet reads it from the class this tab follows or is named for, and typed advancers skip a tab it cannot read.">
+            <label>Casting Type</label>
+            <select class="sc-casting-type">${[["", "— not set —"], ["arcane", "Arcane"], ["divine", "Divine"], ["both", "Arcane and divine"]].map(([v, l]) => `<option value="${v}"${(data.castingType || "") === v ? " selected" : ""}>${l}</option>`).join("")}</select>
+          </div>
           <div class="field"><label>Arcane Spell Failure %</label><span class="sc-spell-fail calc-field">0%</span></div>
           <!-- Derived, from shaped soulmelds (and later, anything else that
                grants them). Chips rather than fields because the sheet is
@@ -3131,6 +3139,9 @@ const Spells = (function () {
         // Shaman). Empty string means "use the main spellcasting
         // ability" (the common case); see recalc().
         caster.bonusAbility = panel.querySelector(".sc-bonus-ability")?.value || "";
+        // Hand-added panels' Casting Type (class-picker's handAddedPanelTypes).
+        // Empty = not set; read back by the template as data.castingType.
+        caster.castingType = panel.querySelector(".sc-casting-type")?.value || "";
         // Sha'ir retrieval calculator knobs (shair-retrieval.js), read back
         // from panel._casterData when the panel is rebuilt.
         const shr = panel.querySelector(".shair-retrieval");

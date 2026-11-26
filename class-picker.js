@@ -996,6 +996,14 @@
     document.addEventListener('build-timeline-changed',
       reconcileCurrentClassSkills);
 
+    // A hand-added panel's Casting Type decides which advancers may pick it
+    // (handAddedPanelTypes), so a change re-runs the targets and the choosers.
+    document.addEventListener('change', (ev) => {
+      if (!(ev.target instanceof Element) || !ev.target.matches('.sc-casting-type')) return;
+      refreshAllSpellTabs();
+      renderClassList();
+    });
+
     // 4. Apply button writes calculated values into the sheet.
     applyBtn.addEventListener('click', () => {
       applyToSheet(classInput.value, levelInput.value, infoPanel);
@@ -2280,10 +2288,46 @@
     return id;
   }
   const titleClass = (s) => String(s || '').replace(/\b\w/g, c => c.toUpperCase());
+  // The tab's label. The button carries its close glyph in a child span, so its
+  // whole text is "Cleric×"; read it the way spells.js's collector does. Before
+  // 2026-11-26 the glyph went into the advancer target ("Cleric× (hand-added)")
+  // and into saves (Quall's); hydrateStub cleans those (cleanTargetName).
   function casterTabName(panel) {
     const idx = panel.id.replace(/^caster-/, '');
     const btn = document.querySelector(`#spells-tab-bar .inner-tab[data-caster-idx="${idx}"]`);
-    return btn ? btn.textContent.trim() : '';
+    return btn ? btn.textContent.replace('×', '').trim() : '';
+  }
+  function cleanTargetName(t) {
+    return typeof t === 'string' ? t.replace(/\s*×\s*(?=\(hand-added\)$)/, ' ') : t;
+  }
+  // The Casting Type a hand-added spellcasting panel advances as (report
+  // rmwtpn3fr-jyd7, 2026-11-26: "advancers applying to non-class sources of
+  // casting should still gate on casting type"). It used to be arcane AND divine
+  // whatever the panel was, so an arcane-only advancer could pick a hand-added
+  // Cleric. Ryan's ruling: infer it, else a select, and the select can say both
+  // ("in case something is granting sha'ir casting or something similarly
+  // weird"). The player's select wins; else the class the panel follows or is
+  // named for; else unset, which a typed advancer skips and an "any" one takes.
+  const CASTING_TYPE_SETS = { arcane: ['arcane'], divine: ['divine'], both: ['arcane', 'divine'] };
+  function inferredPanelTypes(p) {
+    const names = [p.querySelector('.caster-follow-class')?.value || '',
+                   casterTabName(p), (p.querySelector('.caster-notes')?.value || '').trim()];
+    for (const n of names) {
+      if (!n) continue;
+      const t = getClassType(n) ?? getClassType(titleClass(n));
+      const ts = (t == null ? [] : (Array.isArray(t) ? t : [t]))
+        .filter(x => x === 'arcane' || x === 'divine');
+      if (ts.length) return { types: ts, from: n };
+    }
+    return null;
+  }
+  function handAddedPanelTypes(p) {
+    if (p.dataset.casterType === 'psionics') return { types: ['psionic'], how: 'psionic' };
+    const v = p.querySelector('.sc-casting-type')?.value || '';
+    if (CASTING_TYPE_SETS[v]) return { types: CASTING_TYPE_SETS[v].slice(), how: 'set' };
+    const inf = inferredPanelTypes(p);
+    if (inf) return { types: inf.types, how: 'inferred', from: inf.from };
+    return { types: [], how: 'unset' };
   }
   // Every non-class casting source, BEFORE stacking sources fold away.
   function castingSources() {
@@ -2338,9 +2382,10 @@
       const tab = casterTabName(p);
       if (!tab) continue;
       const type = p.dataset.casterType;
+      const typed = handAddedPanelTypes(p);
       kept.push({ className: `${tab} (hand-added)`, classId: null, level: 0, virtual: 'panel',
-                  casterType: type, panel: p,
-                  types: type === 'psionics' ? ['psionic'] : ['arcane', 'divine'] });
+                  casterType: type, panel: p, types: typed.types, typedHow: typed.how,
+                  typedFrom: typed.from || null });
     }
     return kept;
   }
@@ -2378,26 +2423,10 @@
         Spells.removeCaster(p.id.replace(/^caster-/, ''));
       }
     }
+    syncHandAddedPanels(virt);
     for (const v of virt) {
+      if (v.virtual === 'panel') continue;
       const eff = effectiveSpellLevel(v);
-      if (v.virtual === 'panel') {
-        const bonus = eff - v.level;
-        const sel = v.casterType === 'psionics' ? '.psi-manifester-level' : '.sc-caster-level';
-        const input = v.panel.querySelector(sel);
-        if (bonus) v.panel.dataset.advBonus = String(bonus);
-        else delete v.panel.dataset.advBonus;
-        let note = v.panel.querySelector('.adv-cl-bonus');
-        if (input && bonus && !note) {
-          note = document.createElement('span');
-          note.className = 'adv-cl-bonus derived-note';
-          input.insertAdjacentElement('afterend', note);
-        }
-        if (note) {
-          note.hidden = !bonus;
-          note.textContent = bonus ? `+${bonus} from advancing class levels` : '';
-        }
-        continue;
-      }
       if (!v.classId) continue;
       const panel = ensureCasterTab(v.className, eff, v.classId);
       if (v.virtual === 'monster' && panel && !panel.dataset.fromRace) {
@@ -2410,6 +2439,50 @@
         makeClassFieldSetter(pp, v.className)('.psi-manifester-level', String(eff));
         populatePsionicPanelCounts(pp, v.className, eff, v.classId);
       }
+    }
+  }
+
+  // Hand-added panels: the advancer bonus (kept OFF the typed base, as
+  // data-adv-bonus + a note) and the Casting Type select, shown on hand-added
+  // spellcasting panels only. Its first option says what was inferred, so an
+  // unset select still tells the player what the advancers see.
+  //
+  // Also run after a load (reconcileClassPillars): the class hook restores the
+  // advancers before Spells.loadData creates the panels, so a loaded hand-added
+  // panel lost its bonus until the next class change (found 2026-11-26 with
+  // Quall's shape: Walker in the Waste into a hand-added Cleric read CL 3, not 6).
+  function syncHandAddedPanels(virt) {
+    const hand = new Set();
+    for (const v of virt) {
+      if (v.virtual !== 'panel') continue;
+      hand.add(v.panel);
+      const eff = effectiveSpellLevel(v);
+      const bonus = eff - v.level;
+      const sel = v.casterType === 'psionics' ? '.psi-manifester-level' : '.sc-caster-level';
+      const input = v.panel.querySelector(sel);
+      if (bonus) v.panel.dataset.advBonus = String(bonus);
+      else delete v.panel.dataset.advBonus;
+      let note = v.panel.querySelector('.adv-cl-bonus');
+      if (input && bonus && !note) {
+        note = document.createElement('span');
+        note.className = 'adv-cl-bonus derived-note';
+        input.insertAdjacentElement('afterend', note);
+      }
+      if (note) {
+        note.hidden = !bonus;
+        note.textContent = bonus ? `+${bonus} from advancing class levels` : '';
+      }
+    }
+    for (const p of document.querySelectorAll('#spells-content [data-caster-type="spellcasting"]')) {
+      const field = p.querySelector('.sc-casting-type-field');
+      if (!field) continue;
+      field.hidden = !hand.has(p);
+      const first = p.querySelector('.sc-casting-type option[value=""]');
+      if (!first || field.hidden) continue;
+      const inf = inferredPanelTypes(p);
+      first.textContent = inf
+        ? `Inferred: ${inf.types.map(titleClass).join(' and ')} (${inf.from})`
+        : '— not set —';
     }
   }
 
@@ -2559,8 +2632,12 @@
   // target must replace the slot's arcane pick and leave its divine one
   // alone. Without that, picking Sorcerer would silently drop the Cleric.
   function renderChoiceSlot(rowEl, adv, slot, candidates, forType) {
+    // Read the pool member's types, so a hand-added target keeps its type
+    // (getClassType("Cleric (hand-added)") is null, and picking a new divine
+    // target then left the hand-added divine one in the slot as well).
     const typeOf = (name) => {
-      const t = getClassType(name);
+      const e = advanceTargetPool().find(x => x.className === name);
+      const t = e ? targetTypes(e) : getClassType(name);
       return Array.isArray(t) ? t : [t];
     };
     for (const cand of candidates) {
@@ -3033,6 +3110,20 @@
   // as `_unhydrated` so save round-trips it forward), and the normal
   // name+source-resolved class. Used for BOTH sides.
   function hydrateStub(stub) {
+    // Advancer targets saved with the tab's close glyph ("Cleric× (hand-added)",
+    // see casterTabName) are named the way the pool names them now. A copy, so
+    // the save object itself is left as it was handed in.
+    if (stub && (Array.isArray(stub.advancesTargets) || Array.isArray(stub.advancementSlots))) {
+      stub = Object.assign({}, stub);
+      if (Array.isArray(stub.advancesTargets)) {
+        stub.advancesTargets = stub.advancesTargets.map(cleanTargetName);
+      }
+      if (Array.isArray(stub.advancementSlots)) {
+        stub.advancementSlots = stub.advancementSlots.map(s =>
+          (s && Array.isArray(s.targets))
+            ? Object.assign({}, s, { targets: s.targets.map(cleanTargetName) }) : s);
+      }
+    }
     // Synthetic racial-HD rows (creature-as-race) carry their own prog and
     // have no DB class — reconstruct directly, before any DB lookup.
     if (stub.racialHD) {
@@ -4075,10 +4166,22 @@
   // Pick the first matching class in pickedClasses for an advancer's
   // target type. 'any' matches the first class with spellcasting at
   // its native level (regardless of type).
+  // Does a target cast at its own level now? A class with spell slots at its
+  // class level (Spellthief 1 has none until 4th), a manifester, or casting that
+  // is not a class. Advancer defaults prefer these (report rmwtq20h6-3t11).
+  function canCastNow(e) {
+    if (e.virtual) return true;
+    if (!e.classId) return false;
+    if ((targetTypes(e) || []).includes('psionic')) return true;
+    return !!getSpellcastingDataAtLevel(e.classId, e.level);
+  }
   function pickAdvanceTarget(typeStr, advancerEntry) {
     // Union — target either side, and the non-class casting sources after the
-    // classes (a real class is the default pick when both exist).
-    for (const e of advanceTargetPool()) {
+    // classes (a real class is the default pick when both exist). Targets that
+    // cast now come first (canCastNow); the sort is stable.
+    const pool = advanceTargetPool().map((e, i) => ({ e, i, now: canCastNow(e) ? 0 : 1 }))
+      .sort((a, b) => a.now - b.now || a.i - b.i).map(x => x.e);
+    for (const e of pool) {
       if (e === advancerEntry) continue;
       if (!e.classId && !e.virtual) continue;
       // A one-of advancer is 'any' restricted by TYPE, so it takes the type
@@ -4117,7 +4220,14 @@
       if (!ts) return false;
       // 'any' matches anything; specific type must be in the class's type list.
       return types.some(want => advanceTypeMatches(entry, want, ts));
-    });
+    })
+    // Default to a target that can cast NOW (report rmwtq20h6-3t11): Quall's
+    // Walker in the Waste seeded Spellthief 1, which has no spells until 4th,
+    // over a hand-added Cleric that casts. Still eligible, just not the default.
+    // A stable sort, so the order among casters (classes before virtual) holds.
+      .map((e, i) => ({ e, i, now: canCastNow(e) ? 0 : 1 }))
+      .sort((a, b) => a.now - b.now || a.i - b.i)
+      .map(x => x.e);
     // Pick a default target per CHOICE slot. For UM-style PrCs with
     // requiresStyles=['prepared','spontaneous'] and allowsMultiAdvance,
     // we default to advancing BOTH at each level (i.e. one prepared +
@@ -4138,8 +4248,9 @@
       for (const want of types) {
         const match = eligible.find(e => {
           if (defaultChoiceTargets.includes(e.className)) return false;
-          const t = getClassType(e.className);
-          const ts = Array.isArray(t) ? t : [t];
+          // targetTypes, not getClassType(name): a hand-added panel's type lives
+          // on the pool member, and its "X (hand-added)" name is no class.
+          const ts = targetTypes(e) || [];
           return advanceTypeMatches(entry, want, ts);
         });
         if (match) defaultChoiceTargets.push(match.className);
@@ -4275,6 +4386,15 @@
     entry.perLevelChoice = true;
     entry.perLevelAuto = true;      // promoted here, not declared in the spec
     seedAdvancementSlots(entry);
+    // The whole-PrC pick the player had becomes every slot's pick. Seeding
+    // alone took the defaults, so a second target appearing (a new class, or a
+    // hand-added panel once it exists after a load) moved the advancement.
+    const carried = (entry.advancesTargets || []).filter(Boolean);
+    if (carried.length) {
+      for (const s of entry.advancementSlots || []) {
+        if (s.kind === 'choice') s.targets = carried.slice();
+      }
+    }
     return true;
   }
 
@@ -4296,25 +4416,28 @@
     // Per-level entries manage their own slots via seedAdvancementSlots
     // and the UI. Refresh slot targets here too so removed classes drop
     // out and new candidates can be auto-picked.
+    // A kept target must still be in the pool (virtual casters included) AND
+    // still be of a type this advancer takes: a hand-added panel can be
+    // re-typed (its Casting Type select), and a divine advancer must then let
+    // go of a panel now marked arcane.
+    const stillEligible = (name, types) => advanceTargetPool().some(e =>
+      e.className.toLowerCase() === name.toLowerCase()
+      && types.some(want => advanceTypeMatches(entry, want, targetTypes(e) || [])));
     if (entry.perLevelChoice) {
-      // The same pool targets are picked from, virtual casters included.
-      const stillExists = (name) =>
-        advanceTargetPool().some(e => e.className.toLowerCase() === name.toLowerCase());
       for (const slot of (entry.advancementSlots || [])) {
-        slot.targets = (slot.targets || []).filter(t => t && stillExists(t));
+        slot.targets = (slot.targets || [])
+          .filter(t => t && stillEligible(t, entry.advancesTypes));
       }
       // Re-seed any slots emptied by class removal.
       seedAdvancementSlots(entry);
       return;
     }
-    const stillExists = (name) =>
-      advanceTargetPool().some(e => e.className.toLowerCase() === name.toLowerCase());
     const oldTargets = entry.advancesTargets || [];
     const next = [];
     for (let i = 0; i < entry.advancesTypes.length; i++) {
       const t = entry.advancesTypes[i];
       const old = oldTargets[i];
-      if (old && stillExists(old)) {
+      if (old && stillEligible(old, [t])) {
         next.push(old);
         continue;
       }
@@ -4617,9 +4740,10 @@
       if (!target.classId) continue;
       const effLvl = effectiveSpellLevel(target);
       const sc = getSpellcastingDataAtLevel(target.classId, effLvl);
-      if (!sc) continue;
+      if (!sc) { retireClassPanelWithoutSpells(target, effLvl); continue; }
       const offset = getSpellLevelOffset(target.className, sc.spd.length);
-      upsertSpellcastingPanel(target.className, effLvl, sc, offset);
+      const panel = upsertSpellcastingPanel(target.className, effLvl, sc, offset);
+      panel?.querySelector('.sc-no-spells-note')?.remove();
     }
     // Refresh each applied ToB base class's maneuver panel IL.
     refreshAllManeuverTabs();
@@ -4652,6 +4776,48 @@
     // Casting that is not a class (monster-class casts-as, racial, hand-added).
     refreshVirtualCasters();
     applyCrossClassCasterLevels();
+  }
+
+  // A class's own spellcasting panel once the class has NO spells at its
+  // effective level (report rmwtq20h6-3t11, Quall: an advancer gave Spellthief 1
+  // a panel at CL 4, the player moved the advancement elsewhere, and the panel
+  // stayed at CL 4 forever, since nothing ever looked at it again). Ryan's
+  // ruling (2026-11-26): remove it if untouched; if it holds what the player
+  // typed, keep it and say why it has no spells. Removing is what removeClass
+  // does with the same panel, so an untouched one loses nothing.
+  function retireClassPanelWithoutSpells(target, effLvl) {
+    const p = findExistingCasterPanel('spellcasting', target.className);
+    if (!p || p.dataset.fromRace || p.dataset.fromCastsAs) return;
+    if (getClassType(target.className) == null) return;   // not a casting class
+    if (!panelHoldsPlayerEntries(p)) {
+      if (typeof Spells?.removeCaster === 'function') {
+        Spells.removeCaster(p.id.replace(/^caster-/, ''));
+      }
+      return;
+    }
+    let note = p.querySelector('.sc-no-spells-note');
+    if (!note) {
+      note = document.createElement('div');
+      note.className = 'sc-no-spells-note derived-note';
+      const anchor = p.querySelector('.spell-header');
+      if (anchor) anchor.insertAdjacentElement('beforebegin', note);
+      else p.prepend(note);
+    }
+    note.textContent = `${target.className} has no spells at its effective level `
+      + `(${effLvl}); this tab is kept because it holds entries you made.`;
+  }
+  // What a player puts in a spellcasting panel: spells known (not a class's
+  // granted freebies), prepared spells, extra slots, uses, domains, conditional
+  // notes. The per-day / known COUNTS and bonus slots are derived, never this.
+  function panelHoldsPlayerEntries(p) {
+    const has = (sel, test) => [...p.querySelectorAll(sel)].some(test);
+    return has('.sc-known-row', r => r.dataset.freebie !== '1'
+                 && (r.querySelector('.sc-known-name')?.value || '').trim())
+      || has('.sc-prepared-row', r => !!r.dataset.base)
+      || has('.sc-extra', i => (parseInt(i.value, 10) || 0) > 0)
+      || has('.sc-used', i => (parseInt(i.value, 10) || 0) > 0)
+      || has('.sc-domain-name', i => !!(i.value || '').trim())
+      || !!(p.querySelector('.sc-conditional')?.value || '').trim();
   }
 
   // The cross-class caster-level overrides, for all six rule-bearing PrCs.
@@ -5156,6 +5322,23 @@
     // It writes `.sc-caster-level` ONLY — never the per-day slot counts the
     // "does NOT touch the spellcasting slot panels" rule above is protecting.
     applyCrossClassCasterLevels();
+    // Hand-added panels exist only now: their advancer bonus and Casting Type
+    // select (syncHandAddedPanels writes data-adv-bonus and the note, nothing
+    // the player owns), and the class list, whose per-level chooser was drawn
+    // before the panels existed and so could not show them as targets.
+    syncHandAddedPanels(virtualCasters());
+    renderClassList();
+    // A save can already hold a class panel with no spells at the class's
+    // effective level (Quall's Spellthief at CL 4, report rmwtq20h6-3t11).
+    // Retire it here too, or it stays until the next class change. Removes
+    // only a panel holding nothing the player made; writes no counts.
+    for (const target of classPool()) {
+      if (!target.classId) continue;
+      const effLvl = effectiveSpellLevel(target);
+      if (!getSpellcastingDataAtLevel(target.classId, effLvl)) {
+        retireClassPanelWithoutSpells(target, effLvl);
+      }
+    }
   }
 
   // Strip parser-leaked sample character names (e.g. "Krusk", "Alhandra")

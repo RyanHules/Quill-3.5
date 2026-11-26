@@ -533,6 +533,9 @@ textarea {
   color: var(--calc-text);
 }
 .derived-note[hidden] { display: none; }
+/* `.field` is display:flex, which beats the browser's own [hidden] rule. */
+.sc-casting-type-field[hidden] { display: none; }
+.sc-no-spells-note { margin: 0.3rem 0; }
 
 /* === Senses block === */
 .senses-list { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.5rem; }
