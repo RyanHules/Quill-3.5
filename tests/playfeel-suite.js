@@ -8887,6 +8887,51 @@
     await newCharacter();
   });
 
+  regression('RQ55: the lookup docks beside the sheet, and the sheet stays usable', async () => {
+    // Report rmwvflvo4-58xe. The player's own dock preference is put back after.
+    const saved = localStorage.getItem('dnd35-lookup-dock');
+    localStorage.removeItem('dnd35-lookup-dock');
+    try {
+      await newCharacter();
+      $('#lookup-trigger-btn').click();
+      await wait(150);
+      const m = $('#lookup-modal');
+      if (m.classList.contains('docked')) m.querySelector('.lookup-dock').click();
+      expect(getComputedStyle(m.querySelector('.lookup-backdrop')).display !== 'none', true,
+        'RQ55: an overlay by default');
+      m.querySelector('.lookup-dock').click();
+      await wait(100);
+      expect(getComputedStyle(m.querySelector('.lookup-backdrop')).display, 'none', 'RQ55: docked, no backdrop');
+      const w = Math.round(m.getBoundingClientRect().width);
+      expect(getComputedStyle(document.body).marginRight, `${w}px`, 'RQ55: the sheet makes room for the panel');
+      const tab = $('.tab[data-tab="tab-skills"]');
+      const tb = tab.getBoundingClientRect();
+      expect(document.elementFromPoint(tb.x + tb.width / 2, tb.y + tb.height / 2) === tab, true,
+        'RQ55: a sheet tab is not covered');
+      tab.click();
+      await wait(100);
+      expect($('.tab.active').dataset.tab, 'tab-skills', 'RQ55: switching tabs works');
+      expect(m.style.display !== 'none', true, 'RQ55: and the lookup stays open');
+      // Ctrl+K from the sheet comes back to the search rather than closing it.
+      tab.focus();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
+      await wait(50);
+      expect(document.activeElement, $('#lookup-input'), 'RQ55: Ctrl+K focuses the docked search');
+      expect(m.style.display !== 'none', true, 'RQ55: without closing it');
+      m.querySelector('.lookup-close').click();
+      expect(getComputedStyle(document.body).marginRight, '0px', 'RQ55: closed, the sheet takes the width back');
+      $('#lookup-trigger-btn').click();
+      await wait(100);
+      expect(m.classList.contains('docked'), true, 'RQ55: the dock is remembered');
+      m.querySelector('.lookup-dock').click();
+      m.querySelector('.lookup-close').click();
+      $('.tab[data-tab="tab-character"]').click();
+    } finally {
+      if (saved === null) localStorage.removeItem('dnd35-lookup-dock');
+      else localStorage.setItem('dnd35-lookup-dock', saved);
+    }
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

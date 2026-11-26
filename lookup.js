@@ -126,9 +126,12 @@
           <input id="lookup-input" type="text" autocomplete="off"
                  spellcheck="false"
                  placeholder="Search anything — feat, spell, rule, item, tag:metamagic, @source:DMG …">
+          <button type="button" class="lookup-dock" aria-pressed="false"
+                  title="Dock beside the sheet: keep the lookup open while you use the sheet and switch tabs">⇥</button>
           <button type="button" class="lookup-close" data-close="1"
                   aria-label="Close (Esc)">×</button>
         </div>
+        <div class="lookup-dock-resizer" title="Drag to resize" aria-hidden="true"></div>
         <div class="lookup-chips" id="lookup-chips">
           <!-- Phase 2 will populate type-filter chips here -->
         </div>
@@ -166,7 +169,81 @@
 
     inputEl.addEventListener('input', onInput);
     inputEl.addEventListener('keydown', onInputKey);
+    wireDock();
     return modalEl;
+  }
+
+  // ---- Docked (split view) ------------------------------------------------
+  //
+  // Report rmwvflvo4-58xe (2026-11-26): "use the universal lookup in a split
+  // view rather than an overlay, so you can interact with the sheet (including
+  // switching between tabs) without closing the lookup". Docked, the card is a
+  // panel on the right, there is no backdrop, and the sheet reflows into the
+  // space left of it (body margin: the header and tab bar are sticky, in flow,
+  // so they narrow with it). The width drags from the panel's left edge.
+  //
+  // A per-browser preference in localStorage, like the theme, and never in a
+  // save: it is how this screen is laid out, not part of the character.
+  const DOCK_KEY = 'dnd35-lookup-dock';
+  const DOCK_MIN = 320;
+  const DOCK_DEFAULT = 460;
+  function loadDockPrefs() {
+    try {
+      const p = JSON.parse(localStorage.getItem(DOCK_KEY) || '{}');
+      return { docked: !!p.docked, width: Number(p.width) || DOCK_DEFAULT };
+    } catch (e) { return { docked: false, width: DOCK_DEFAULT }; }
+  }
+  let dock = loadDockPrefs();
+  function saveDockPrefs() {
+    try { localStorage.setItem(DOCK_KEY, JSON.stringify(dock)); } catch (e) { /* private mode */ }
+  }
+  function dockWidth() {
+    return Math.round(Math.max(DOCK_MIN, Math.min(dock.width, window.innerWidth * 0.7)));
+  }
+  const isOpen = () => !!modalEl && modalEl.style.display !== 'none';
+  function applyDock() {
+    if (!modalEl) return;
+    const on = dock.docked;
+    modalEl.classList.toggle('docked', on);
+    modalEl.setAttribute('aria-modal', on ? 'false' : 'true');
+    const btn = modalEl.querySelector('.lookup-dock');
+    if (btn) {
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btn.textContent = on ? '⇤' : '⇥';
+      btn.title = on ? 'Undock: back to an overlay'
+        : 'Dock beside the sheet: keep the lookup open while you use the sheet and switch tabs';
+    }
+    document.documentElement.style.setProperty('--lookup-dock-w', `${dockWidth()}px`);
+    document.body.classList.toggle('lookup-docked', on && isOpen());
+  }
+  function wireDock() {
+    modalEl.querySelector('.lookup-dock').addEventListener('click', () => {
+      dock.docked = !dock.docked;
+      saveDockPrefs();
+      applyDock();
+      inputEl.focus();
+    });
+    const grip = modalEl.querySelector('.lookup-dock-resizer');
+    grip.addEventListener('pointerdown', (ev) => {
+      if (!dock.docked) return;
+      ev.preventDefault();
+      grip.setPointerCapture(ev.pointerId);
+      const move = (e) => {
+        dock.width = window.innerWidth - e.clientX;
+        document.documentElement.style.setProperty('--lookup-dock-w', `${dockWidth()}px`);
+      };
+      const up = () => {
+        dock.width = dockWidth();
+        saveDockPrefs();
+        grip.removeEventListener('pointermove', move);
+        grip.removeEventListener('pointerup', up);
+        grip.removeEventListener('pointercancel', up);
+      };
+      grip.addEventListener('pointermove', move);
+      grip.addEventListener('pointerup', up);
+      grip.addEventListener('pointercancel', up);
+    });
+    window.addEventListener('resize', () => { if (dock.docked) applyDock(); });
   }
 
   function ensureTriggerButton() {
@@ -197,6 +274,7 @@
   function open() {
     ensureModal();
     modalEl.style.display = '';
+    applyDock();
     // Defer focus until the browser has painted so the input is
     // actually focusable (Firefox quirk with display toggling).
     requestAnimationFrame(() => inputEl.focus());
@@ -207,6 +285,7 @@
   function close() {
     if (!modalEl) return;
     modalEl.style.display = 'none';
+    document.body.classList.remove('lookup-docked');
     // Return focus to whatever opened the modal — best-effort by
     // re-clicking the originating element isn't possible, so we just
     // blur our own input.
@@ -215,6 +294,12 @@
 
   function toggle() {
     if (!modalEl || modalEl.style.display === 'none') open();
+    // Docked, the sheet stays usable beside it: Ctrl+K from the sheet comes
+    // back to the search instead of closing the panel.
+    else if (dock.docked && !modalEl.contains(document.activeElement)) {
+      inputEl.focus();
+      inputEl.select();
+    }
     else close();
   }
 

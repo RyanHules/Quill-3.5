@@ -13095,6 +13095,31 @@ test('special-ability-picker: creature abilities and class features, by printing
   assertGE(evasion, 15, 'Evasion has many class printings');
 });
 
+// Report rmwvflvo4-58xe (the lookup docked beside the sheet), 2026-11-26.
+test('lookup: docks beside the sheet; the dock is a browser preference, never a save', () => {
+  const lk = readSource('lookup.js');
+  assert(/const DOCK_KEY = 'dnd35-lookup-dock';/.test(lk), 'the preference has its own localStorage key');
+  assert(/document\.body\.classList\.toggle\('lookup-docked', on && isOpen\(\)\)/.test(lk)
+      && /function close\(\) \{[\s\S]{0,200}document\.body\.classList\.remove\('lookup-docked'\)/.test(lk),
+    'the sheet reflows only while the docked panel is open');
+  assert(/else if \(dock\.docked && !modalEl\.contains\(document\.activeElement\)\) \{/.test(lk),
+    'Ctrl+K from the sheet returns to a docked search instead of closing it');
+  const css = readSource('styles.css');
+  assert(/\.lookup-modal\.docked \.lookup-backdrop \{ display: none; \}/.test(css), 'no backdrop when docked');
+  assert(/body\.lookup-docked \{ margin-right: var\(--lookup-dock-w/.test(css), 'the sheet makes room');
+  const offenders = [];
+  for (const f of fs.readdirSync(ROOT).filter(f => f.endsWith('.js'))) {
+    if (f === 'lookup.js') continue;
+    if (readSource(f).includes('dnd35-lookup-dock')) offenders.push(f);
+  }
+  assert(offenders.length === 0, 'the dock key leaked outside lookup.js: ' + offenders.join(', '));
+  let at = 0;
+  while ((at = lk.indexOf('function collectData(', at)) >= 0) {
+    assert(!/dock/i.test(extractFunctionBody(lk.slice(at), 'collectData') || ''), 'a lookup collector reads the dock');
+    at += 1;
+  }
+});
+
 (async function main() {
   let db;
   try {
