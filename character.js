@@ -901,7 +901,17 @@ const Character = (function () {
       grappleMeldEl.textContent = fmt(grappleMeld);
       grappleMeldEl.title = grappleMeldSum.froms.join(", ");
     }
-    $("#grapple-total").textContent = fmt(bab1 + strMod + grappleSize + grappleFeat + grappleMeld + expr($("#grapple-misc").value));
+    // Worn magic items (report rmwvczl2a-4w47): typed, stacked by the shared
+    // engine (Equipment.getActiveGrappleBonus), its own box for the same
+    // reconcile-by-eye reason as Soulmeld.
+    const grappleItemSum = bonuses.grappleItem || { amount: 0, sources: [] };
+    const grappleItem = grappleItemSum.amount || 0;
+    const grappleItemEl = $("#grapple-item");
+    if (grappleItemEl) {
+      grappleItemEl.textContent = fmt(grappleItem);
+      grappleItemEl.title = (grappleItemSum.sources || []).join(", ");
+    }
+    $("#grapple-total").textContent = fmt(bab1 + strMod + grappleSize + grappleFeat + grappleMeld + grappleItem + expr($("#grapple-misc").value));
 
     // Per-attack bonus calculators. The size modifier to attack rolls is the
     // same value as the size modifier to AC (sizeData.acMod) in 3.5. Each

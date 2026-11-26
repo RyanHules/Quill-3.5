@@ -13000,6 +13000,41 @@ test('typing: autoExpand holds the page height while it measures (rmwvals5l-7nt5
     'the parent is held at its height BEFORE the collapse and released after the new height is set');
 });
 
+// Reports rmwtpoq5z-igax (grapple switcher layout), rmwvczl2a-4w47 (grapple
+// bonuses from items), rmwv5hdb4-1s1g (arcane sight), 2026-11-26.
+test('grapple: the ability switcher sits on the Misc Mod line, not in the Ability cell', () => {
+  const html = readSource('index.html');
+  const row = html.match(/<div class="grapple-row">[\s\S]*?\n          <\/div>/);
+  assert(row, 'the grapple row exists');
+  const r = row[0];
+  const abilityCell = r.match(/<div class="field"[^>]*><label>Ability<\/label>[\s\S]*?<\/div>/);
+  assert(abilityCell && !/grapple-abil-terms|<select/.test(abilityCell[0]),
+    'the Ability cell holds only its value');
+  const at = (s) => r.indexOf(s);
+  assert(at('grapple-size') < at('grapple-break') && at('grapple-break') < at('grapple-feat'),
+    'a line break after Size Mod');
+  assert(at('grapple-misc') < at('grapple-abil-terms'), 'the switcher follows Misc Mod on its line');
+  assert(at('grapple-meld') < at('grapple-item') && at('grapple-item') < at('grapple-misc'),
+    'the Item box sits with the other bonuses');
+});
+
+test('grapple: worn items add a typed grapple bonus (rmwvczl2a-4w47)', () => {
+  const eq = readSource('equipment.js');
+  assert(/class="mi-grapple-toggle" \$\{data\.hasGrappleBonus \? "checked" : ""\}/.test(eq)
+      && /data\.grappleBonus && data\.grappleBonus\.amount/.test(eq)
+      && /data\.grappleBonus && data\.grappleBonus\.type/.test(eq),
+    'the template reads hasGrappleBonus / grappleBonus back (save-stability #3)');
+  assert(/item\.hasGrappleBonus = entry\.querySelector\("\.mi-grapple-toggle"\)/.test(eq)
+      && /item\.grappleBonus = \{/.test(eq), 'the collector saves them');
+  assert(/function getActiveGrappleBonus\(\) \{[\s\S]{0,700}\.mi-worn[\s\S]{0,700}DND35\.stackBonuses\(list\)/.test(eq),
+    'only worn items count, stacked by the shared engine');
+  assert(/getActiveGrappleBonus,/.test(eq), 'exported');
+  assert(/bonuses\.grappleItem = \(typeof Equipment !== "undefined" && Equipment\.getActiveGrappleBonus\)/.test(readSource('app.js')),
+    'collectActiveBonuses carries it');
+  assert(/grappleMeld \+ grappleItem \+ expr\(\$\("#grapple-misc"\)\.value\)/.test(readSource('character.js')),
+    'and the grapple total adds it');
+});
+
 (async function main() {
   let db;
   try {

@@ -5136,9 +5136,13 @@ tr.gear-stowed .gear-weight {
 }
 .dmg-abil-remove:hover, .dmg-abil-add:hover,
 .grp-abil-remove:hover, .grp-abil-add:hover { background: var(--blue-2a3850); color: var(--gray-fff); }
-/* Grapple's ability part: the summed value, then the editable terms (report rmwscx01x-akxp). */
-.grp-abil-field { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; }
-.grp-abil-field > label { flex-basis: 100%; }
+/* Grapple's ability switcher (report rmwscx01x-akxp): its own compact cell at
+   the end of the Misc Mod line, sized to its selects (report rmwtpoq5z-igax:
+   inside the Ability cell it stacked three lines tall and broke the row). The
+   line holds one term; a second term wraps inside the cell, not the row. */
+.grapple-row > .grp-abil-field { flex: 0 1 auto; min-width: 0; }
+.grp-abil-line { display: inline-flex; align-items: center; gap: 0.25rem; flex-wrap: wrap; min-height: 2rem; }
+.grapple-break { flex-basis: 100%; height: 0; }
 
 /* Soulmeld effects (soulmeld-effects.js) — structured, essentia-scaled rows
    inside each soulmeld's ⓘ panel. */

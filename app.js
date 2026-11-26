@@ -348,6 +348,10 @@
     // grapple total by character.js and shown as a labelled Feat component.
     bonuses.grapple = (typeof Feats !== "undefined" && Feats.getGrappleBonus)
       ? Feats.getGrappleBonus() : { amount: 0, sources: [] };
+    // Grapple bonuses from worn magic items, typed and already stacked
+    // (report rmwvczl2a-4w47). Its own component, shown as the Item box.
+    bonuses.grappleItem = (typeof Equipment !== "undefined" && Equipment.getActiveGrappleBonus)
+      ? Equipment.getActiveGrappleBonus() : { amount: 0, sources: [] };
 
     // Movement speed (per-mode add/set + fly-encumbered flag). Each source
     // returns a RAW list of speed bonuses; categorize once so typed adds stack

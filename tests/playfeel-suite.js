@@ -8705,6 +8705,46 @@
     await newCharacter();
   });
 
+  regression('RQ49: the grapple row is two even lines, the switcher on the Misc Mod line', async () => {
+    // Report rmwtpoq5z-igax: the switcher stacked three lines tall inside the
+    // Ability cell (115 px against 52) and pushed the row out of line.
+    await newCharacter();
+    $('.tab[data-tab="tab-character"]').click();
+    await wait(100);
+    const row = $('.grapple-row');
+    const cells = [...row.children].filter(k => !k.classList.contains('grapple-break'));
+    if (!cells.every(c => c.getBoundingClientRect().width > 0)) fail('RQ49: the row is not laid out');
+    const tall = cells.filter(c => c.getBoundingClientRect().height > 60);
+    expect(tall.length, 0, `RQ49: no cell is taller than a line (${tall.map(c => c.textContent.trim().slice(0, 12)).join(', ')})`);
+    const top = (id) => Math.round($(id).closest('.field').getBoundingClientRect().bottom);
+    expect(top('#grapple-abil-terms'), top('#grapple-misc'), 'RQ49: the switcher shares the Misc Mod line');
+    expect(!!$('#grapple-str').closest('.field').querySelector('select'), false,
+      'RQ49: the Ability cell holds only its value');
+  });
+
+  regression('RQ50: worn items add a typed grapple bonus', async () => {
+    // Report rmwvczl2a-4w47. Two enhancement bonuses don't stack; untyped ones do;
+    // an item not worn adds nothing.
+    await newCharacter();
+    const base = parseInt($('#grapple-total').textContent, 10);
+    const mk = (name, amount, type, worn = true) => Equipment.addMagicItem(
+      { name, worn, hasGrappleBonus: true, grappleBonus: { amount: String(amount), type } });
+    mk("Gloves of the Titan's Grip", 8, 'enhancement');
+    mk('A Lesser Grip', 4, 'enhancement');
+    mk('Gauntlets of the Talon', 4, 'untyped');
+    mk('In the Pack', 6, 'untyped', false);
+    recalcAll();
+    expectText('#grapple-item', '+12', 'RQ50: 8 enhancement (the 4 does not stack) + 4 untyped');
+    expect(parseInt($('#grapple-total').textContent, 10), base + 12, 'RQ50: the total includes it');
+    const blob = appCollect();
+    await newCharacter();
+    expectText('#grapple-item', '+0', 'RQ50: New clears it');
+    appLoad(blob);
+    await wait(300);
+    expectText('#grapple-item', '+12', 'RQ50: it round-trips');
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

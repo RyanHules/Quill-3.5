@@ -243,6 +243,12 @@ const Equipment = (function () {
   // stacking engine keys on (same category → highest wins; untyped stacks).
   const SAVE_BONUS_TYPES = ["resistance", "luck", "competence", "insight",
                             "morale", "sacred", "profane", "untyped"];
+  // Grapple-check bonus categories (report rmwvczl2a-4w47). The DB's items
+  // print untyped (8: Gauntlets of the Talon, Scorpion Claws, …), competence
+  // (3: Bearskin Armor, …) and enhancement (2: Gloves of the Titan's Grip);
+  // untyped is the default because most print no type.
+  const GRAPPLE_BONUS_TYPES = ["untyped", "enhancement", "competence", "circumstance",
+                               "insight", "luck", "morale", "sacred", "profane"];
 
   function addMagicItem(data = {}) {
     const container = $("#magic-items-container");
@@ -269,6 +275,7 @@ const Equipment = (function () {
         <label class="mi-toggle"><input type="checkbox" class="mi-ability-toggle" ${hasAbility ? "checked" : ""}> Ability Bonuses</label>
         <label class="mi-toggle"><input type="checkbox" class="mi-skill-toggle" ${data.hasSkillBonuses ? "checked" : ""}> Skill Bonuses</label>
         <label class="mi-toggle"><input type="checkbox" class="mi-save-toggle" ${data.hasSaveBonuses ? "checked" : ""}> Save Bonuses</label>
+        <label class="mi-toggle"><input type="checkbox" class="mi-grapple-toggle" ${data.hasGrappleBonus ? "checked" : ""}> Grapple Bonus</label>
       </div>
       <div class="mi-protective-section" style="${isProtective ? "" : "display:none"}">
         <div class="mi-ac-bonuses"></div>
@@ -290,6 +297,13 @@ const Equipment = (function () {
         </div>
         <div class="mi-save-hint" style="font-size:0.8em;opacity:0.6;margin-top:0.15rem">Cloak of Resistance: same bonus in all three. Only worn items apply.</div>
       </div>
+      <div class="mi-grapple-section" style="${data.hasGrappleBonus ? "" : "display:none"}">
+        <div class="mi-row">
+          <div class="field field-sm"><label>Grapple</label><input type="number" class="mi-grapple-val" value="${(data.grappleBonus && data.grappleBonus.amount) || ""}"></div>
+          <div class="field field-sm"><label>Bonus type</label><select class="mi-grapple-type">${GRAPPLE_BONUS_TYPES.map(t => `<option value="${t}"${t === ((data.grappleBonus && data.grappleBonus.type) || "untyped") ? " selected" : ""}>${t.charAt(0).toUpperCase() + t.slice(1)}</option>`).join("")}</select></div>
+        </div>
+        <div class="mi-grapple-hint" style="font-size:0.8em;opacity:0.6;margin-top:0.15rem">Feeds the grapple check's Item box while worn. A bonus that applies only sometimes (Brawler's Gauntlets: unarmed attacks) belongs in Misc Mod when it does.</div>
+      </div>
     `;
     container.appendChild(div);
 
@@ -306,6 +320,9 @@ const Equipment = (function () {
     abilToggle.addEventListener("change", () => abilSection.style.display = abilToggle.checked ? "" : "none");
     skillToggle.addEventListener("change", () => skillSection.style.display = skillToggle.checked ? "" : "none");
     saveToggle.addEventListener("change", () => saveSection.style.display = saveToggle.checked ? "" : "none");
+    const grappleToggle = div.querySelector(".mi-grapple-toggle");
+    const grappleSection = div.querySelector(".mi-grapple-section");
+    grappleToggle.addEventListener("change", () => grappleSection.style.display = grappleToggle.checked ? "" : "none");
 
     // Wire body slot linkage
     const slotSelect = div.querySelector(".mi-slot");
@@ -1706,6 +1723,15 @@ const Equipment = (function () {
           if (v) item.saveBonuses[s] = v;
         });
       }
+      // Grapple bonus (report rmwvczl2a-4w47): one amount + one type. The
+      // template reads data.hasGrappleBonus / data.grappleBonus back.
+      item.hasGrappleBonus = entry.querySelector(".mi-grapple-toggle")?.checked || false;
+      if (item.hasGrappleBonus) {
+        item.grappleBonus = {
+          amount: entry.querySelector(".mi-grapple-val")?.value || "",
+          type: entry.querySelector(".mi-grapple-type")?.value || "untyped",
+        };
+      }
       data.magicItems.push(item);
     });
 
@@ -2020,6 +2046,28 @@ const Equipment = (function () {
     return out;
   }
 
+  // Grapple-check bonuses from worn magic items (report rmwvczl2a-4w47),
+  // stacked by the shared engine: two enhancement bonuses do not add, untyped
+  // ones do. Returns { amount, sources } for character.js's Item box.
+  function getActiveGrappleBonus() {
+    const list = [];
+    $$(".magic-item-entry").forEach((entry) => {
+      if (!entry.querySelector(".mi-worn")?.checked) return;
+      if (!entry.querySelector(".mi-grapple-toggle")?.checked) return;
+      const amt = parseInt(entry.querySelector(".mi-grapple-val")?.value, 10) || 0;
+      if (!amt) return;
+      const type = entry.querySelector(".mi-grapple-type")?.value || "untyped";
+      const source = (entry.querySelector(".mi-name")?.value || "").trim() || "magic item";
+      list.push({ amount: amt, bonus_category: type, source });
+    });
+    const stacked = DND35.stackBonuses(list);
+    return {
+      amount: stacked.total,
+      sources: stacked.applied.map(b => `${b.source} ${b.amount > 0 ? "+" : ""}${b.amount}`
+        + (b.category && b.category !== "untyped" ? ` ${b.category}` : "")),
+    };
+  }
+
   // ============================================================
   // Paper Doll
   // ============================================================
@@ -2086,6 +2134,7 @@ const Equipment = (function () {
     carriedWeight,
     getProtectiveItems, getActiveBonuses, getSkillBonuses,
     getActiveSaveBonuses,
+    getActiveGrappleBonus,
     updatePaperDoll, collectData, loadData,
     // Exposed so other item surfaces (e.g. the Magic Items list) can
     // reuse the same name→DB rules lookup the Possessions ⓘ panel uses.
