@@ -82,12 +82,16 @@ const Companion = (function () {
     const mods = ["STR","DEX","CON","INT","WIS","CHA"].map((ab) => {
       const sc = int(d[`comp-${ab.toLowerCase()}-score`]);
       const boost = d[`comp-${ab.toLowerCase()}-boost`] || "";
+      // Nonability (MM p.312): no score at all, not a 0; the modifier is +0.
+      // Saved as comp-<ab>-nonability; AUTO ticks it from the creature's null.
+      const non = !!d[`comp-${ab.toLowerCase()}-nonability`];
       return `<div class="field field-sm">
         <label>${ab}</label>
-        <input type="number" class="comp-score" data-ab="${ab}" value="${d[`comp-${ab.toLowerCase()}-score`] || ""}">
+        <input type="number" class="comp-score${non ? " is-nonability" : ""}" data-ab="${ab}" value="${non ? "" : (d[`comp-${ab.toLowerCase()}-score`] || "")}">
         <input type="number" class="comp-ability-boost" data-ab="${ab}" min="0" max="5" value="${boost}"
                title="User-allocated ability boosts (every 4 HD over the base creature's HD — see HD summary).&#10;Folded into the displayed score by AUTO mode.">
         <span class="comp-mod calc-field" data-ab="${ab}">--</span>
+        <label class="nonability-toggle" title="Nonability (MM p.312): this creature has NO score here, not a score of 0. The modifier is +0 and nothing raises it."><input type="checkbox" class="comp-nonability" data-ab="${ab}"${non ? " checked" : ""}><span>—</span></label>
       </div>`;
     }).join("");
 
@@ -523,7 +527,12 @@ const Companion = (function () {
   // ============================================================
   function recalcCompanion(panel) {
     const score = (ab) => int(panel.querySelector(`.comp-score[data-ab="${ab}"]`)?.value);
-    const mod = (ab) => abilMod(score(ab));
+    // A nonability's modifier is +0 (MM p.312), not the -5 an empty box reads as.
+    const non = (ab) => !!panel.querySelector(`.comp-nonability[data-ab="${ab}"]`)?.checked;
+    const mod = (ab) => (non(ab) ? 0 : abilMod(score(ab)));
+    for (const ab of ["STR","DEX","CON","INT","WIS","CHA"]) {
+      panel.querySelector(`.comp-score[data-ab="${ab}"]`)?.classList.toggle("is-nonability", non(ab));
+    }
 
     // Ability modifier display
     ["STR","DEX","CON","INT","WIS","CHA"].forEach((ab) => {
@@ -1401,13 +1410,20 @@ const Companion = (function () {
     // For animal companions, the progression bumps BOTH Str and Dex.
     // For mounts, only Str (via strAdj). Familiars get an Int floor
     // but no ability bumps. Apply accordingly.
+    //
+    // A nonability (the DB's null: "Con —") stays null all the way through:
+    // it is not a score of 0, its modifier is +0, and nothing raises it (MM
+    // p.312). `base.Con || 0` used to make a skeleton's Con 0, so its modifier
+    // read -5 and its Fortitude save five lower than the book's. A familiar's
+    // Int floor is the exception: the familiar rules GIVE it an Int score.
+    const has = (k) => base[k] != null;
     const stats = {
-      STR: (base.Str || 0) + (matchType === 'animal_companion' ? abilityAdj : strAdj),
-      DEX: (base.Dex || 0) + (matchType === 'animal_companion' ? abilityAdj : 0),
-      CON: base.Con || 0,
-      INT: Math.max(base.Int || 0, intMin),
-      WIS: base.Wis || 0,
-      CHA: base.Cha || 0,
+      STR: has('Str') ? base.Str + (matchType === 'animal_companion' ? abilityAdj : strAdj) : null,
+      DEX: has('Dex') ? base.Dex + (matchType === 'animal_companion' ? abilityAdj : 0) : null,
+      CON: has('Con') ? base.Con : null,
+      INT: has('Int') ? Math.max(base.Int, intMin) : (intMin || null),
+      WIS: has('Wis') ? base.Wis : null,
+      CHA: has('Cha') ? base.Cha : null,
     };
 
     // Natural armor: prefer the structured `natural_armor` integer (the DB
@@ -1436,9 +1452,10 @@ const Companion = (function () {
         escalatedSize !== baseSize) {
       const delta = DND35.cumulativeSizeDelta(baseSize, escalatedSize);
       if (delta) {
-        stats.STR += delta.str;
-        stats.DEX += delta.dex;
-        stats.CON += delta.con;
+        // A nonability is not raised by size (it is not a score).
+        if (stats.STR != null) stats.STR += delta.str;
+        if (stats.DEX != null) stats.DEX += delta.dex;
+        if (stats.CON != null) stats.CON += delta.con;
         // Bumped NA folded into the writeable value below.
         stats._sizeNaDelta = delta.na;
       }
@@ -1453,7 +1470,7 @@ const Companion = (function () {
       const boostEl = panel.querySelector(
         `.comp-ability-boost[data-ab="${ab}"]`);
       const boost = int(boostEl?.value) || 0;
-      stats[ab] += boost;
+      if (stats[ab] != null) stats[ab] += boost;
     }
 
     // Apply to the panel's fields. Each is marked data-from-auto so
@@ -1466,7 +1483,10 @@ const Companion = (function () {
       el.dispatchEvent(new Event('input', { bubbles: true }));
     };
     for (const ab of ['STR','DEX','CON','INT','WIS','CHA']) {
-      setAuto(`.comp-score[data-ab="${ab}"]`, stats[ab]);
+      // The nonability box first: the score's input event recalcs the panel.
+      const nonBox = panel.querySelector(`.comp-nonability[data-ab="${ab}"]`);
+      if (nonBox) { nonBox.checked = stats[ab] == null; nonBox.dataset.fromAuto = '1'; }
+      setAuto(`.comp-score[data-ab="${ab}"]`, stats[ab] == null ? '' : stats[ab]);
     }
     if (creature.speed) {
       setAuto('.comp-speed', String(creature.speed));
@@ -1566,9 +1586,11 @@ const Companion = (function () {
         const best = Math.max(natural, masterSaves[which]);
         setAuto(`.comp-save-base[data-save="${which}"]`, best);
       }
-      const intMod = Math.floor((intTotal - 10) / 2);
-      const skillPts = DND35.creatureSkillPoints(type, totalHD, intMod);
-      const featCount = DND35.creatureFeatCount(totalHD);
+      // No Int score: mindless, gains no skills or feats (MM p.312).
+      const mindless = intTotal == null;
+      const intMod = mindless ? 0 : Math.floor((intTotal - 10) / 2);
+      const skillPts = mindless ? 0 : DND35.creatureSkillPoints(type, totalHD, intMod);
+      const featCount = mindless ? 0 : DND35.creatureFeatCount(totalHD);
       renderHDSummary(panel, {
         type, baseHD, bonusHD, totalHD,
         bab: masterBab, intMod, skillPts, featCount,
@@ -1589,9 +1611,11 @@ const Companion = (function () {
       setAuto(`.comp-save-base[data-save="${which}"]`, save);
     }
 
-    const intMod = Math.floor((intTotal - 10) / 2);
-    const skillPts = DND35.creatureSkillPoints(type, totalHD, intMod);
-    const featCount = DND35.creatureFeatCount(totalHD);
+    // No Int score: mindless, gains no skills or feats (MM p.312).
+    const mindless = intTotal == null;
+    const intMod = mindless ? 0 : Math.floor((intTotal - 10) / 2);
+    const skillPts = mindless ? 0 : DND35.creatureSkillPoints(type, totalHD, intMod);
+    const featCount = mindless ? 0 : DND35.creatureFeatCount(totalHD);
     renderHDSummary(panel, {
       type, baseHD, bonusHD, totalHD, bab, intMod, skillPts, featCount,
       boostsEarned: DND35.creatureAbilityBoostsEarned(baseHD, totalHD),
@@ -1736,7 +1760,7 @@ const Companion = (function () {
   function applyAutoFillState(panel, mode) {
     const auto = mode === 'auto';
     const fields = panel.querySelectorAll(
-      '.comp-score, .comp-speed, .comp-ac-natural, ' +
+      '.comp-score, .comp-nonability, .comp-speed, .comp-ac-natural, ' +
       '.comp-bab, .comp-save-base, .comp-size');
     for (const el of fields) {
       el.disabled = auto;
@@ -1781,6 +1805,8 @@ const Companion = (function () {
       d.compTemplate = panel.querySelector(".comp-template")?.value || "";
       ["STR","DEX","CON","INT","WIS","CHA"].forEach((ab) => {
         d[`comp-${ab.toLowerCase()}-score`] = panel.querySelector(`.comp-score[data-ab="${ab}"]`)?.value || "";
+        // Read back by buildCompanionHTML (save-stability #3).
+        d[`comp-${ab.toLowerCase()}-nonability`] = !!panel.querySelector(`.comp-nonability[data-ab="${ab}"]`)?.checked;
         d[`comp-${ab.toLowerCase()}-boost`] = panel.querySelector(`.comp-ability-boost[data-ab="${ab}"]`)?.value || "";
       });
       d.compHpMax = panel.querySelector(".comp-hp-max")?.value || "";

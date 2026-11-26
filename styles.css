@@ -5412,6 +5412,7 @@ body.lookup-docked { margin-right: var(--lookup-dock-w, 460px); }
    "no score" rather than "score you forgot to fill in". Not disabled: the
    value is preserved so unticking restores it. */
 .ability-score.is-nonability { opacity: 0.35; text-decoration: line-through; }
+.comp-score.is-nonability { opacity: 0.35; }
 
 /* A skill whose key ability is swapped by a creature-type trait (an undead's
    Cha-based Concentration, MM undead traits). Marked so the column reads as a

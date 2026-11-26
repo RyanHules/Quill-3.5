@@ -13120,6 +13120,21 @@ test('lookup: docks beside the sheet; the dock is a browser preference, never a 
   }
 });
 
+// RQ4 deferrals (Ryan, 2026-11-26: "take care of the deferred stuff").
+test('companion: a nonability stays null, its modifier is +0, and it round-trips', () => {
+  const src = readSource('companion.js');
+  assert(/const has = \(k\) => base\[k\] != null;/.test(src)
+      && /CON: has\('Con'\) \? base\.Con : null,/.test(src),
+    "AUTO keeps a creature's null ability null (it used to write base.Con || 0)");
+  assert(/const mod = \(ab\) => \(non\(ab\) \? 0 : abilMod\(score\(ab\)\)\);/.test(src),
+    'a nonability modifier is +0 (MM p.312), not the -5 an empty box reads as');
+  assert(/class="comp-nonability" data-ab="\$\{ab\}"\$\{non \? " checked" : ""\}/.test(src)
+      && /d\[`comp-\$\{ab\.toLowerCase\(\)\}-nonability`\] = !!panel\.querySelector/.test(src),
+    'the toggle is built from the save and collected into it (save-stability #3)');
+  assert((src.match(/const mindless = intTotal == null;/g) || []).length === 2,
+    'both HD summaries treat a creature with no Int as mindless (no skills, no feats)');
+});
+
 (async function main() {
   let db;
   try {

@@ -8932,6 +8932,42 @@
     }
   });
 
+  regression('RQ56: a companion with no Con score has a +0 modifier, not -5', async () => {
+    // RQ4 deferral (Ryan: "take care of the deferred stuff"): companion AUTO wrote
+    // `base.Con || 0`, so a skeleton's Con read 0, its modifier -5, its Fort five
+    // low. MM p.312: a nonability is not a 0, its modifier is +0, and a creature
+    // with no Int is mindless and gains no skills or feats.
+    await newCharacter();
+    Companion.addCompanion({ name: 'Bones', compType: 'other' });
+    await wait(100);
+    const p = $$('#companion-content > .inner-tab-content, [id^="companion-"]')
+      .filter(x => x.querySelector && x.querySelector('.comp-mode-radio')).pop();
+    if (!p) fail('RQ56: companion panel not found');
+    p.querySelector('.comp-mode-radio[value="auto"]').checked = true;
+    p.querySelector('.comp-mode-radio[value="auto"]').dispatchEvent(new Event('change', { bubbles: true }));
+    const base = p.querySelector('.comp-base-creature');
+    base.value = 'Human Warrior Skeleton';
+    base.dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(200);
+    const q = (sel) => p.querySelector(sel);
+    expect(q('.comp-nonability[data-ab="CON"]').checked, true, 'RQ56: Con is a nonability');
+    expect(q('.comp-score[data-ab="CON"]').value, '', 'RQ56: no Con score written');
+    expect(q('.comp-mod[data-ab="CON"]').textContent, '+0', 'RQ56: its modifier is +0');
+    expect(q('.comp-save-ab[data-save="Fort"]').textContent, '+0', 'RQ56: Fort adds +0, not -5');
+    expect(q('.comp-nonability[data-ab="STR"]').checked, false, 'RQ56: Str is a score');
+    expectIncludes(q('.comp-hd-summary').textContent, 'Skill points: 0', 'RQ56: mindless, no skill points');
+    expectIncludes(q('.comp-hd-summary').textContent, 'Feats: 0', 'RQ56: and no feats');
+    const blob = Companion.collectData();
+    expect(blob.companions[blob.companions.length - 1]['comp-con-nonability'], true, 'RQ56: saved');
+    await newCharacter();
+    Companion.loadData(blob);
+    await wait(200);
+    const p2 = $$('[id^="companion-"]').filter(x => x.querySelector && x.querySelector('.comp-nonability')).pop();
+    expect(p2.querySelector('.comp-nonability[data-ab="CON"]').checked, true, 'RQ56: restored');
+    expect(p2.querySelector('.comp-mod[data-ab="CON"]').textContent, '+0', 'RQ56: still +0 after a reload');
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();
