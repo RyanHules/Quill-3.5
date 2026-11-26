@@ -1158,6 +1158,36 @@
     return false;
   }
 
+  // Every applied template's canonical `senses` rows ({sense, range_ft |
+  // multiplier, note?}), each tagged with the template's name, for the Senses
+  // block (2026-11-26). senses.js resolves them best-of against the race's and
+  // everyone else's, which is what the templates print: "gains darkvision with
+  // a range of 60 feet", "has darkvision (60-foot range)", Shadow-Walker's "if
+  // she does not have darkvision already". None of the 20 templates carrying
+  // rows EXTENDS a range; a `plus_ft` row would pass through unchanged if one
+  // ever does.
+  //
+  // DERIVED, never saved: re-read from the DB on every render, so removing or
+  // swapping a template drops its rows with the stack, and a DB correction
+  // reaches the character. The rows only: a template whose senses are prose
+  // alone (MM V's Thoon Thrall, `senses_added`) gets nothing here, because a
+  // missing row is a DB fix, not a parser on this side.
+  function getActiveSenses() {
+    const out = [];
+    if (typeof DB === 'undefined' || !DB.isLoaded || !DB.isLoaded()) return out;
+    for (const t of appliedTemplates) {
+      const row = resolveTemplateRow(t);
+      if (!row) continue;
+      let parsed = {};
+      try { parsed = JSON.parse(row.data || '{}'); } catch (e) { continue; }
+      if (!Array.isArray(parsed.senses)) continue;
+      for (const s of parsed.senses) {
+        if (s && s.sense) out.push(Object.assign({}, s, { source: t.name }));
+      }
+    }
+    return out;
+  }
+
   window.TemplatePicker = {
     getApplied: () => appliedTemplates.slice(),
     apply: applyTemplate,
@@ -1165,6 +1195,7 @@
     getActiveSkillBonuses,
     getActiveSaveBonuses,
     getActiveACBonuses,
+    getActiveSenses,
     stripsRacialSkillBonuses,
   };
 })();

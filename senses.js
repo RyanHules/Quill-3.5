@@ -133,6 +133,14 @@ const Senses = (function () {
       try { for (const s of TraitPicker.getActiveSenses()) push(s, s.source || 'trait'); }
       catch (e) { /* likewise */ }
     }
+    // Applied templates (2026-11-26): Bone Creature's darkvision 60, Insectile
+    // Creature's tremorsense 60 and wide vision. Each row names its template,
+    // and best-of below is the templates' own rule ("gains darkvision ... if
+    // she does not have darkvision already"), so a drow's 120 stays 120.
+    if (typeof TemplatePicker !== 'undefined' && TemplatePicker.getActiveSenses) {
+      try { for (const s of TemplatePicker.getActiveSenses()) push(s, s.source || 'template'); }
+      catch (e) { /* likewise */ }
+    }
     // Soulmelds express a sense as a bonus row (`bonus_type:'darkvision'`)
     // because that is the shape the rest of their effects use; translate it
     // here rather than making the DB carry a second shape for one case.

@@ -6433,6 +6433,63 @@
     await newCharacter();
   });
 
+  // An applied template's senses reach the Senses block (2026-11-26), driven the
+  // way a player does it: type the template, Apply, then the chip's x. The rows
+  // are derived from the stack, so they must also stay out of the save, leave on
+  // New Character, and come back on load from the template's NAME (a rebuild
+  // renumbers the saved id).
+  regression('SS31: a template\'s senses reach the Senses block, and leave with it', async () => {
+    await newCharacter();
+    const chips = () => $$('#senses-list .sense-chip').map(c =>
+      `${c.childNodes[0].textContent.trim()} (${c.querySelector('.sense-from').textContent})`)
+      .sort().join(' | ');
+    const applyTpl = async (name) => {
+      set('template-lookup', name);
+      $('#template-lookup-apply').click();
+      await wait(250);
+    };
+    expect(chips(), '', 'SS31: a new character has no senses');
+    const INSECT = 'darkvision 60 ft. (Insectile Creature) | tremorsense 60 ft. (Insectile Creature)'
+      + ' | wide vision (Insectile Creature)';
+    await applyTpl('Insectile Creature');
+    expect(TemplatePicker.getApplied().map(t => t.name).join(','), 'Insectile Creature',
+      'SS31: the template applied');
+    expect(chips(), INSECT, 'SS31: its darkvision, tremorsense and wide vision reach the block');
+
+    const blob = appCollect();
+    expect((blob._templates || []).map(t => t.name).join(','), 'Insectile Creature', 'SS31: the stack is saved');
+    if (JSON.stringify(blob._templates).includes('tremorsense')
+        || JSON.stringify(blob._senses || {}).includes('tremorsense')) {
+      fail('SS31: the derived senses were written into the save; they must re-derive from the stack');
+    }
+
+    $('#template-applied-list .template-chip[data-template="Insectile Creature"] button').click();
+    await wait(250);
+    expect(chips(), '', 'SS31: removing the template takes its senses');
+    expectIncludes($('#senses-list').textContent, 'No special senses', 'SS31: and the block says so');
+
+    appLoad(blob);
+    await wait(300);
+    expect(chips(), INSECT, 'SS31: loading the save brings them back with the stack');
+
+    // A stale id pointing at Multiheaded Creature (darkvision 90) must not leak in.
+    const wrong = DB.queryOne("SELECT id FROM entry WHERE type='template' AND name='Multiheaded Creature' LIMIT 1");
+    if (!wrong) fail('SS31: Multiheaded Creature fixture missing from the DB');
+    const stale = JSON.parse(JSON.stringify(blob));
+    stale._templates[0].templateId = wrong.id;
+    appLoad(stale);
+    await wait(300);
+    expect(chips(), INSECT, 'SS31: a stale saved id resolves by name');
+
+    // Two templates: the better darkvision wins, and both are named.
+    await applyTpl('Multiheaded Creature');
+    expectIncludes(chips(), 'darkvision 90 ft. (Insectile Creature, Multiheaded Creature)',
+      'SS31: best-of across templates, every source named');
+
+    await newCharacter();
+    expect(chips(), '', 'SS31: New Character drops them');
+  });
+
   regression('ADV8: Hierophant levels stack for caster level on one class, and only once', async () => {
     await newCharacter();
     await applyClass('Cleric', 8);

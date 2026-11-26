@@ -2102,10 +2102,14 @@ function loadTemplatePickerSandbox(db, opts) {
   };
   const feats = { addSpecialAbility: (t) => added.push(t) };
   const src = fs.readFileSync(path.join(ROOT, 'template-picker.js'), 'utf8');
+  // opts.character: a {collectData, loadData} stub. With one, init() installs
+  // the real persistence hooks on it, so save / New / load can be driven; without
+  // one, `typeof Character` is 'undefined' and the hooks are skipped as before.
   const fn = new Function('window', 'document', 'DB', 'Feats', 'setTimeout',
-    'ClassPicker', 'RacePicker',
+    'ClassPicker', 'RacePicker', 'Character',
     src + '\n;return window.TemplatePicker;');
-  const api = fn(win, doc, dbStub, feats, () => 0, win.ClassPicker, win.RacePicker);
+  const api = fn(win, doc, dbStub, feats, () => 0, win.ClassPicker, win.RacePicker,
+    opts.character);
   return { api, el, added, ready: dbStub.ready.then(() => null) };
 }
 
@@ -9948,6 +9952,134 @@ test('senses: the trait picker feeds the Senses block', () => {
   // "darkvision 70 (Dwarf)" and a dwarf has 60.
   assert(/extendFrom/.test(sn),
     'the source of a plus_ft extension must reach the rendered row');
+});
+
+// Template senses (2026-11-26). An applied template's DB `senses` rows reach the
+// Senses block: Insectile Creature's darkvision 60, tremorsense 60, wide vision.
+// Derived on every render, never saved, so a removed or swapped template takes
+// its rows with it (save stability #9).
+test('senses: the template picker feeds the Senses block, read-only and unsaved', () => {
+  const strip = (s) => s.replace(/\r\n/g, '\n').replace(/\/\/[^\n]*/g, '');
+  const tp = readSource('template-picker.js');
+  const body = extractFunctionBody(tp, 'getActiveSenses');
+  assert(body, 'template-picker.js must define getActiveSenses');
+  const code = strip(body);
+  assert(/^\s*getActiveSenses,\s*$/m.test(tp.replace(/\r\n/g, '\n')),
+    'TemplatePicker must export getActiveSenses');
+  // Name-first resolution, or a rebuild's renumbered id hands the character
+  // another template's senses (the 2026-08-13 Unseelie Fey bleed).
+  assert(/resolveTemplateRow\(t\)/.test(code),
+    'getActiveSenses must resolve each template by name + source, via resolveTemplateRow');
+  assert(/Array\.isArray\(parsed\.senses\)/.test(code),
+    'it must read the canonical `senses` rows');
+  assert(/source:\s*t\.name/.test(code), 'each row must name the template it came from');
+  // Rows only: prose like Thoon Thrall's `senses_added` is a DB fix, not a parser.
+  assert(!/senses_added|\.match\(|new RegExp|darkvision/i.test(code),
+    'getActiveSenses must not parse prose or special-case a sense');
+  assert(!/\.value\s*=|dispatchEvent|appliedTemplates\.(push|splice)/.test(code),
+    'getActiveSenses must only read: it runs on every render');
+  // Not persisted: the save's _templates entries carry no senses.
+  const collect = extractFunctionBody(tp, 'installPersistenceHooks');
+  assert(collect && !/senses/.test(strip(collect)),
+    'template senses must not be written into the save; they re-derive from the stack');
+  const sn = strip(extractFunctionBody(readSource('senses.js'), 'collect') || '');
+  assert(/TemplatePicker\.getActiveSenses\(\)/.test(sn),
+    'senses.js collect() must read the template picker');
+});
+
+test('senses: every template with senses rows delivers exactly those rows, and removal takes them', async (db) => {
+  const carriers = execAll(db,
+    "SELECT name, source, version, data FROM entry WHERE type='template' " +
+    "AND json_type(data, '$.senses') = 'array'");
+  assert(carriers.length >= 20, `expected the template senses carriers, found ${carriers.length}`);
+  const bad = [];
+  let delivered = 0;
+  for (const c of carriers) {
+    const S = loadTemplatePickerSandbox(db, {});
+    await S.ready; await new Promise(r => setImmediate(r));
+    S.api.apply(c.name, S.el('template-info'));
+    const applied = S.api.getApplied().find(t => t.name === c.name);
+    if (!applied) { bad.push(`${c.name}: did not apply`); continue; }
+    // The index prefers 3.5, then the newest book, so compare against the printing
+    // that APPLIED. Libris Mortis' 3.5 Mummified and Umbral Creature win over Savage
+    // Species' and print no sense of their own (their darkvision is the undead
+    // type's), so they rightly deliver nothing.
+    const printing = execOne(db,
+      "SELECT data FROM entry WHERE type='template' AND name=? AND source=? AND version=?",
+      [applied.name, applied.source, applied.version]);
+    const rowsOf = printing ? (JSON.parse(printing.data).senses || []) : [];
+    const want = rowsOf.filter(s => s && s.sense)
+      .map(s => JSON.stringify(Object.assign({}, s, { source: c.name })));
+    const got = S.api.getActiveSenses().filter(s => s.source === c.name)
+      .map(s => JSON.stringify(s));
+    if (got.join('|') !== want.join('|')) bad.push(`${c.name}: got ${got.join(' ')} want ${want.join(' ')}`);
+    if (want.length) delivered++;
+    S.api.remove(c.name);
+    if (S.api.getActiveSenses().length) bad.push(`${c.name}: rows outlived the template`);
+  }
+  // A floor on the templates that DID deliver rows, so an empty getActiveSenses
+  // cannot pass by matching empty printings everywhere (18 today).
+  assert(delivered >= 18, `only ${delivered} templates delivered their senses rows`);
+  assert(!bad.length, `${bad.length}: ${bad.slice(0, 4).join('; ')}`);
+
+  // Prose-only senses contribute nothing (MM V's Thoon Thrall today): no parser.
+  const prose = execAll(db,
+    "SELECT name FROM entry WHERE type='template' AND json_type(data, '$.senses_added') = 'text' " +
+    "AND json_type(data, '$.senses') IS NOT 'array'");
+  for (const p of prose) {
+    const S = loadTemplatePickerSandbox(db, {});
+    await S.ready; await new Promise(r => setImmediate(r));
+    S.api.apply(p.name, S.el('template-info'));
+    assertEq(S.api.getActiveSenses().length, 0, `${p.name}: prose senses must not become rows here`);
+  }
+});
+
+test('senses: template senses follow save, New Character and load, by name not id', async (db) => {
+  // init() wraps this stub's collectData / loadData with the real persistence hooks.
+  const hooked = { collectData: () => ({}), loadData: () => undefined };
+  const S = loadTemplatePickerSandbox(db, { character: hooked });
+  await S.ready; await new Promise(r => setImmediate(r));
+  assert(hooked._tplHooked, 'the persistence hooks must be installed on the stub');
+  S.api.apply('Bone Creature', S.el('template-info'));
+  const rows = () => S.api.getActiveSenses().map(s => `${s.sense} ${s.range_ft || ''} ${s.source}`).join('|');
+  assertEq(rows(), 'darkvision 60 Bone Creature', 'Bone Creature gives darkvision 60');
+  const blob = JSON.parse(JSON.stringify(hooked.collectData()));
+  assert(Array.isArray(blob._templates) && blob._templates.length === 1, 'the stack is saved');
+  assert(!JSON.stringify(blob).includes('darkvision'), 'the derived rows are not');
+  hooked.loadData({});   // New Character
+  assertEq(rows(), '', 'New Character drops the template senses');
+  // A rebuild renumbers ids: point the save at Multiheaded Creature (darkvision 90).
+  const wrong = execOne(db, "SELECT id FROM entry WHERE type='template' AND name='Multiheaded Creature'");
+  assert(wrong, 'Multiheaded Creature fixture missing');
+  blob._templates[0].templateId = wrong.id;
+  hooked.loadData(blob);
+  assertEq(rows(), 'darkvision 60 Bone Creature',
+    'a stale id must not hand the character another template\'s senses');
+});
+
+test('senses: template rows resolve best-of against the race in the real Senses module', async (db) => {
+  // template-picker (sandbox, real DB) feeding the real senses.js resolver.
+  const T = loadTemplatePickerSandbox(db, {});
+  await T.ready; await new Promise(r => setImmediate(r));
+  let raceRows = [];
+  const RacePicker = { getActiveSenses: () => raceRows };
+  const src = readSource('senses.js');
+  const Senses = new Function('RacePicker', 'TemplatePicker', 'document',
+    src + '\n;return Senses;')(RacePicker, T.api, { getElementById: () => null });
+  const show = () => Senses.resolved()
+    .map(r => `${r.sense} ${r.range_ft || r.multiplier || ''} [${r.froms.join(', ')}]`).sort().join(' | ');
+  T.api.apply('Insectile Creature', T.el('template-info'));
+  raceRows = [{ sense: 'darkvision', range_ft: 120, source: 'Drow' }];
+  assertEq(show(),
+    'darkvision 120 [Drow, Insectile Creature] | tremorsense 60 [Insectile Creature] | wide_vision  [Insectile Creature]',
+    'a drow keeps 120 ft.; the template adds tremorsense and wide vision');
+  raceRows = [{ sense: 'darkvision', range_ft: 60, source: 'Dwarf' }];
+  T.api.apply('Multiheaded Creature', T.el('template-info'));
+  assertEq(show().split(' | ')[0], 'darkvision 90 [Dwarf, Insectile Creature, Multiheaded Creature]',
+    'the best range wins and every source is named');
+  T.api.remove('Multiheaded Creature');
+  T.api.remove('Insectile Creature');
+  assertEq(show(), 'darkvision 60 [Dwarf]', 'removing the templates leaves the race alone');
 });
 
 test('senses: a MONSTER CLASS still resolves its race senses', () => {
