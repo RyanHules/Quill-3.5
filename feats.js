@@ -651,6 +651,17 @@ const Feats = (function () {
     // 4. Skill trick (a real, self-contained `entry` row).
     const trick = renderSkillTrickRules(text);
     if (trick) return trick;
+    // 4b. A class feature the special-ability picker added: `[Rogue, class
+    //     feature] Evasion (Ex)`, its source on the last line ("— Player's
+    //     Handbook"). No level, so class-picker's own "[Rogue 3]" rows never
+    //     claim it (report rmwvb6vkn-hs0e).
+    const picked = String(text || "").split(/\r?\n/)[0]
+      .match(/^\[([^\]]+?), class feature\]\s*(.+)$/);
+    if (picked) {
+      const src = (String(text).match(/\n—\s*([^\n]+)\s*$/) || [])[1] || null;
+      return renderClassFeatureRules({ className: picked[1].trim(),
+        abilityName: picked[2].replace(/\s*\((?:Ex|Su|Sp|Ps|Psi)\)\s*$/i, "").trim(), source: src });
+    }
     // 5. An ability BORROWED from a named creature: `[Umber Hulk] Confusing
     //    Gaze`. Same bracket idiom the class-picker stamps, minus the level —
     //    an Illithid Savant's devoured abilities, a polymorph's, a DM's
@@ -772,13 +783,16 @@ const Feats = (function () {
       .trim();
   }
 
-  function renderClassFeatureRules({ className, abilityName }) {
+  function renderClassFeatureRules({ className, abilityName, source = null }) {
+    // A row that names its printing's book (the special-ability picker's)
+    // reads that printing; otherwise 3.5 first, as before.
     const row = DB.queryOne(
       "SELECT name, source, version, " +
       "  json_extract(data, '$.class_features') AS f " +
       "FROM entry WHERE type IN ('class','prc') AND name = ? " +
-      "ORDER BY CASE version WHEN '3.5' THEN 0 ELSE 1 END LIMIT 1",
-      [className]
+      "ORDER BY CASE WHEN source = ? THEN 0 ELSE 1 END, " +
+      "  CASE version WHEN '3.5' THEN 0 ELSE 1 END LIMIT 1",
+      [className, source || '']
     );
     if (!row || !row.f) {
       return {

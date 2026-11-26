@@ -1,19 +1,27 @@
 // special-ability-picker.js — Picker for the Feats & Abilities tab's
-// "Special Abilities" list. Today this surfaces skill tricks (Complete
-// Scoundrel + a handful from other splats — 42 entries total) since
-// they're the highest-leverage "player-selectable thing that isn't a
-// feat and isn't tied to a class or race."
+// "Special Abilities" list. Three kinds:
 //
-// Scope was intentionally narrowed to skill tricks per the 2026-05-17
-// design conversation. ACFs and substitution levels are class-tied
-// and want a class-context picker (likely on the Class Features tab
-// or surfaced from class-picker) — deferred until that lands.
-// Invocations were moved out to their own Spells sub-tab; the old
-// invocation-picker UI no longer lives next to btn-add-special-ability.
+//   Skill trick       Complete Scoundrel + a handful from other splats
+//                     (the original scope, 2026-05-17).
+//   Creature ability  every named ability in a creature's or npc's
+//                     `special_abilities` (report rmwvb6vkn-hs0e, 2026-11-26).
+//   Class feature     every entry in a class's or prestige class's
+//                     `class_features` (same report).
 //
-// UI: picker bar injected next to "+ Add Special Ability" with a
-// Category filter (Interaction / Manipulation / Mental / Movement)
-// + skill-trick autocomplete + "+ Add to Specials" button.
+// One NAME has many printings (Improved Grab on 100+ creatures, Evasion on 19
+// classes, each worded for its own creature or class). Ryan's ruling: the
+// player picks the printing, and THAT printing's text is added, labelled
+// with where it comes from. So a name resolves to a group, and a second list
+// (Printing) picks the member. Same model as the lookup's ability search.
+//
+// The row text uses the Special Abilities idioms feats.js's ⓘ resolves:
+//   [Kraken] Improved Grab (Ex)                 a creature's ability
+//   [Rogue, class feature] Evasion (Ex)         a class's feature
+// then the printing's text, then "— <source>". A picked class feature is NOT
+// written "[Rogue 3] Evasion": that is the form class-picker stamps on its OWN
+// rows, and a level-up updates or removes every row starting "[Rogue ".
+//
+// ACFs and substitution levels are class-tied and live in class-variants.js.
 
 (function () {
   if (!window.DB) {
@@ -23,6 +31,24 @@
 
   const trickIndex = new Map();        // lower(name) → row
   let categories = [];                 // sorted distinct categories
+  // Creature abilities and class features: key → { name, members: [...] },
+  // built on first use (they read ~2,700 creatures and ~700 classes).
+  let abilityIndex = null;
+  let featureIndex = null;
+
+  // Table headings in class_features, not abilities anyone adds to a list.
+  const NOT_AN_ABILITY = new Set([
+    'weapon and armor proficiency', 'weapon and armor proficiencies',
+    'spells per day/spells known', 'spells per day', 'spells known',
+    'spellcasting', 'spells', 'powers known', 'power points/day',
+    'feats', 'class skills', 'skill points', 'hit die',
+  ]);
+
+  const KINDS = {
+    trick:    { label: 'Skill Trick',      noun: 'skill trick',      placeholder: 'e.g. Acrobatic Backstab' },
+    creature: { label: 'Creature Ability', noun: 'creature ability', placeholder: 'e.g. Improved Grab' },
+    feature:  { label: 'Class Feature',    noun: 'class feature',    placeholder: 'e.g. Evasion' },
+  };
 
   function rebuildIndex() {
     const rows = DB.query(
@@ -45,8 +71,97 @@
       if (r.category) catSet.add(r.category);
     }
     categories = [...catSet].sort();
+    abilityIndex = null;     // rebuilt on next use, under the current filter
+    featureIndex = null;
     console.log(`[special-ability-picker] indexed ${trickIndex.size} ` +
       `skill tricks across ${categories.length} categories`);
+  }
+
+  // "Improved Grab (Ex)" and "improved grab" are one name.
+  function nameKey(name) {
+    return String(name || '').replace(/\((?:ex|su|sp|ps|psi)\)/ig, ' ')
+      .replace(/\s+/g, ' ').trim().toLowerCase();
+  }
+  const allowed = (m) => !window.BookFilter || window.BookFilter.allowsEntry(
+    { source: m.source, version: m.version, name: m.owner, type: m.ownerType });
+
+  // name key → { name (the most printed spelling), members }
+  function groupInto(index, spellings, key, name, member) {
+    if (!index.has(key)) { index.set(key, { name, members: [] }); spellings.set(key, new Map()); }
+    index.get(key).members.push(member);
+    const s = spellings.get(key);
+    s.set(name, (s.get(name) || 0) + 1);
+  }
+  function settleNames(index, spellings) {
+    for (const [k, g] of index) {
+      g.name = [...spellings.get(k).entries()].sort((a, b) => b[1] - a[1])[0][0];
+      g.members.sort((a, b) => a.owner.localeCompare(b.owner)
+        || String(a.source).localeCompare(String(b.source)) || (a.level || 0) - (b.level || 0));
+    }
+  }
+
+  function buildAbilityIndex() {
+    const index = new Map();
+    const spellings = new Map();
+    let rows = [];
+    try {
+      rows = DB.query(
+        "SELECT name, type, source, version, json_extract(data, '$.special_abilities') AS sa " +
+        "FROM entry WHERE type IN ('creature', 'npc') " +
+        "AND json_extract(data, '$.special_abilities') IS NOT NULL");
+    } catch (e) { rows = []; }
+    for (const r of rows) {
+      let list;
+      try { list = JSON.parse(r.sa); } catch (e) { continue; }
+      if (!Array.isArray(list)) continue;
+      for (const a of list) {
+        if (!a || typeof a !== 'object' || !a.name) continue;
+        const m = { owner: r.name, ownerType: r.type, source: r.source, version: r.version,
+                    kind: a.kind || '', text: String(a.description || '') };
+        if (!allowed(m)) continue;
+        const k = nameKey(a.name);
+        if (k) groupInto(index, spellings, k, String(a.name).replace(/\s*\((?:Ex|Su|Sp|Ps|Psi)\)\s*$/i, '').trim(), m);
+      }
+    }
+    settleNames(index, spellings);
+    return index;
+  }
+
+  function buildFeatureIndex() {
+    const index = new Map();
+    const spellings = new Map();
+    let rows = [];
+    try {
+      rows = DB.query(
+        "SELECT name, type, source, version, json_extract(data, '$.class_features') AS cf " +
+        "FROM entry WHERE type IN ('class', 'prc') " +
+        "AND json_extract(data, '$.class_features') IS NOT NULL");
+    } catch (e) { rows = []; }
+    for (const r of rows) {
+      let list;
+      try { list = JSON.parse(r.cf); } catch (e) { continue; }
+      if (!Array.isArray(list)) continue;
+      for (const f of list) {
+        if (!f || typeof f !== 'object' || !f.name) continue;
+        const k = nameKey(f.name);
+        if (!k || NOT_AN_ABILITY.has(k)) continue;
+        // raw_text is the verbatim printing where description is older
+        // shorter prose (feats.js#renderClassFeatureRules reads it first too).
+        const m = { owner: r.name, ownerType: r.type, source: r.source, version: r.version,
+                    kind: f.kind || '', level: f.level_acquired || null,
+                    text: String(f.raw_text || f.description || '') };
+        if (!allowed(m)) continue;
+        groupInto(index, spellings, k, String(f.name).replace(/\s*\((?:Ex|Su|Sp|Ps|Psi)\)\s*$/i, '').trim(), m);
+      }
+    }
+    settleNames(index, spellings);
+    return index;
+  }
+
+  function groupsFor(kind) {
+    if (kind === 'creature') { if (!abilityIndex) abilityIndex = buildAbilityIndex(); return abilityIndex; }
+    if (kind === 'feature') { if (!featureIndex) featureIndex = buildFeatureIndex(); return featureIndex; }
+    return null;
   }
 
   function init() {
@@ -88,10 +203,16 @@
     const catOpts = categories
       .map(c => `<option value="${escapeAttr(c)}">${escapeHtml(c)}</option>`)
       .join('');
+    const kindOpts = Object.entries(KINDS)
+      .map(([k, v]) => `<option value="${k}">${escapeHtml(v.label)}</option>`).join('');
 
     wrap.innerHTML = `
       <div style="display:flex;gap:0.4rem;align-items:flex-end;flex-wrap:wrap">
-        <div class="field" style="flex:1 1 10rem;min-width:9rem">
+        <div class="field" style="flex:0 1 9rem;min-width:8rem">
+          <label>Kind</label>
+          <select id="sap-lookup-kind">${kindOpts}</select>
+        </div>
+        <div class="field sap-category-field" style="flex:1 1 10rem;min-width:9rem">
           <label>Category</label>
           <select id="sap-lookup-category">
             <option value="">Any category</option>
@@ -99,10 +220,14 @@
           </select>
         </div>
         <div class="field" style="flex:2 1 14rem;min-width:12rem">
-          <label>Skill Trick</label>
+          <label id="sap-lookup-label">Skill Trick</label>
           <input type="text" id="sap-lookup" list="sap-trick-options"
                  placeholder="e.g. Acrobatic Backstab" autocomplete="off">
           <datalist id="sap-trick-options"></datalist>
+        </div>
+        <div class="field sap-printing-field" style="flex:2 1 14rem;min-width:12rem;display:none">
+          <label>Printing</label>
+          <select id="sap-printing"></select>
         </div>
         <button type="button" id="sap-lookup-add" class="btn-add"
                 style="height:2rem"
@@ -119,10 +244,15 @@
   }
 
   function wirePicker(wrap) {
-    const catSel  = document.getElementById('sap-lookup-category');
-    const trickIn = document.getElementById('sap-lookup');
-    const info    = document.getElementById('sap-info');
-    const addBtn  = document.getElementById('sap-lookup-add');
+    const kindSel  = document.getElementById('sap-lookup-kind');
+    const catSel   = document.getElementById('sap-lookup-category');
+    const catField = wrap.querySelector('.sap-category-field');
+    const nameIn   = document.getElementById('sap-lookup');
+    const nameLbl  = document.getElementById('sap-lookup-label');
+    const printSel = document.getElementById('sap-printing');
+    const printFld = wrap.querySelector('.sap-printing-field');
+    const info     = document.getElementById('sap-info');
+    const addBtn   = document.getElementById('sap-lookup-add');
     const datalist = document.getElementById('sap-trick-options');
 
     // Shared browsing-chip helper. Chip click: set value + show info
@@ -132,57 +262,118 @@
       ? PickerResults.attach(wrap, {
           itemNoun: 'skill trick',
           onPick: (name) => {
-            trickIn.value = name;
+            nameIn.value = name;
             updateInfo();
-            trickIn.focus();
+            nameIn.focus();
           },
         })
       : null;
 
+    const kind = () => kindSel.value || 'trick';
+    // The group (creature ability / class feature) the typed name resolves to.
+    const currentGroup = () => {
+      const g = groupsFor(kind());
+      return g ? g.get(nameKey(nameIn.value)) || null : null;
+    };
+    const currentMember = () => {
+      const g = currentGroup();
+      if (!g) return null;
+      return g.members[parseInt(printSel.value, 10) || 0] || g.members[0] || null;
+    };
+
     function refresh() {
-      const c = catSel.value;
+      const k = kind();
+      const spec = KINDS[k];
+      // style.display, not `hidden`: .field's display:flex outranks [hidden].
+      catField.style.display = k === 'trick' ? '' : 'none';
+      nameLbl.textContent = spec.label;
       datalist.innerHTML = '';
       const names = [];
-      for (const r of trickIndex.values()) {
-        if (c && r.category !== c) continue;
+      if (k === 'trick') {
+        const c = catSel.value;
+        for (const r of trickIndex.values()) {
+          if (c && r.category !== c) continue;
+          names.push(r.name);
+        }
+      } else {
+        for (const g of groupsFor(k).values()) names.push(g.name);
+        names.sort((a, b) => a.localeCompare(b));
+      }
+      for (const n of names) {
         const opt = document.createElement('option');
-        opt.value = r.name;
+        opt.value = n;
         // No opt.label — Firefox renders it as visible suggestion text.
         datalist.appendChild(opt);
-        names.push(r.name);
       }
       const n = names.length;
-      trickIn.placeholder = c
-        ? `${n} ${c} skill trick${n === 1 ? '' : 's'}`
-        : 'e.g. Acrobatic Backstab';
-      if (results) results.render(names, { typedFilter: trickIn.value.trim() });
+      nameIn.placeholder = (k === 'trick' && catSel.value)
+        ? `${n} ${catSel.value} skill trick${n === 1 ? '' : 's'}`
+        : (k === 'trick' ? spec.placeholder : `${spec.placeholder} (${n} names)`);
+      if (results) results.render(names, { typedFilter: nameIn.value.trim() });
+    }
+
+    // The Printing list for the typed name: one option per creature / class
+    // that prints it, kept on the first option unless the player chose one.
+    function refreshPrintings() {
+      const g = currentGroup();
+      printFld.style.display = g ? '' : 'none';
+      if (!g) { printSel.innerHTML = ''; return; }
+      const prev = printSel.dataset.forKey === nameKey(nameIn.value) ? printSel.value : '0';
+      printSel.dataset.forKey = nameKey(nameIn.value);
+      printSel.innerHTML = g.members.map((m, i) => {
+        const lvl = m.level ? ` ${m.level}` : '';
+        return `<option value="${i}">${escapeHtml(m.owner + lvl)} — ${escapeHtml(m.source || '?')}</option>`;
+      }).join('');
+      printSel.value = g.members[parseInt(prev, 10)] ? prev : '0';
     }
 
     function updateInfo() {
-      const r = trickIndex.get(trickIn.value.trim().toLowerCase());
-      if (!r) { info.style.display = 'none'; info.innerHTML = ''; return; }
+      if (kind() === 'trick') {
+        printFld.style.display = 'none';
+        const r = trickIndex.get(nameIn.value.trim().toLowerCase());
+        if (!r) { info.style.display = 'none'; info.innerHTML = ''; return; }
+        info.style.display = 'block';
+        info.innerHTML = renderInfo(r);
+        if (window.ErrataBadge) ErrataBadge.attach(info, r.trick_id);
+        return;
+      }
+      refreshPrintings();
+      const g = currentGroup();
+      const m = currentMember();
+      if (!g || !m) { info.style.display = 'none'; info.innerHTML = ''; return; }
       info.style.display = 'block';
-      info.innerHTML = renderInfo(r);
-      if (window.ErrataBadge) ErrataBadge.attach(info, r.trick_id);
+      info.innerHTML = renderMemberInfo(g, m);
     }
 
     function addToSpecials() {
-      const r = trickIndex.get(trickIn.value.trim().toLowerCase());
-      if (!r) { flash('Pick a skill trick first.', '#a66'); return; }
-      const text = formatForSpecials(r);
-      // De-dupe by name (case-insensitive) so re-adding is a no-op.
+      const k = kind();
+      let name, text;
+      if (k === 'trick') {
+        const r = trickIndex.get(nameIn.value.trim().toLowerCase());
+        if (!r) { flash('Pick a skill trick first.', '#a66'); return; }
+        name = r.name;
+        text = formatForSpecials(r);
+      } else {
+        const g = currentGroup();
+        const m = currentMember();
+        if (!g || !m) { flash(`Pick a ${KINDS[k].noun} first.`, '#a66'); return; }
+        text = formatMember(k, g, m);
+        name = text.split('\n')[0];
+      }
+      // De-dupe by the row's first line (case-insensitive) so re-adding is a
+      // no-op; a different printing of the same ability is a different row.
       const existing = Array.from(
         document.querySelectorAll('#special-abilities-container ' +
           '.special-ability-entry')
       ).map(t => (t.value || '').toLowerCase());
-      if (existing.some(s => s.startsWith(r.name.toLowerCase()))) {
-        flash(`"${r.name}" already in Special Abilities.`, '#aa8');
+      if (existing.some(s => s.startsWith(name.toLowerCase()))) {
+        flash(`"${name}" already in Special Abilities.`, '#aa8');
         return;
       }
       if (typeof Feats !== 'undefined' &&
           typeof Feats.addSpecialAbility === 'function') {
         Feats.addSpecialAbility(text);
-        flash(`Added "${r.name}".`, '#7a9');
+        flash(`Added "${name}".`, '#7a9');
       } else {
         flash('Feats module unavailable.', '#a66');
       }
@@ -197,10 +388,17 @@
       setTimeout(() => note.remove(), 3500);
     }
 
+    kindSel.addEventListener('change', () => {
+      nameIn.value = '';
+      printSel.dataset.forKey = '';
+      refresh();
+      updateInfo();
+    });
     catSel .addEventListener('change', refresh);
+    printSel.addEventListener('change', updateInfo);
     // Typed-name input refreshes BOTH the info panel and the chip wall.
-    trickIn.addEventListener('input',  () => { updateInfo(); refresh(); });
-    trickIn.addEventListener('change', updateInfo);
+    nameIn.addEventListener('input',  () => { updateInfo(); refresh(); });
+    nameIn.addEventListener('change', updateInfo);
     addBtn .addEventListener('click',  addToSpecials);
 
     refresh();
@@ -213,6 +411,15 @@
     ].filter(Boolean).join(' · ');
     const body = r.benefit || r.description || '';
     return body ? `${head}\n${body}` : head;
+  }
+
+  // The Special Abilities row for one printing (see the file header for the
+  // two bracket idioms and why a class feature carries no level).
+  function formatMember(kind, g, m) {
+    const kindTag = m.kind ? ` (${m.kind})` : '';
+    const owner = kind === 'feature' ? `${m.owner}, class feature` : m.owner;
+    const head = `[${owner}] ${g.name}${kindTag}`;
+    return [head, m.text.trim(), m.source ? `— ${m.source}` : ''].filter(Boolean).join('\n');
   }
 
   function renderInfo(r) {
@@ -233,12 +440,31 @@
     return html;
   }
 
+  function renderMemberInfo(g, m) {
+    const n = g.members.length;
+    const whose = m.level ? `${m.owner} ${m.level}` : m.owner;
+    let html = `<b>${escapeHtml(g.name)}</b>${m.kind ? ` (${escapeHtml(m.kind)})` : ''} ` +
+      `<span style="opacity:.7">— ${escapeHtml(whose)}, ${escapeHtml(m.source || '?')}` +
+      `${n > 1 ? ` · 1 of ${n} printings` : ''}</span>`;
+    if (window.VersionBadge) html += VersionBadge.html(m.version);
+    const body = m.text.trim();
+    html += `<div class="sap-info-desc" style="margin-top:0.35rem;line-height:1.4">` +
+      (body ? (window.RichText ? RichText.formatFeatureText(body, { collapseAt: Infinity })
+                               : escapeHtml(body))
+            : '<i style="opacity:.7">This printing has no text of its own.</i>') +
+      `</div>`;
+    return html;
+  }
+
   function escapeHtml(s) {
     return String(s == null ? '' : s)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;')
       .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
   function escapeAttr(s) { return escapeHtml(s); }
+
+  // Exposed for the suites: the row text a printing becomes.
+  window.SpecialAbilityPicker = { formatMember, nameKey };
 
   DB.ready.then((db) => { if (db) init(); });
 })();

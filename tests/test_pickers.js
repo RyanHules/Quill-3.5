@@ -13063,6 +13063,38 @@ test('reorder: feat and special-ability rows carry a handle; level-ups update cl
   assert(featureKey('Uncanny dodge') !== featureKey('Improved uncanny dodge'), 'a different feature is not');
 });
 
+// Report rmwvb6vkn-hs0e (creature and class abilities in the special-ability
+// picker), 2026-11-26.
+test('special-ability-picker: creature abilities and class features, by printing', (db) => {
+  const src = readSource('special-ability-picker.js');
+  for (const k of ["trick:", "creature:", "feature:"]) assert(src.includes(k), `the picker offers kind ${k}`);
+  assert(/FROM entry WHERE type IN \('creature', 'npc'\)/.test(src), 'creature abilities come from creatures and npcs');
+  assert(/FROM entry WHERE type IN \('class', 'prc'\)/.test(src), 'class features from classes and prestige classes');
+  assert((src.match(/if \(!allowed\(m\)\) continue;/g) || []).length === 2, 'both honour the book filter');
+  // The row text: a class feature never takes the "[Class N]" form class-picker
+  // rewrites on a level-up.
+  const fm = src.match(/function formatMember\(kind, g, m\) \{[\s\S]*?\n  \}/);
+  const formatMember = new Function(`${fm[0]}; return formatMember;`)();
+  const creatureRow = formatMember('creature', { name: 'Improved Grab' },
+    { owner: 'Kraken', kind: 'Ex', text: 'To use this ability…', source: 'Monster Manual' });
+  assertEq(creatureRow.split('\n')[0], '[Kraken] Improved Grab (Ex)', 'creature head');
+  assertEq(creatureRow.split('\n').pop(), '— Monster Manual', 'the source closes the row');
+  const featureRow = formatMember('feature', { name: 'Evasion' },
+    { owner: 'Rogue', kind: '', text: 'A rogue…', source: "Player's Handbook" });
+  assertEq(featureRow.split('\n')[0], '[Rogue, class feature] Evasion', 'class head');
+  assert(!featureRow.startsWith('[Rogue '), "class-picker's own-row prefix never matches it");
+  const fe = readSource('feats.js');
+  assert(/\^\\\[\(\[\^\\\]\]\+\?\), class feature\\\]/.test(fe), 'the ⓘ resolves the class-feature form');
+  assert(/ORDER BY CASE WHEN source = \? THEN 0 ELSE 1 END/.test(fe), 'at the printing the row names');
+  // The data the picker groups: real counts, so a broken query reads as red.
+  const sa = execAll(db, "SELECT COUNT(*) AS n FROM entry WHERE type IN ('creature','npc') " +
+    "AND json_extract(data, '$.special_abilities') IS NOT NULL")[0].n;
+  assertGE(sa, 2000, 'creatures and npcs with special abilities');
+  const evasion = execAll(db, "SELECT COUNT(DISTINCT e.id) AS n FROM entry e, json_each(e.data, '$.class_features') f " +
+    "WHERE e.type IN ('class','prc') AND lower(json_extract(f.value, '$.name')) LIKE 'evasion%'")[0].n;
+  assertGE(evasion, 15, 'Evasion has many class printings');
+});
+
 (async function main() {
   let db;
   try {

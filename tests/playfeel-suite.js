@@ -8840,6 +8840,53 @@
     await newCharacter();
   });
 
+  regression('RQ54: the special-ability picker adds a creature ability or a class feature, as printed', async () => {
+    // Report rmwvb6vkn-hs0e. Ryan: the player picks the printing, and that
+    // printing's text is added.
+    await newCharacter();
+    $('.tab[data-tab="tab-feats"]').click();
+    await wait(100);
+    const kind = $('#sap-lookup-kind'), name = $('#sap-lookup'), pr = $('#sap-printing');
+    const pickPrinting = (re) => {
+      const i = [...pr.options].findIndex(o => re.test(o.textContent));
+      if (i < 0) fail(`RQ54: no printing matching ${re}`);
+      pr.value = String(i);
+      pr.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    kind.value = 'creature'; kind.dispatchEvent(new Event('change', { bubbles: true }));
+    name.value = 'Improved Grab'; name.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(pr.options.length > 50, true, `RQ54: Improved Grab has many printings (${pr.options.length})`);
+    pickPrinting(/^Kraken — Monster Manual/);
+    $('#sap-lookup-add').click();
+    kind.value = 'feature'; kind.dispatchEvent(new Event('change', { bubbles: true }));
+    name.value = 'Evasion'; name.dispatchEvent(new Event('input', { bubbles: true }));
+    pickPrinting(/^Monk 2 — /);
+    $('#sap-lookup-add').click();
+    const rows = $$('#special-abilities-container .special-ability-entry').map(t => t.value);
+    expect(rows[0].split('\n')[0], '[Kraken] Improved Grab (Ex)', 'RQ54: the creature row names its creature');
+    expectIncludes(rows[0], 'the kraken must hit with an arm or tentacle', "RQ54: with the kraken's own text");
+    expect(rows[1].split('\n')[0], '[Monk, class feature] Evasion', 'RQ54: the class row names its class');
+    expectIncludes(rows[1], 'A monk of 2nd level', "RQ54: with the monk's own text");
+    // Each row's ⓘ opens its own printing.
+    for (const [i, want] of [[0, 'Kraken'], [1, 'Monk']]) {
+      const row = $$('#special-abilities-container .feat-row')[i];
+      row.querySelector('.btn-feat-info').click();
+      await wait(50);
+      expectIncludes(row.querySelector('.feat-rules').textContent, want, `RQ54: row ${i} ⓘ reads the ${want} printing`);
+    }
+    // A Rogue level-up rewrites "[Rogue N]" rows; a picked Rogue feature is not one.
+    kind.value = 'feature'; kind.dispatchEvent(new Event('change', { bubbles: true }));
+    name.value = 'Evasion'; name.dispatchEvent(new Event('input', { bubbles: true }));
+    pickPrinting(/^Rogue 2 — /);
+    $('#sap-lookup-add').click();
+    await applyClass('Rogue', 3);
+    await applyClass('Rogue', 4);
+    expect(specialNames().filter(n => n === '[Rogue, class feature] Evasion').length, 1,
+      'RQ54: the picked Rogue row survives the class being applied and levelled');
+    $('.tab[data-tab="tab-character"]').click();
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();
