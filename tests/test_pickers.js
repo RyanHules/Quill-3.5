@@ -12967,6 +12967,39 @@ test('class-picker: a class panel with no spells is retired, and loads re-derive
     'and retires a stale class panel a save already holds (Quall)');
 });
 
+// Reports rmwtpze6r-9rlz (typing performance) and rmwvals5l-7nt5 (typing moves
+// the window), 2026-11-26.
+test('typing: a keystroke in a text field defers the recalc; code-driven input does not', () => {
+  const src = readSource('app.js');
+  assert(/if \(e\.isTrusted && isTextEntry\(target\)\) \{[\s\S]{0,200}typingRecalcTimer = setTimeout\(/.test(src),
+    'only a TRUSTED input in a text field is deferred (tests and pickers dispatch input to recalc)');
+  assert(/\} else \{\s*recalcAll\(\);\s*\}/.test(src), 'every other input recalcs at once');
+  assert(/document\.addEventListener\("change", flushTypingRecalc\);/.test(src),
+    "a field's change flushes a pending recalc");
+  const m = src.match(/function isTextEntry\(el\) \{[\s\S]*?\n  \}/);
+  assert(m, 'isTextEntry exists');
+  const isTextEntry = new Function(`${m[0]}; return isTextEntry;`)();
+  const el = (tag, type) => ({ tagName: tag, getAttribute: (k) => (k === 'type' ? type : null) });
+  assertEq(isTextEntry(el('TEXTAREA')), true, 'textarea');
+  assertEq(isTextEntry(el('INPUT', null)), true, 'untyped input is text');
+  assertEq(isTextEntry(el('INPUT', 'text')), true, 'text input');
+  assertEq(isTextEntry(el('INPUT', 'number')), false, 'a number recalcs at once');
+  assertEq(isTextEntry(el('INPUT', 'checkbox')), false, 'a checkbox recalcs at once');
+  assertEq(isTextEntry(el('SELECT')), false, 'a select recalcs at once');
+});
+
+test('typing: autoExpand holds the page height while it measures (rmwvals5l-7nt5)', () => {
+  const src = readSource('app.js');
+  const body = src.match(/function autoExpand\(el\) \{[\s\S]*?\n  \}/);
+  assert(body, 'autoExpand exists');
+  const b = body[0];
+  const hold = b.indexOf('holder.style.minHeight = holder.offsetHeight');
+  const collapse = b.indexOf('el.style.height = "auto"');
+  const release = b.indexOf('holder.style.minHeight = heldMin');
+  assert(hold >= 0 && collapse > hold && release > collapse,
+    'the parent is held at its height BEFORE the collapse and released after the new height is set');
+});
+
 (async function main() {
   let db;
   try {

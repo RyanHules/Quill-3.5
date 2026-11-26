@@ -8661,6 +8661,50 @@
     await newCharacter();
   });
 
+  regression('RQ47: growing a long textarea never shortens the page (typing kept moving the window)', async () => {
+    // Report rmwvals5l-7nt5. autoExpand collapses the textarea to measure it;
+    // the page used to shrink with it (3709 -> 2288 px on Odhrán) and the scroll
+    // was clamped, which Firefox keeps. The page height is read at the instant
+    // autoExpand measures, through a getter on the textarea's scrollHeight.
+    await newCharacter();
+    $('.tab[data-tab="tab-feats"]').click();
+    await wait(150);
+    Feats.addSpecialAbility(Array.from({ length: 80 }, (_, i) => 'line ' + i).join('\n'));
+    const tas = $$('#special-abilities-container .special-ability-entry');
+    const ta = tas[tas.length - 1];
+    autoExpand(ta);
+    await wait(50);
+    window.scrollTo(0, document.scrollingElement.scrollHeight);
+    await wait(50);
+    const se = document.scrollingElement;
+    const pre = se.scrollHeight;
+    if (ta.offsetHeight < 600) fail('RQ47: the textarea did not grow; the measurement would be vacuous');
+    let mid = null;
+    const proto = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight');
+    Object.defineProperty(ta, 'scrollHeight', { configurable: true,
+      get() { const v = proto.get.call(this); mid = se.scrollHeight; return v; } });
+    try { autoExpand(ta); } finally { delete ta.scrollHeight; }
+    expect(mid, pre, 'RQ47: the page keeps its height while the textarea measures');
+    $('.tab[data-tab="tab-character"]').click();
+    window.scrollTo(0, 0);
+    await newCharacter();
+  });
+
+  regression('RQ48: an input event from code still recalculates at once', async () => {
+    // Report rmwtpze6r-9rlz deferred the recalc for KEYSTROKES in text fields.
+    // Pickers and specs dispatch `input` to make the sheet recalculate; those
+    // are not trusted events and must not wait.
+    await newCharacter();
+    set('dex-score', '14');
+    const before = $('#init-total').textContent;
+    const misc = $('#init-misc');
+    misc.value = '3';
+    misc.dispatchEvent(new Event('input', { bubbles: true }));   // no change event
+    expect($('#init-total').textContent !== before, true,
+      `RQ48: initiative moved at once (was ${before})`);
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

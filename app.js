@@ -13,12 +13,23 @@
   // ============================================================
   function autoExpand(el) {
     if (!el) return;
+    // Measuring collapses the textarea to one row for an instant, and the page
+    // shrinks with it. Near the bottom of a long tab the browser clamps the
+    // scroll position to the shorter page; Chromium puts it back when the height
+    // returns, Firefox keeps it and then scrolls the caret into view at the
+    // bottom of the screen (report rmwvals5l-7nt5: "typing ... resets the
+    // window view so that the cursor is at the bottom of the screen"; measured
+    // 2026-11-26 on an 80-line special ability: page 3709 -> 2288 px, scrollY
+    // 2809 -> 1388, mid-measure). The parent holds the space while it measures,
+    // so the page never gets shorter than it is.
+    const holder = el.parentElement;
+    const heldMin = holder ? holder.style.minHeight : "";
+    if (holder) holder.style.minHeight = holder.offsetHeight + "px";
     el.style.height = "auto";
     const h = el.scrollHeight;
-    if (h > 0) {
-      el.style.height = h + "px";
-      return;
-    }
+    if (h > 0) el.style.height = h + "px";
+    if (holder) holder.style.minHeight = heldMin;
+    if (h > 0) return;
     // scrollHeight is 0 when the element is inside a hidden tab,
     // closed <details>, or otherwise not laid out yet. Retry after
     // the next paint — by then layout has settled. This is the
@@ -1167,7 +1178,30 @@
   document.addEventListener("classes-changed", reconstructTimelineFromState);
   document.addEventListener("bloodline-changed", reconstructTimelineFromState);
 
-  // Auto-recalc on any input change in relevant tabs
+  // Auto-recalc on any input change in relevant tabs.
+  //
+  // A KEYSTROKE in a text field recalculates once typing pauses, not on every
+  // key (report rmwtpze6r-9rlz: a full recalc measured 74 ms on a built
+  // character, 44 of them the audit widget and the feat prerequisite badges,
+  // and it ran on every key, the character's name included). Only a trusted
+  // event is deferred: code and tests that dispatch `input` to make the sheet
+  // recalculate still get it at once, and a field's `change` (Enter, leaving
+  // it) flushes a pending recalc, so nothing is left stale when the player
+  // moves on. Numbers, selects and checkboxes recalc at once as before.
+  const TYPING_RECALC_MS = 150;
+  let typingRecalcTimer = null;
+  function isTextEntry(el) {
+    if (el.tagName === "TEXTAREA") return true;
+    if (el.tagName !== "INPUT") return false;
+    const t = (el.getAttribute("type") || "text").toLowerCase();
+    return t === "text" || t === "search";
+  }
+  function flushTypingRecalc() {
+    if (typingRecalcTimer === null) return;
+    clearTimeout(typingRecalcTimer);
+    typingRecalcTimer = null;
+    recalcAll();
+  }
   document.addEventListener("input", (e) => {
     const target = e.target;
     if (
@@ -1181,9 +1215,18 @@
       target.closest("#tab-feats") ||
       target.id === "char-level"
     ) {
-      recalcAll();
+      if (e.isTrusted && isTextEntry(target)) {
+        clearTimeout(typingRecalcTimer);
+        typingRecalcTimer = setTimeout(() => {
+          typingRecalcTimer = null;
+          recalcAll();
+        }, TYPING_RECALC_MS);
+      } else {
+        recalcAll();
+      }
     }
   });
+  document.addEventListener("change", flushTypingRecalc);
 
   // Expose the full-recalc entry point so external pickers (template-,
   // trait-, …) can trigger a recalc after apply/remove. Several already call
