@@ -13383,6 +13383,24 @@ test('slots: the audit, the live bus and the Prepared counter read Spells.levelS
     'the live bus capacity must be Spells.levelSlots, with its Item Familiar part published');
 });
 
+// rmwyfdxt0-a9rm: with "Picker follows level tab" ticked, moving to another
+// level clears the name typed for the old one. One helper, three pickers.
+test('pickers: following the level tab to another level clears the picker name', () => {
+  const strip = (s) => s.replace(/\r\n/g, '\n').replace(/\/\/[^\n]*/g, '');
+  const pr = strip(readSource('picker-results.js'));
+  assert(/function followLevelTab\(panel, levelInput, nameInput\)/.test(pr),
+    'followLevelTab takes the picker name input');
+  const sync = pr.slice(pr.indexOf('const sync = () =>'), pr.indexOf("cb.addEventListener('change'"));
+  assert(/levelInput\.value = lvl;[\s\S]*nameInput\.value = ''/.test(sync),
+    'sync clears the name AFTER moving the level (and only when it moved: the early return above)');
+  assert(/if \(levelInput\.value === lvl\) return;/.test(sync), 'a tab on the shown level changes nothing');
+  for (const [f, v] of [['spell-picker.js', 'spellInput'], ['power-picker.js', 'pwrIn'],
+                        ['maneuver-picker.js', 'manIn']]) {
+    assert(new RegExp(`followLevelTab\\(panel, \\w+, ${v}\\)`).test(readSource(f)),
+      `${f} must pass its name input (${v}) to followLevelTab`);
+  }
+});
+
 (async function main() {
   let db;
   try {

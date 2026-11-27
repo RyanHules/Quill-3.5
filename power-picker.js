@@ -561,7 +561,7 @@
     classSel.addEventListener('change', () => { refresh(); updateInfo(); });
     lvlIn.addEventListener('input',    () => { refresh(); updateInfo(); });
     if (typeof PickerResults !== 'undefined' && PickerResults.followLevelTab) {
-      PickerResults.followLevelTab(panel, lvlIn);
+      PickerResults.followLevelTab(panel, lvlIn, pwrIn);
     }
     if (displaySel) displaySel.addEventListener('change', () => { refresh(); updateInfo(); });
     // pwrIn input: refresh BOTH the info panel AND the chip wall —

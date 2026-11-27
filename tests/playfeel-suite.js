@@ -9057,6 +9057,36 @@
     await newCharacter();
   });
 
+  regression('RQ58: following the level tab to another level clears the picker name', async () => {
+    // Report rmwyfdxt0-a9rm.
+    await newCharacter();
+    await applyClass('Wizard', 5);
+    document.querySelector('[data-tab="tab-spells"]').click();
+    await wait(150);
+    const panel = expectExists('#caster-0', 'RQ58: wizard panel');
+    const cb = panel.querySelector('.picker-follow-tab-cb');
+    if (!cb) fail('RQ58: no "Picker follows level tab" box');
+    cb.checked = true;
+    cb.dispatchEvent(new Event('change', { bubbles: true }));
+    const tab = (n) => panel.querySelector(`.spell-level-tab[data-level="${n}"]`);
+    tab(1).click();
+    await wait(50);
+    const name = panel.querySelector('.sp-spell');
+    const lvl = panel.querySelector('.sp-level');
+    name.value = 'Magic Missile';
+    name.dispatchEvent(new Event('input', { bubbles: true }));
+    tab(1).click();
+    await wait(50);
+    expect(name.value, 'Magic Missile', 'RQ58: the level already shown keeps the name');
+    tab(2).click();
+    await wait(50);
+    expect(lvl.value, '2', 'RQ58: the picker followed to level 2');
+    expect(name.value, '', 'RQ58: and cleared the level-1 name');
+    cb.checked = false;
+    cb.dispatchEvent(new Event('change', { bubbles: true }));
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

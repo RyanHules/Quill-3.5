@@ -289,7 +289,13 @@
   // than the others in the bar, so the bar's labels no longer lined up
   // (report rmwpzpwoi-2dzy). Only without that row (no Spells module) does it
   // fall back to the field.
-  function followLevelTab(panel, levelInput) {
+  // `nameInput` is the picker's own name box. When the follow MOVES the Level
+  // filter to another level, the name typed for the old level no longer
+  // belongs to the list being shown, so it is cleared (report rmwyfdxt0-a9rm).
+  // A tab click that lands on the level already shown leaves it alone, and so
+  // does unticking (that widens the filter to every level, where the name is
+  // still a valid pick).
+  function followLevelTab(panel, levelInput, nameInput) {
     if (!panel || !levelInput || levelInput.dataset.followWired) return;
     levelInput.dataset.followWired = '1';
     const field = levelInput.closest('.field') || levelInput.parentElement;
@@ -313,6 +319,10 @@
       if (levelInput.value === lvl) return;
       levelInput.value = lvl;
       levelInput.dispatchEvent(new Event('input', { bubbles: true }));
+      if (nameInput && nameInput.value) {
+        nameInput.value = '';
+        nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+      }
     };
     cb.addEventListener('change', () => {
       if (cb.checked) sync();

@@ -1025,7 +1025,7 @@
     levelInput.addEventListener('input', refreshMetamagicRow);
     levelInput.addEventListener('input', refreshTagCounts);
     if (typeof PickerResults !== 'undefined' && PickerResults.followLevelTab) {
-      PickerResults.followLevelTab(panel, levelInput);
+      PickerResults.followLevelTab(panel, levelInput, spellInput);
     }
     if (componentSelect) componentSelect.addEventListener('change', refreshSpellList);
     // (Tag changes are now wired via TagFilter's onChange callback above.)

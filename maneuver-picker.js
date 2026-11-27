@@ -415,7 +415,7 @@
     discSel.addEventListener('change', () => { refresh(); updateInfo(); });
     lvlIn.addEventListener('input',   () => { refresh(); updateInfo(); });
     if (typeof PickerResults !== 'undefined' && PickerResults.followLevelTab) {
-      PickerResults.followLevelTab(panel, lvlIn);
+      PickerResults.followLevelTab(panel, lvlIn, manIn);
     }
     // Typed-name input also refreshes the chip wall so it narrows
     // by substring as the user types.
