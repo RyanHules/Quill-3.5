@@ -9294,6 +9294,28 @@
     await newCharacter();
   });
 
+  regression('RQ67: a worn item\'s DB rows count unless the player typed that kind', async () => {
+    // Ryan: "use the DB rows". Crown of Steady Rulership (Complete Adventurer):
+    // +5 competence Sense Motive always, +5 Spot "to see through disguises".
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 });
+    const sm = rq5Total('Sense Motive');
+    Equipment.addMagicItem({ name: 'Crown of Steady Rulership', worn: true });
+    window.recalcAll();
+    await wait(200);
+    expect(rq5Total('Sense Motive') - sm, 5, 'RQ67: the always-on row counts');
+    expectIncludes(rq5Note('Spot'), 'to see through disguises', 'RQ67: the conditional one is a note');
+    // The player ticks Skill Bonuses and types it: their numbers govern.
+    const entry = $$('#magic-items-container .magic-item-entry').pop();
+    const tog = entry.querySelector('.mi-skill-toggle');
+    tog.checked = true; tog.dispatchEvent(new Event('change', { bubbles: true }));
+    window.recalcAll();
+    await wait(150);
+    expect(rq5Total('Sense Motive') - sm, 0, 'RQ67: a ticked toggle with nothing typed: the DB row stops');
+    expectIncludes(rq5Note('Spot'), 'to see through disguises', 'RQ67: the note stays');
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

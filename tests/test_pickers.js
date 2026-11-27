@@ -13612,6 +13612,35 @@ test('save swaps: a `replaces` row swaps the ability, at its raw modifier, even 
     'the save drops the replaced ability from the player\'s list once and marks it');
 });
 
+test('conditions, all-skills notes, companion saves and worn items reach the sheet', () => {
+  const strip = (s) => s.replace(/\r\n/g, '\n').replace(/\/\/[^\n]*/g, '');
+  const cond = strip(readSource('conditions.js'));
+  const gab = strip(extractFunctionBody(readSource('conditions.js'), 'getActiveBonuses') || '');
+  assert(/out\.skillBonuses\.push\(\{ amount: c\.skill \* n, bonus_category: category/.test(gab)
+    && /out\.abilityCheckBonuses\.push/.test(gab), 'conditions type their skill and check penalties');
+  const man = strip(extractFunctionBody(readSource('conditions.js'), 'aggregateManualNotes') || '');
+  assert(!/all skill checks|ability checks/.test(man), 'and no longer list them as "apply manually"');
+  const sk = strip(readSource('skills.js'));
+  assert(/\+ checkAbilBonus \+ condSkillBonus;/.test(sk) && /misc \+ condSkillBonus;/.test(sk),
+    'the condition share reaches every skill total, custom skills included');
+  assert(/DND35\.stackBonuses\(condSkill\)/.test(sk), 'stacked by type (shaken + frightened = -2)');
+  assert(/getElementById\("skills-situational-all"\)/.test(sk) && /ALL_SKILLS\.has/.test(sk),
+    'conditional all-skills bonuses are listed once above the table');
+  assert(/DND35\.stackBonuses\(chkAbil\.map/.test(sk), 'ability-skill bonuses stack by type');
+  assert(readSource('index.html').includes('id="skills-situational-all"'), 'index.html has the list');
+  assert(/Conditions\.getActiveBonuses\(\)\.abilityCheckBonuses/.test(readSource('character.js')),
+    'the Check-bonuses strip shows the condition penalty');
+  const comp = strip(readSource('companion.js'));
+  assert(/Character\.saveTerms\[s\.toLowerCase\(\)\]/.test(comp) && /compSave\$\{s\}Abilities/.test(comp),
+    'companion saves use the save term widget and save it');
+  const eq = strip(extractFunctionBody(readSource('equipment.js'), 'wornItemDbRows') || '');
+  assert(/save: "\.mi-save-toggle", skill: "\.mi-skill-toggle", grapple: "\.mi-grapple-toggle"/.test(eq)
+    && /if \(gate && !cond && entry\.querySelector\(gate\)\?\.checked\) continue;/.test(eq),
+    'a worn item\'s always-on DB rows of a kind stop when the player ticks that kind; notes stay');
+  assert(/typeof Equipment !== 'undefined' \? Equipment : null/.test(readSource('data.js')),
+    'worn items\' ability-check rows reach the strip');
+});
+
 (async function main() {
   let db;
   try {

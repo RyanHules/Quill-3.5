@@ -517,6 +517,10 @@ const Skills = (function () {
   function recalc(getAbilityMod) {
     const acPenalty = int($("#armor-check-penalty").value);
     const equipSkillBonuses = (typeof Equipment !== "undefined" && Equipment.getSkillBonuses) ? Equipment.getSkillBonuses() : {};
+    // Worn items' DB skill rows (RQ5 deferral 5): only for items whose own
+    // skill toggle is off, so a hand-typed bonus never counts twice.
+    const itemSkill = (typeof Equipment !== "undefined" && Equipment.getActiveSkillBonuses)
+      ? Equipment.getActiveSkillBonuses() : { direct: {}, global: 0, situational: [] };
     // Item-familiar bonuses (UA pp.170-171): each invested-skill-rank
     // group grants +1 bonuses that can be applied to any skill,
     // bypassing the max-ranks cap. Returns a {skill_name_lower:
@@ -688,7 +692,8 @@ const Skills = (function () {
       Array.isArray(featSkill.situational) ? featSkill.situational : [],
       Array.isArray(classSkill.situational) ? classSkill.situational : [],
       Array.isArray(meldSkill.situational) ? meldSkill.situational : [],
-      Array.isArray(traitSkill.situational) ? traitSkill.situational : []);
+      Array.isArray(traitSkill.situational) ? traitSkill.situational : [],
+      Array.isArray(itemSkill.situational) ? itemSkill.situational : []);
 
     // Ensure a subtype row exists for any Craft/Perform/Profession-specific
     // structured bonus so the bonus has somewhere to land (Gnome "+2 Craft
@@ -774,8 +779,6 @@ const Skills = (function () {
       const situational = synergies.filter(s => s.situational);
       const synergyBonus = unconditional.reduce((sum, s) => sum + s.bonus, 0);
 
-      // Equipment skill bonuses (from worn magic items)
-      const equipBonus = equipSkillBonuses[skillName] || 0;
       // Item Familiar skill bonuses (lowercased lookup).
       const ifamBonus = itemFamiliarSkillBonuses[(skillName || "").toLowerCase()] || 0;
       // Bloodline DIRECT skill bonus (unconditional). Match the full skill
@@ -785,6 +788,11 @@ const Skills = (function () {
       const blKey = (skillName || "").toLowerCase();
       const blBaseKey = (baseName && baseName !== skillName)
         ? baseName.toLowerCase() : null;
+      // Equipment skill bonuses (worn magic items): the hand-entered ones,
+      // plus the DB rows of items whose skill toggle is off (RQ5 deferral 5).
+      const equipBonus = (equipSkillBonuses[skillName] || 0)
+        + (itemSkill.direct[blKey] || 0)
+        + (blBaseKey ? (itemSkill.direct[blBaseKey] || 0) : 0) + (itemSkill.global || 0);
       const bloodlineBonus = (bloodlineSkill.direct[blKey] || 0)
         + (blBaseKey ? (bloodlineSkill.direct[blBaseKey] || 0) : 0);
       // Size modifier — Hide only. Can be negative (Large+ creatures).

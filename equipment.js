@@ -1989,6 +1989,78 @@ const Equipment = (function () {
   // ============================================================
   // Get active ability bonuses from worn magic items
   // ============================================================
+  // ============================================================
+  // DB bonus rows of worn magic items (RQ5 deferral 5, Ryan: "use the DB
+  // rows"). A worn item whose name resolves to a DB item / weapon / armor /
+  // gear entry contributes that entry's structured `bonuses`:
+  //   * ALWAYS-ON rows of a kind (save, skill, grapple) apply only while the
+  //     item's own toggle for that kind is OFF. A ticked toggle means the
+  //     player typed that kind's numbers, and those govern: this is the
+  //     double-count guard (typing "Cloak of Resistance +2" fills the save
+  //     boxes from the name, and the DB row must not add a second +2).
+  //   * Ability-check rows have no hand-entered box, so they always apply.
+  //   * CONDITIONAL rows always appear, as notes: hand entry cannot hold a
+  //     condition. Scaling rows (a "+N" that depends on the item's grade) are
+  //     dropped by the categorizers' marker guard; the name parser covers those.
+  // Resolved by name, "<name> +N" falling back to "<name>"; a 3.5 printing first.
+  // AC stays with the Protective Items list, which is the AC onion's item input.
+  // ============================================================
+  const _itemRowCache = new Map();
+  function itemDbRows(name) {
+    const key = String(name || "").trim().toLowerCase();
+    if (!key) return [];
+    if (_itemRowCache.has(key)) return _itemRowCache.get(key);
+    let rows = [];
+    if (typeof DB !== "undefined" && DB.isLoaded && DB.isLoaded()) {
+      const find = (n) => DB.queryOne(
+        "SELECT json_extract(data,'$.bonuses') b FROM entry WHERE type IN " +
+        "('item','weapon','armor','gear') AND LOWER(name) = ? " +
+        "ORDER BY CASE version WHEN '3.5' THEN 0 ELSE 1 END LIMIT 1", [n]);
+      let hit = find(key);
+      if (!hit) {
+        const bare = key.replace(/\s*\+\d+\s*$/, "");
+        if (bare !== key) hit = find(bare);
+      }
+      try { rows = hit && hit.b ? JSON.parse(hit.b) : []; } catch (e) { rows = []; }
+      if (!Array.isArray(rows)) rows = [];
+      _itemRowCache.set(key, rows);     // cache only once the DB answered
+    }
+    return rows;
+  }
+  // The worn items' DB rows that apply, each tagged with the item's name.
+  function wornItemDbRows() {
+    const out = [];
+    const GATE = { save: ".mi-save-toggle", skill: ".mi-skill-toggle", grapple: ".mi-grapple-toggle" };
+    $$(".magic-item-entry").forEach((entry) => {
+      if (!entry.querySelector(".mi-worn")?.checked) return;
+      const name = (entry.querySelector(".mi-name")?.value || "").trim();
+      if (!name) return;
+      for (const b of itemDbRows(name)) {
+        if (!b || typeof b !== "object") continue;
+        const gate = GATE[b.bonus_type];
+        const cond = b.condition != null && String(b.condition).trim() !== "";
+        if (gate && !cond && entry.querySelector(gate)?.checked) continue;
+        out.push(Object.assign({}, b, { source: name }));
+      }
+    });
+    return out;
+  }
+  // The skill rows, categorized: { direct: {skill_lower: n}, global, situational }.
+  function getActiveSkillBonuses() {
+    return (typeof DND35 !== "undefined" && DND35.categorizeSkillBonuses)
+      ? DND35.categorizeSkillBonuses(wornItemDbRows())
+      : { direct: {}, global: 0, situational: [] };
+  }
+  function getActiveAbilityCheckBonuses() {
+    return (typeof DND35 !== "undefined" && DND35.categorizeAbilityCheckBonuses)
+      ? DND35.categorizeAbilityCheckBonuses(wornItemDbRows())
+      : { direct: [], situational: [] };
+  }
+  function getActiveGrappleSituational() {
+    return (typeof DND35 !== "undefined" && DND35.categorizeGrappleBonuses)
+      ? DND35.categorizeGrappleBonuses(wornItemDbRows()).situational : [];
+  }
+
   function getActiveBonuses() {
     const bonuses = { abilities: {}, saves: {}, ac: 0 };
     $$(".magic-item-entry").forEach((entry) => {
@@ -2043,6 +2115,12 @@ const Equipment = (function () {
         if (amt) out.direct[s].push({ amount: amt, bonus_category: type, source });
       });
     });
+    // The DB rows of worn items whose save toggle is off (RQ5 deferral 5).
+    if (typeof DND35 !== "undefined" && DND35.categorizeSaveBonuses) {
+      const db = DND35.categorizeSaveBonuses(wornItemDbRows());
+      for (const s of ["fort", "ref", "will"]) out.direct[s].push(...db.direct[s]);
+      out.situational.push(...db.situational);
+    }
     return out;
   }
 
@@ -2060,6 +2138,10 @@ const Equipment = (function () {
       const source = (entry.querySelector(".mi-name")?.value || "").trim() || "magic item";
       list.push({ amount: amt, bonus_category: type, source });
     });
+    // The DB rows of worn items whose grapple toggle is off (RQ5 deferral 5).
+    if (DND35.categorizeGrappleBonuses) {
+      list.push(...DND35.categorizeGrappleBonuses(wornItemDbRows()).direct);
+    }
     const stacked = DND35.stackBonuses(list);
     return {
       amount: stacked.total,
@@ -2127,6 +2209,8 @@ const Equipment = (function () {
   // Public API
   // ============================================================
   return {
+    // Worn items' DB bonus rows (RQ5 deferral 5).
+    getActiveSkillBonuses, getActiveAbilityCheckBonuses, getActiveGrappleSituational,
     addGearRow, addMagicItem, buildMagicItemSlots, removeMagicItem,
     recalcWeight,
     // The ONE carried-weight calculation — character.js's load category reads
