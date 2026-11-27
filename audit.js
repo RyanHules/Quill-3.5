@@ -120,11 +120,6 @@ const Audit = (function () {
     s.hasAnyClass = s.appliedClasses.length > 0;
     // Spell slots / prepared / known per caster panel.
     s.casters = [];
-    // Item Familiar bonus slots (UA p.171): collect once per audit
-    // pass since the same global pool applies to all panels.
-    const ifamBonuses = (typeof ItemFamiliar !== 'undefined'
-      && ItemFamiliar.getAllSpellSlotBonuses)
-      ? ItemFamiliar.getAllSpellSlotBonuses() : [];
     for (const panel of document.querySelectorAll('[data-caster-type="spellcasting"]')) {
       const notes = panel.querySelector('.caster-notes')?.value?.trim() || '(unnamed)';
       // Combine tab label + notes for class identification (matches
@@ -133,26 +128,19 @@ const Audit = (function () {
       const tabBtn = document.querySelector(`.inner-tab[data-caster-idx="${idx}"]`);
       const label = (tabBtn ? tabBtn.textContent.replace('×', '').trim() : '');
       const identity = (label + ' ' + notes).toLowerCase();
-      // Per-level item-familiar bonuses for this panel — same liberal
-      // substring match spells.js uses for slot display.
-      const ifamBonusesByLevel = {};
-      for (const b of ifamBonuses) {
-        if (identity.includes(b.class.toLowerCase())) {
-          ifamBonusesByLevel[b.bonusLevel] =
-            (ifamBonusesByLevel[b.bonusLevel] || 0) + 1;
-        }
-      }
       const c = { name: notes, identity, levels: [] };
       const table = panel.querySelector('.spell-slots-table');
       const maxLvl = int(table?.dataset.maxLevel || 9);
       for (let i = 0; i <= maxLvl; i++) {
-        const perDay   = int(panel.querySelector(`.sc-per-day[data-lvl="${i}"]`)?.value);
-        const bonus    = int(panel.querySelector(`.sc-bonus[data-lvl="${i}"]`)?.value);
-        const domain   = int(panel.querySelector(`.sc-domain-slots[data-lvl="${i}"]`)?.value);
-        const spec     = int(panel.querySelector(`.sc-specialist-slots[data-lvl="${i}"]`)?.value);
-        const ifam     = ifamBonusesByLevel[i] || 0;
-        const total    = perDay + bonus + domain + spec + ifam;
-        const used     = int(panel.querySelector(`.sc-used[data-lvl="${i}"]`)?.value);
+        // The level's TOTAL is read from Spells.levelSlots, the same
+        // computation the slot table's Remaining column shows (report
+        // rmwyfar98-egqo). Summing the columns here left out the Extra
+        // column and the bonus-slot castability gate, so a wizard with an
+        // Extra L3 slot and four prepared spells was told "prepared 4 into
+        // 3 slots".
+        const slots    = Spells.levelSlots(panel, i);
+        const total    = slots.total;
+        const used     = slots.used;
         const cap      = int(panel.querySelector(`.sc-known[data-lvl="${i}"]`)?.value);
         // Count Known-list rows but EXCLUDE freebies — class-granted
         // spells like Sand Shaper's Desert Insight are visible in the

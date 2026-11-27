@@ -1108,6 +1108,90 @@ const Spells = (function () {
   // `totalSlots` is optional — when null we read the current value from
   // the slots row so the counter stays consistent when rows mutate
   // without a full recalc.
+  // Item Familiar bonus slots (UA p.171) that reach ONE spellcasting panel,
+  // as { spellLevel: count }. Each invested slot of level N grants a bonus
+  // slot of level N-2 in the same class, matched liberally: the panel's tab
+  // label or notes containing the class name (case-insensitive substring).
+  // `all` is the global pool when the caller already has it (recalc reads it
+  // once for every panel).
+  function ifamSlotsByLevel(panel, all) {
+    const pool = all || ((typeof ItemFamiliar !== "undefined"
+      && ItemFamiliar.getAllSpellSlotBonuses)
+      ? ItemFamiliar.getAllSpellSlotBonuses() : []);
+    const out = {};
+    if (!pool.length) return out;
+    const idx = (panel.id || "").replace(/^caster-/, "");
+    const tabBtn = document.querySelector(`.inner-tab[data-caster-idx="${idx}"]`);
+    const label = (tabBtn ? tabBtn.textContent.replace("×", "").trim() : "").toLowerCase();
+    const notes = (panel.querySelector(".caster-notes")?.value || "").toLowerCase();
+    const identity = label + " " + notes;
+    for (const b of pool) {
+      if (identity.includes(String(b.class || "").toLowerCase())) {
+        out[b.bonusLevel] = (out[b.bonusLevel] || 0) + 1;
+      }
+    }
+    return out;
+  }
+
+  // The slots a spellcasting panel has at one spell level: THE computation.
+  // The slot table's Remaining column, the Prepared counter, the character
+  // audit and the live bus all read it, so they cannot disagree (report
+  // rmwyfar98-egqo: the audit summed the columns itself, skipped Extra, and
+  // so called a full prepared list over-prepared).
+  function levelSlots(panel, i, ifamByLevel) {
+    // A printed "0" and a printed "—" are DIFFERENT: 0 means the table
+    // grants none but the level is reachable (Paladin 4 / Bard 2 → "you
+    // can cast one only if your ability score gives you a bonus spell of
+    // that level"), "—" means the level is closed entirely. The class
+    // picker preserves the distinction — 0 lands as "0", "—" leaves the
+    // box empty — so read the RAW value, not just int().
+    const perDayRaw =
+      (panel.querySelector(`.sc-per-day[data-lvl="${i}"]`)?.value ?? "").trim();
+    const perDay = int(perDayRaw);
+    const perDayIsPrintedZero = perDayRaw !== "" && perDay === 0;
+    const bonus = int(panel.querySelector(`.sc-bonus[data-lvl="${i}"]`)?.value);
+    const domain = int(panel.querySelector(`.sc-domain-slots[data-lvl="${i}"]`)?.value);
+    const specialist = int(panel.querySelector(`.sc-specialist-slots[data-lvl="${i}"]`)?.value);
+    // Extra slots from feats / irregular PrCs / items. Unlike
+    // `bonus` (auto-filled from ability mod and gated on base
+    // castability), `extra` is purely user-controlled and never
+    // overwritten — the rebuild-killer use case is "I have +1
+    // L3 slot from Bracers of Wizardry that I want to track."
+    // Counted toward the total even when base perDay is 0 (some
+    // sources grant access to levels you can't normally cast).
+    const extra = int(panel.querySelector(`.sc-extra[data-lvl="${i}"]`)?.value);
+    const used = int(panel.querySelector(`.sc-used[data-lvl="${i}"]`)?.value);
+    // Item Familiar bonus slots (UA p.171). Stack with the regular
+    // pool — the user can use them like any other slot.
+    const ifam = (ifamByLevel || ifamSlotsByLevel(panel))[i] || 0;
+    // PHB Bonus Spells sidebar: "You can only receive bonus spells
+    // of a level you can already cast." If base `perDay` is 0 and
+    // there's no domain/specialist slot at this level either, the
+    // caster can't cast at level N — so the ability-mod bonus
+    // contributes 0. Without this gate, a Wizard 5 with INT 18
+    // would show a phantom L4 slot (base 0, bonus +1) even though
+    // Wizard L4 access starts at class level 7. (Wizard's unreachable
+    // levels are printed "—", so that guard still holds.)
+    //
+    // …EXCEPT a printed 0, which is exactly the "you can cast one only
+    // if you have a bonus spell of that level" case the class tables
+    // footnote — Paladin 4, Bard 2, Ranger 4, Assassin 1. Those levels
+    // ARE castable, purely on the bonus slot (report rms3rtyu9-ax0a).
+    //
+    // …AND any slot from the Extra column or an Item Familiar. A slot
+    // at a level is the ability to cast at that level, whatever granted
+    // it, so the level's bonus spells come with it (report
+    // rmwlenw4v-absm: a level holding only bonus + extra slots dropped
+    // the bonus from the total).
+    const castable =
+      (perDay + domain + specialist + extra + ifam) > 0 || perDayIsPrintedZero;
+    const effectiveBonus = castable ? bonus : 0;
+    return {
+      total: perDay + effectiveBonus + domain + specialist + extra + ifam,
+      used, perDay, bonus: effectiveBonus, domain, specialist, extra, ifam,
+    };
+  }
+
   function updatePreparedCount(panel, lvl, totalSlots) {
     if (!panel) return;
     const counter = panel.querySelector(`.sc-prepared-count[data-lvl="${lvl}"]`);
@@ -1125,13 +1209,7 @@ const Spells = (function () {
       const stashed = panel.querySelector(`.sc-remain[data-lvl="${lvl}"]`)?.dataset.totalSlots;
       if (stashed != null && stashed !== '') totalSlots = int(stashed);
     }
-    if (totalSlots == null) {
-      const perDay  = int(panel.querySelector(`.sc-per-day[data-lvl="${lvl}"]`)?.value);
-      const bonus   = int(panel.querySelector(`.sc-bonus[data-lvl="${lvl}"]`)?.value);
-      const domain  = int(panel.querySelector(`.sc-domain-slots[data-lvl="${lvl}"]`)?.value);
-      const spec    = int(panel.querySelector(`.sc-specialist-slots[data-lvl="${lvl}"]`)?.value);
-      totalSlots = perDay + bonus + domain + spec;
-    }
+    if (totalSlots == null) totalSlots = levelSlots(panel, lvl).total;
     // No slots at this level — caster can't prepare here, hide.
     if (!totalSlots || totalSlots <= 0) { counter.textContent = ''; return; }
     let n = 0;
@@ -2723,20 +2801,7 @@ const Spells = (function () {
     $$("[data-caster-type='spellcasting']").forEach((panel) => {
       const ability = panel.querySelector(".sc-ability")?.value || "";
       const abilityMod = ability && abilityModFn ? abilityModFn(ability) : 0;
-      // Match this panel's class name against the item-familiar
-      // invested-slot rows. Liberal: panel-tab-label or notes
-      // containing the class name (case-insensitive substring) hits.
-      const idx = (panel.id || "").replace(/^caster-/, "");
-      const tabBtn = document.querySelector(`.inner-tab[data-caster-idx="${idx}"]`);
-      const panelLabel = (tabBtn ? tabBtn.textContent.replace("×","").trim() : "").toLowerCase();
-      const panelNotes = (panel.querySelector(".caster-notes")?.value || "").toLowerCase();
-      const panelIdentity = panelLabel + " " + panelNotes;
-      const ifamBonusesByLevel = {};
-      for (const b of allIfamBonuses) {
-        if (panelIdentity.includes(b.class.toLowerCase())) {
-          ifamBonusesByLevel[b.bonusLevel] = (ifamBonusesByLevel[b.bonusLevel] || 0) + 1;
-        }
-      }
+      const ifamBonusesByLevel = ifamSlotsByLevel(panel, allIfamBonuses);
       // M-dual (2026-05-16): bonus spells per day can come from a
       // DIFFERENT ability than spell DCs for a handful of classes —
       // Favored Soul (CHA bonus / WIS DC) and Spirit Shaman (WIS
@@ -2800,54 +2865,11 @@ const Spells = (function () {
             bonusEl.dataset.autoBonus = displayVal;
           }
         }
-        // A printed "0" and a printed "—" are DIFFERENT: 0 means the table
-        // grants none but the level is reachable (Paladin 4 / Bard 2 → "you
-        // can cast one only if your ability score gives you a bonus spell of
-        // that level"), "—" means the level is closed entirely. The class
-        // picker preserves the distinction — 0 lands as "0", "—" leaves the
-        // box empty — so read the RAW value, not just int().
-        const perDayRaw =
-          (panel.querySelector(`.sc-per-day[data-lvl="${i}"]`)?.value ?? "").trim();
-        const perDay = int(perDayRaw);
-        const perDayIsPrintedZero = perDayRaw !== "" && perDay === 0;
-        const bonus = int(panel.querySelector(`.sc-bonus[data-lvl="${i}"]`)?.value);
-        const domain = int(panel.querySelector(`.sc-domain-slots[data-lvl="${i}"]`)?.value);
-        const specialist = int(panel.querySelector(`.sc-specialist-slots[data-lvl="${i}"]`)?.value);
-        // Extra slots from feats / irregular PrCs / items. Unlike
-        // `bonus` (auto-filled from ability mod and gated on base
-        // castability), `extra` is purely user-controlled and never
-        // overwritten — the rebuild-killer use case is "I have +1
-        // L3 slot from Bracers of Wizardry that I want to track."
-        // Counted toward the total even when base perDay is 0 (some
-        // sources grant access to levels you can't normally cast).
-        const extra = int(panel.querySelector(`.sc-extra[data-lvl="${i}"]`)?.value);
-        const used = int(panel.querySelector(`.sc-used[data-lvl="${i}"]`)?.value);
-        // PHB Bonus Spells sidebar: "You can only receive bonus spells
-        // of a level you can already cast." If base `perDay` is 0 and
-        // there's no domain/specialist slot at this level either, the
-        // caster can't cast at level N — so the ability-mod bonus
-        // contributes 0. Without this gate, a Wizard 5 with INT 18
-        // would show a phantom L4 slot (base 0, bonus +1) even though
-        // Wizard L4 access starts at class level 7. (Wizard's unreachable
-        // levels are printed "—", so that guard still holds.)
-        //
-        // …EXCEPT a printed 0, which is exactly the "you can cast one only
-        // if you have a bonus spell of that level" case the class tables
-        // footnote — Paladin 4, Bard 2, Ranger 4, Assassin 1. Those levels
-        // ARE castable, purely on the bonus slot (report rms3rtyu9-ax0a).
-        //
-        // …AND any slot from the Extra column or an Item Familiar. A slot
-        // at a level is the ability to cast at that level, whatever granted
-        // it, so the level's bonus spells come with it (report
-        // rmwlenw4v-absm: a level holding only bonus + extra slots dropped
-        // the bonus from the total).
-        // Item Familiar bonus slots (UA p.171). Stack with the regular
-        // pool — the user can use them like any other slot.
-        const ifamBonus = ifamBonusesByLevel[i] || 0;
-        const baseCastable =
-          (perDay + domain + specialist + extra + ifamBonus) > 0 || perDayIsPrintedZero;
-        const effectiveBonus = baseCastable ? bonus : 0;
-        const totalSlots = perDay + effectiveBonus + domain + specialist + extra + ifamBonus;
+        // The level's total is levelSlots(): ONE computation, which the
+        // audit, the live bus and the Prepared counter also call (report
+        // rmwyfar98-egqo: the audit re-added the columns itself and left out
+        // Extra slots).
+        const { total: totalSlots, used } = levelSlots(panel, i, ifamBonusesByLevel);
         const remaining = totalSlots - used;
         const el = panel.querySelector(`.sc-remain[data-lvl="${i}"]`);
         // One computation of the level's total: the Prepared counter's
@@ -3656,6 +3678,8 @@ const Spells = (function () {
     // Max Power Level from the class table (report rmssl68sl-at73).
     syncPsiMaxLevel,
     buildSpellLists: buildSpellListsLegacy,
+    // A level's slot total, the one computation (audit + live bus read it).
+    levelSlots,
     recalc,
     resetSlots,
     restAll,

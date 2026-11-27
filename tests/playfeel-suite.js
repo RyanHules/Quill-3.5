@@ -9025,6 +9025,38 @@
     await newCharacter();
   });
 
+  // ---- Report queue round 5 (2026-11-27) ----------------------------------
+
+  regression('RQ57: the audit and the live bus count every slot the table counts', async () => {
+    // Report rmwyfar98-egqo. Wizard 5 at Int 10 has one 3rd-level slot; one
+    // Extra slot makes two. The audit summed the columns without Extra and
+    // called two prepared spells "prepared 2 into 1".
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 });
+    await applyClass('Wizard', 5);
+    const extra = $('#caster-0 .sc-extra[data-lvl="3"]');
+    extra.value = '1';
+    extra.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(150);
+    expectText('#caster-0 .sc-remain[data-lvl="3"]', '2', 'RQ57: the table counts 1 + Extra 1');
+    const add = $('#caster-0 .sc-add-prepared[data-lvl="3"]');
+    add.click(); add.click();
+    $$('#caster-0 .sc-prepared-list[data-lvl="3"] .sc-prep-name').forEach((n, i) => {
+      n.value = ['Fireball', 'Fly'][i];
+      n.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    window.recalcAll();
+    await wait(150);
+    const ids = Audit.collect().map(i => i.id);
+    expect(ids.some(id => /^caster:over-prepared:.*:3$/.test(id)), false,
+      'RQ57: two prepared into two slots is not over-prepared');
+    expect(ids.some(id => /^caster:prepared-full:.*:3$/.test(id)), true, 'RQ57: it is a full list');
+    const mine = (LivePublish.snapshot().pools.spell_slots || []).find(s => s.id === 'caster-0');
+    const l3 = mine && mine.levels.find(l => l.level === 3);
+    expect(l3 && l3.capacity, 2, 'RQ57: the live bus publishes the same capacity');
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

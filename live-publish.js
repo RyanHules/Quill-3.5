@@ -619,7 +619,19 @@
         var domain = intOf(cell(row, '.sc-domain-slots')) || 0;
         var spec = intOf(cell(row, '.sc-specialist-slots')) || 0;
         var extra = intOf(cell(row, '.sc-extra')) || 0;
+        var ifam = 0;
         var total = perDay + bonus + domain + spec + extra;
+        // The capacity is the sheet's own total (Spells.levelSlots, the number
+        // the Remaining column counts down from), not a re-sum of the columns:
+        // the re-sum skipped Item Familiar slots and counted an ability bonus
+        // slot at a level the caster cannot reach (report rmwyfar98-egqo).
+        // `bonus` is published as the slots that COUNT, so the parts still add
+        // up to `capacity`; `item_familiar` is additive (no schema bump).
+        var lvlAttr = row.querySelector('[data-lvl]');
+        if (typeof Spells !== 'undefined' && Spells.levelSlots && lvlAttr) {
+          var ls = Spells.levelSlots(p, intOf(lvlAttr.getAttribute('data-lvl')));
+          bonus = ls.bonus; ifam = ls.ifam; total = ls.total;
+        }
         var known = intOf(cell(row, '.sc-known'));
         var dc = intOf(cell(row, '.sc-dc'));
         var used = intOf(cell(row, '.sc-used'));
@@ -631,7 +643,7 @@
           level: lvlEl ? intOf(lvlEl.getAttribute('data-lvl')) : null,
           known: known, dc: dc,
           per_day: perDay, bonus: bonus, domain: domain,
-          specialist: spec, extra: extra,
+          specialist: spec, extra: extra, item_familiar: ifam,
           capacity: total,
           used: used, remaining: remain
         });

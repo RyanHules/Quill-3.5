@@ -13349,6 +13349,40 @@ test('lookup: a creature shows its Senses once, the printed line when there is o
   assert(!bad.length, `${bad.length} of ${rows.length}: ${bad.slice(0, 5).join('; ')}`);
 });
 
+// ---- Report queue round 5 (2026-11-27) ------------------------------------
+
+// rmwyfar98-egqo: "character audit should check total spell slots directly
+// rather than summing individual fields". The audit re-added the columns and
+// left out Extra slots (and the bonus-slot castability gate); the live bus did
+// the same and left out Item Familiar slots. Spells.levelSlots is now THE
+// computation and every reader calls it.
+test('slots: the audit, the live bus and the Prepared counter read Spells.levelSlots', () => {
+  const strip = (s) => s.replace(/\r\n/g, '\n').replace(/\/\/[^\n]*/g, '');
+  const sp = readSource('spells.js');
+  const ls = strip(extractFunctionBody(sp, 'levelSlots') || '');
+  assert(ls, 'spells.js must define levelSlots');
+  for (const k of ['sc-per-day', 'sc-bonus', 'sc-domain-slots', 'sc-specialist-slots', 'sc-extra', 'sc-used']) {
+    assert(ls.includes(k), `levelSlots must read .${k}`);
+  }
+  assert(/perDayIsPrintedZero/.test(ls) && /castable \? bonus : 0/.test(ls),
+    'levelSlots keeps the bonus-slot castability gate (and the printed-0 exception)');
+  assert(/ifam/.test(ls), 'levelSlots counts Item Familiar slots');
+  assert(/^\s*levelSlots,\s*$/m.test(sp.replace(/\r\n/g, '\n')), 'Spells must export levelSlots');
+  const rc = strip(extractFunctionBody(sp, 'recalc') || '');
+  assert(/levelSlots\(panel, i, ifamBonusesByLevel\)/.test(rc),
+    'the slot table itself must use levelSlots (one computation)');
+  assert(!/perDay \+ effectiveBonus/.test(rc), 'recalc must not keep its own copy of the sum');
+  const upc = strip(extractFunctionBody(sp, 'updatePreparedCount') || '');
+  assert(/levelSlots\(panel, lvl\)\.total/.test(upc), 'the Prepared counter fallback must use levelSlots');
+  const au = strip(extractFunctionBody(readSource('audit.js'), 'snapshot') || '');
+  assert(/Spells\.levelSlots\(panel, i\)/.test(au), 'the audit must read Spells.levelSlots');
+  assert(!/sc-per-day|sc-bonus|sc-domain-slots|sc-specialist-slots/.test(au),
+    'the audit must not re-add the slot columns itself');
+  const lp = readSource('live-publish.js');
+  assert(/Spells\.levelSlots\(p, /.test(lp) && /item_familiar: ifam/.test(lp),
+    'the live bus capacity must be Spells.levelSlots, with its Item Familiar part published');
+});
+
 (async function main() {
   let db;
   try {
