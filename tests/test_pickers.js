@@ -13498,7 +13498,7 @@ test('ability checks: the categorizer, the collector and their two readers', () 
     'the Check-bonuses strip reads every source');
   const sk = strip(readSource('skills.js'));
   assert(/DND35\.collectAbilityCheckBonuses\(\)/.test(sk) && /if \(!b\.skills\) continue;/.test(sk)
-    && /\+ checkAbilBonus;/.test(sk) && /chip\(checkAbilBonus, "check"/.test(sk),
+    && /\+ checkAbilBonus\b/.test(sk) && /chip\(checkAbilBonus, "check"/.test(sk),
     'skills add an "<ability>-based checks" bonus to that ability\'s skills, with a chip');
 });
 

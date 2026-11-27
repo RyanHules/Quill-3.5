@@ -294,18 +294,16 @@ const Conditions = (function () {
   // through the bonus layer — the user applies these at the table.
   function aggregateManualNotes() {
     const out = [];
-    let skill = 0, initiative = 0;
-    let abilityCheck = 0, hp = 0, effLevel = 0, slots = 0;
+    // Skill and ability-check penalties are no longer listed here: they reach
+    // the skill totals and the Check-bonuses strip (RQ5 deferral 6).
+    let initiative = 0;
+    let hp = 0, effLevel = 0, slots = 0;
     let speedMul = 1;
     for (const name of getActive()) {
       const c = CATALOG[name];
       const n = countOf(name);
-      if (c.skill)       skill += c.skill * n;
       if (c.initiative)  initiative += c.initiative * n;
-      // Only the counted condition reports these — the fear conditions'
-      // ability-check penalty has always been in their description.
       if (c.perCount) {
-        if (c.abilityCheck)     abilityCheck += c.abilityCheck * n;
         if (c.hp)               hp += c.hp * n;
         if (c.effectiveLevel)   effLevel += c.effectiveLevel * n;
         if (c.highestSpellSlot) slots += c.highestSpellSlot * n;
@@ -313,8 +311,6 @@ const Conditions = (function () {
       if (c.speedMultiplier !== undefined)
         speedMul = Math.min(speedMul, c.speedMultiplier);
     }
-    if (skill)      out.push(`all skill checks ${signed(skill)}`);
-    if (abilityCheck) out.push(`ability checks ${signed(abilityCheck)}`);
     if (hp)         out.push(`hit points ${signed(hp)}`);
     if (effLevel)   out.push(`effective level (caster level etc.) ${signed(effLevel)}`);
     if (slots)      out.push(`${-slots} highest-level spell${slots === -1 ? '' : 's'} lost`);
@@ -345,6 +341,12 @@ const Conditions = (function () {
       attackBonuses: [],
       // Weapon-damage modifiers (Sickened) for the damage calculator.
       damageBonuses: [],
+      // Skill-check and ability-check modifiers (RQ5 deferral 6, Ryan: into
+      // the totals). Typed like the saves, so shaken + frightened is one -2.
+      // skills.js adds the stacked skill share to every skill row; the
+      // Check-bonuses strip shows the ability-check share.
+      skillBonuses: [],
+      abilityCheckBonuses: [],
       ac: 0,
       loseDexToAC: false,
     };
@@ -362,6 +364,12 @@ const Conditions = (function () {
       }
       if (c.damage) {
         out.damageBonuses.push({ amount: c.damage * n, bonus_category: category, source });
+      }
+      if (c.skill) {
+        out.skillBonuses.push({ amount: c.skill * n, bonus_category: category, source });
+      }
+      if (c.abilityCheck) {
+        out.abilityCheckBonuses.push({ amount: c.abilityCheck * n, bonus_category: category, source });
       }
       if (c.strPenalty) out.abilities.STR = (out.abilities.STR || 0) + c.strPenalty;
       if (c.dexPenalty) out.abilities.DEX = (out.abilities.DEX || 0) + c.dexPenalty;

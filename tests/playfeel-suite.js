@@ -9213,6 +9213,33 @@
     await newCharacter();
   });
 
+  // ---- RQ5 deferrals (2026-11-27) -----------------------------------------
+
+  const rq5Cond = async (name, on) => {   // RQ32's toggle
+    const cb = $(`.condition-toggle[data-condition="${name}"]`);
+    if (!cb) fail(`condition box "${name}" not found`);
+    cb.checked = on;
+    cb.dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(250);
+  };
+
+  regression('RQ63: conditions reach every skill total and the ability checks, stacked by type', async () => {
+    // Ryan: "into totals". Shaken and frightened are both morale: one -2.
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 });
+    const spot = rq5Total('Spot');
+    await rq5Cond('Shaken', true);
+    await rq5Cond('Frightened', true);
+    expect(rq5Total('Spot') - spot, -2, 'RQ63: shaken + frightened is one -2 on a skill');
+    expectIncludes(rq5SkillRow('Spot').querySelector('.synergy-info').textContent, '-2 cond', 'RQ63: with a chip');
+    const strip = $$('#ability-check-bonuses .ability-check-chip').map(c => c.textContent).join(' | ');
+    expectIncludes(strip, '-2 all', 'RQ63: and -2 on every ability check');
+    await rq5Cond('Shaken', false);
+    await rq5Cond('Frightened', false);
+    expect(rq5Total('Spot') - spot, 0, 'RQ63: and gone with the conditions');
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

@@ -251,6 +251,15 @@ const Character = (function () {
       rows.push({ ability: ABIL_LABEL(r.ability), amount: r.amount, skills: r.skills,
                   source: r.source || "", condition: "" });
     }
+    // Conditions' ability-check penalties (shaken, sickened, negative levels;
+    // RQ5 deferral 6): one chip, stacked by type, on every ability check.
+    const condAc = (typeof Conditions !== "undefined" && Conditions.getActiveBonuses)
+      ? (Conditions.getActiveBonuses().abilityCheckBonuses || []) : [];
+    if (condAc.length && typeof DND35 !== "undefined" && DND35.stackBonuses) {
+      const amt = DND35.stackBonuses(condAc).total;
+      if (amt) rows.push({ ability: "all", amount: amt, skills: false,
+                           source: condAc.map((b) => b.source).join(", "), condition: "" });
+    }
     const sit = other.situational;
     if (!rows.length && !sit.length) { host.hidden = true; host.innerHTML = ""; return; }
     host.hidden = false;

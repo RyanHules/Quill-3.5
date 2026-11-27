@@ -667,6 +667,20 @@ const Skills = (function () {
       }
       for (const b of ac.situational) if (b.skills) checkAbilitySituational.push(b);
     }
+    // Conditional bonuses on ALL skills ("-1 on skill checks in bright light",
+    // a drow's light blindness) used to be keyed to a skill named "all", which
+    // matches no row, so they showed nowhere (RQ5 deferral 1). They are listed
+    // once, above the skills table, instead of on forty rows.
+    const ALL_SKILLS = new Set(["all", "all skills", "all skill checks", "skills", "*"]);
+    // Conditions' skill penalties (shaken, sickened, negative levels), typed
+    // and stacked once: they apply to every skill (RQ5 deferral 6, Ryan: into
+    // the totals). Shaken + frightened is one -2 (both morale).
+    const condSkill = (typeof Conditions !== "undefined" && Conditions.getActiveBonuses)
+      ? (Conditions.getActiveBonuses().skillBonuses || []) : [];
+    const condSkillBonus = condSkill.length && typeof DND35 !== "undefined" && DND35.stackBonuses
+      ? DND35.stackBonuses(condSkill).total : 0;
+    const condSkillWhy = condSkill.map((b) => `${b.source}: ${b.amount}`
+      + (b.bonus_category && b.bonus_category !== "untyped" ? ` ${b.bonus_category}` : "")).join(", ");
     const racialSituational = [].concat(
       Array.isArray(raceSkill.situational) ? raceSkill.situational : [],
       Array.isArray(tmplSkill.situational) ? tmplSkill.situational : [],
@@ -823,7 +837,7 @@ const Skills = (function () {
         + equipBonus + ifamBonus + bloodlineBonus + sizeBonus + speedBonus
         + moveSkillBonus
         + raceBonus + tmplBonus + featBonus + classBonus + meldBonus + traitBonus
-        + checkAbilBonus;
+        + checkAbilBonus + condSkillBonus;
 
       // Mark the row unusable if Rage forbids this skill. The number stays —
       // it is still correct, you just cannot make the check right now.
@@ -906,6 +920,9 @@ const Skills = (function () {
                   + `that the book says also covers ${row.dataset.ability}-based `
                   + `skill checks (${meldAbil.froms.join(", ")})`
                 : ""));
+        chip(condSkillBonus, "cond", "210,120,120",
+             `Condition penalty on all skill checks (${condSkillWhy}); same-type `
+             + "penalties do not stack");
         chip(checkAbilBonus, "check", "150,150,210",
              `A bonus on ${row.dataset.ability} checks that the book says also covers `
              + `${row.dataset.ability}-based skill checks (`
@@ -1003,11 +1020,16 @@ const Skills = (function () {
       if (abilityKey && abilityKey !== "NONE") {
         abilityMod = getAbilityMod(abilityKey);
       }
-      const total = abilityMod + ranks + misc;
+      // A condition's penalty is on ALL skill checks, custom ones included.
+      const total = abilityMod + ranks + misc + condSkillBonus;
       const abilityModEl = row.querySelector(".skill-ability-mod");
       if (abilityModEl) abilityModEl.textContent = fmt(abilityMod);
       const totalEl = row.querySelector(".skill-total");
-      if (totalEl) totalEl.textContent = fmt(total);
+      if (totalEl) {
+        totalEl.textContent = fmt(total);
+        if (condSkillBonus) totalEl.title = `Includes ${condSkillBonus} from conditions (${condSkillWhy})`;
+        else totalEl.removeAttribute("title");
+      }
     });
 
     // Class feature synergies (not skills, so handled separately)
