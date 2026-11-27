@@ -562,7 +562,8 @@ textarea {
 .senses-manual { display: flex; flex-direction: column; gap: 0.25rem; margin-bottom: 0.35rem; }
 .sense-row { display: flex; align-items: center; gap: 0.3rem; }
 .sense-row .sense-val { width: 5rem; }
-.sense-noval { opacity: 0.5; width: 5rem; text-align: center; }
+/* A yes/no sense's range box is optional: dimmer until it holds a range. */
+.sense-row .sense-val-optional:placeholder-shown { opacity: 0.6; }
 
 /* === Ability-CHECK bonuses (distinct from a bonus to the score) === */
 .ability-check-bonuses { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin-top: 0.4rem; }

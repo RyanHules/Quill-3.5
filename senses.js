@@ -35,7 +35,12 @@ const Senses = (function () {
   // `sense` key of a canonical senses row), plus how each is measured.
   //   range  — feet, best-of
   //   mult   — a multiplier on normal sight (low-light vision)
-  //   flag   — you either have it or you do not
+  //   flag   — you either have it or you do not, and it MAY carry a range
+  //            (report rmwyawv9b-gmqb, Ryan: every yes/no sense takes an
+  //            optional one). The books print some: Kalaraq Quori's true
+  //            seeing 120 ft., Frostburn's scent 30 ft., Sepulchral Thief's
+  //            see in darkness 60 ft. Shown when present, best-of like a
+  //            range; plain "scent" when not.
   const SENSE_KINDS = [
     ['darkvision', 'darkvision', 'range'],
     ['low_light_vision', 'low-light vision', 'mult'],
@@ -266,7 +271,7 @@ const Senses = (function () {
       const m = r.multiplier || 2;
       return m >= 4 ? `${label} (×${m})` : label;
     }
-    return label;
+    return r.range_ft ? `${label} ${r.range_ft} ft.` : label;
   }
 
   // `skipManual` leaves the editable manual rows alone and refreshes only the
@@ -326,11 +331,14 @@ const Senses = (function () {
         const opts = SENSE_KINDS.map(([k, label]) =>
           `<option value="${k}"${k === m.sense ? ' selected' : ''}>${esc(label)}</option>`).join('');
         const kind = KIND_OF[m.sense] || 'flag';
+        // A flag sense's box is the OPTIONAL range: empty means plain "true
+        // seeing", a number means "true seeing 120 ft.".
+        const ph = kind === 'mult' ? '×' : (kind === 'flag' ? 'ft. (opt.)' : 'ft.');
         return `<div class="sense-row" data-idx="${i}">`
           + `<select class="sense-kind">${opts}</select>`
-          + (kind === 'flag' ? '<span class="sense-noval">—</span>'
-             : `<input type="number" class="sense-val" min="0" placeholder="${kind === 'mult' ? '×' : 'ft.'}" `
-               + `value="${kind === 'mult' ? (m.multiplier || '') : (m.range_ft || '')}">`)
+          + `<input type="number" class="sense-val${kind === 'flag' ? ' sense-val-optional' : ''}" min="0" placeholder="${ph}" `
+          + `title="${kind === 'flag' ? 'Range in feet, if the source prints one (leave empty if not)' : ''}" `
+          + `value="${kind === 'mult' ? (m.multiplier || '') : (m.range_ft || '')}">`
           + `<button type="button" class="sense-remove" title="Remove">&times;</button>`
           + `</div>`;
       }).join('');
@@ -424,14 +432,19 @@ const Senses = (function () {
       if (!m) return;
       if (ev.target.classList.contains('sense-kind')) {
         m.sense = ev.target.value;
-        // Switching kind drops a value that no longer means anything.
+        // Switching kind drops a value that no longer means anything. A flag
+        // sense starts with NO range even though it may take one: a new row
+        // is "darkvision 60", and switching it to true seeing must not invent
+        // "true seeing 60 ft.".
         if (KIND_OF[m.sense] !== 'range') delete m.range_ft;
         if (KIND_OF[m.sense] !== 'mult') delete m.multiplier;
         render(false); return;   // structural (kind switch) — force it
       }
       if (ev.target.classList.contains('sense-val')) {
         const v = parseInt(ev.target.value, 10) || 0;
-        if (KIND_OF[m.sense] === 'mult') m.multiplier = v; else m.range_ft = v;
+        if (KIND_OF[m.sense] === 'mult') m.multiplier = v;
+        else if (v) m.range_ft = v;
+        else delete m.range_ft;   // an emptied optional range is no range
         // Skip the manual rows: this fires per keystroke and the target IS a
         // manual row's input. The sense-kind branch above still does a full
         // render, correctly — switching kind changes which control the row

@@ -9087,6 +9087,37 @@
     await newCharacter();
   });
 
+  regression('RQ59: a yes/no sense takes an optional range (true seeing 120 ft.)', async () => {
+    // Report rmwyawv9b-gmqb; Ryan: every yes/no sense.
+    await newCharacter();
+    $('#senses-add').click();
+    await wait(50);
+    const sel = $('#senses-manual .sense-kind');
+    sel.value = 'true_seeing';
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(50);
+    const chips = () => $('#senses-list').textContent;
+    expectIncludes(chips(), 'true seeing', 'RQ59: plain true seeing');
+    expect(/true seeing \d/.test(chips()), false, 'RQ59: the new row\'s darkvision 60 is not carried over');
+    const val = $('#senses-manual .sense-val');
+    if (!val) fail('RQ59: no range box on a yes/no sense');
+    val.value = '120';
+    val.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(50);
+    expectIncludes(chips(), 'true seeing 120 ft.', 'RQ59: the range shows');
+    const blob = appCollect();
+    await newCharacter();
+    appLoad(blob);
+    await wait(200);
+    expectIncludes(chips(), 'true seeing 120 ft.', 'RQ59: and survives a reload');
+    const v2 = $('#senses-manual .sense-val');
+    v2.value = '';
+    v2.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(50);
+    expect(/true seeing \d/.test(chips()), false, 'RQ59: an emptied range is no range');
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

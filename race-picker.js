@@ -822,11 +822,12 @@
           parts.push(`${s.sense.replace('_', '-')}`
             + (s.range_ft ? ` ${s.range_ft} ft.` : ''));
           break;
-        case 'scent':
-          parts.push('scent');
-          break;
+        // Any other sense, scent included, shows its range when the book
+        // prints one (report rmwyawv9b-gmqb: Frostburn's "scent 30 ft." and a
+        // true seeing range were dropped here and in the Senses block).
         default:
-          parts.push(String(s.sense).replace(/_/g, ' '));
+          parts.push(String(s.sense).replace(/_/g, ' ')
+            + (s.range_ft ? ` ${s.range_ft} ft.` : ''));
       }
     }
     return parts.join(', ');

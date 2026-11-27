@@ -13401,6 +13401,25 @@ test('pickers: following the level tab to another level clears the picker name',
   }
 });
 
+// rmwyawv9b-gmqb: a range on true seeing; Ryan: every yes/no sense takes an
+// optional one (the DB prints true seeing 120 ft., scent 30 ft. and see in
+// darkness 60 ft., which the Senses block and the race panel dropped).
+test('senses: a yes/no sense shows a range when it has one, and the manual row takes one', () => {
+  const strip = (s) => s.replace(/\r\n/g, '\n').replace(/\/\/[^\n]*/g, '');
+  const sn = readSource('senses.js');
+  const d = strip(extractFunctionBody(sn, 'describe') || '');
+  assert(/return r\.range_ft \? `\$\{label\} \$\{r\.range_ft\} ft\.` : label;/.test(d),
+    'describe(): a flag sense with range_ft reads "true seeing 120 ft."');
+  const r = strip(extractFunctionBody(sn, 'render') || '');
+  assert(!/sense-noval/.test(r) && /sense-val-optional/.test(r),
+    'every manual row has a value box; a flag sense\'s is the optional range');
+  assert(/else if \(v\) m\.range_ft = v;\s*else delete m\.range_ft;/.test(strip(sn)),
+    'an emptied optional range is no range');
+  const fs = strip(extractFunctionBody(readSource('race-picker.js'), 'formatSenses') || '');
+  assert(!/case 'scent':/.test(fs) && /default:[\s\S]*range_ft/.test(fs),
+    'the race panel shows a printed range on scent and every other sense');
+});
+
 (async function main() {
   let db;
   try {
