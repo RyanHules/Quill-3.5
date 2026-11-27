@@ -717,6 +717,9 @@
         <div class="field"><label>Armor Check Penalty</label><span id="armor-check-penalty-display" class="calc-field">0</span><input type="hidden" id="armor-check-penalty" value="0"></div>
         <input type="hidden" id="arcane-spell-failure" value="0">
       </div>
+      <!-- Conditional bonuses on ALL skills (a drow's -1 in bright light),
+           listed once here rather than on every row. skills.js renders it. -->
+      <div id="skills-situational-all" class="save-situational-auto" style="display:none"></div>
       <div class="skills-two-col">
         <div class="skills-col">
           <table class="skills-table">

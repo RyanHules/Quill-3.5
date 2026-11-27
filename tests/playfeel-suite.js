@@ -9240,6 +9240,20 @@
     await newCharacter();
   });
 
+  regression('RQ64: a conditional bonus on all skills is listed once above the skills table', async () => {
+    // Drow light blindness: "-1 on skill checks in bright light" matched no row.
+    await newCharacter();
+    set('char-race', 'Drow');
+    await wait(300);
+    window.recalcAll();
+    await wait(150);
+    const el = expectExists('#skills-situational-all', 'RQ64: the all-skills list');
+    expect(el.style.display !== 'none', true, 'RQ64: the all-skills list shows');
+    expectIncludes(el.textContent, 'bright light', 'RQ64: with the drow\'s condition');
+    await newCharacter();
+    expect($('#skills-situational-all').style.display, 'none', 'RQ64: and goes with the race');
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

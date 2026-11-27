@@ -655,15 +655,16 @@ const Skills = (function () {
     // other Charisma skills. Only rows the DB flags `includes_ability_skills`.
     // Always-on ones add to the total (key "ALL" = every skill); conditional
     // ones become a note on each skill of that ability.
+    // Kept as typed rows per ability and stacked per skill row by
+    // DND35.stackBonuses, so two same-type bonuses take the better one
+    // instead of adding (RQ5 deferral 10).
     const checkAbilitySkill = {};
     const checkAbilitySituational = [];
     if (typeof DND35 !== "undefined" && DND35.collectAbilityCheckBonuses) {
       const ac = DND35.collectAbilityCheckBonuses();
       for (const b of ac.direct) {
         if (!b.skills) continue;
-        if (!checkAbilitySkill[b.ability]) checkAbilitySkill[b.ability] = { amount: 0, froms: [] };
-        checkAbilitySkill[b.ability].amount += b.amount;
-        checkAbilitySkill[b.ability].froms.push(`${b.source || "?"}: ${b.amount >= 0 ? "+" : ""}${b.amount}`);
+        (checkAbilitySkill[b.ability] = checkAbilitySkill[b.ability] || []).push(b);
       }
       for (const b of ac.situational) if (b.skills) checkAbilitySituational.push(b);
     }
@@ -828,10 +829,14 @@ const Skills = (function () {
       const traitOnly = traitKindBonus("trait");
       const flawOnly  = traitKindBonus("flaw");
 
-      // Ability-check bonuses that cover this skill's ability (non-soulmeld).
-      const chkAbil = [checkAbilitySkill[row.dataset.ability], checkAbilitySkill.ALL]
-        .filter(Boolean);
-      const checkAbilBonus = chkAbil.reduce((a, c) => a + c.amount, 0);
+      // Ability-check bonuses that cover this skill's ability (non-soulmeld),
+      // stacked by type.
+      const chkAbil = (checkAbilitySkill[row.dataset.ability] || [])
+        .concat(checkAbilitySkill.ALL || []);
+      const checkAbilBonus = chkAbil.length && typeof DND35 !== "undefined" && DND35.stackBonuses
+        ? DND35.stackBonuses(chkAbil.map((b) => ({ amount: b.amount,
+            bonus_category: b.bonus_category || "untyped" }))).total
+        : 0;
 
       const total = abilityMod + ranks + misc + penalty + synergyBonus
         + equipBonus + ifamBonus + bloodlineBonus + sizeBonus + speedBonus
@@ -926,7 +931,9 @@ const Skills = (function () {
         chip(checkAbilBonus, "check", "150,150,210",
              `A bonus on ${row.dataset.ability} checks that the book says also covers `
              + `${row.dataset.ability}-based skill checks (`
-             + chkAbil.flatMap((c) => c.froms).join(", ") + ")");
+             + chkAbil.map((b) => `${b.source || "?"}: ${b.amount >= 0 ? "+" : ""}${b.amount}`
+               + (b.bonus_category && b.bonus_category !== "untyped" ? ` ${b.bonus_category}` : ""))
+               .join(", ") + ")");
         if (traitOnly === null) {
           chip(traitBonus, "trait", "190,130,160",
                "Skill bonus from a UA trait or flaw");
@@ -1009,6 +1016,28 @@ const Skills = (function () {
         }
       }
     });
+
+    // The conditional bonuses on every skill, listed once (RQ5 deferral 1).
+    const allHost = document.getElementById("skills-situational-all");
+    if (allHost) {
+      const allSit = racialSituational.filter((s) =>
+        ALL_SKILLS.has(String(s.skill || "").trim().toLowerCase()));
+      if (allSit.length) {
+        const esc = (t) => String(t == null ? "" : t).replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;").replace(/"/g, "&quot;");
+        allHost.innerHTML = `<div class="ss-head">Situational, all skill checks (auto-derived):</div><ul>`
+          + allSit.map((s) => {
+            const ty = (s.category && String(s.category).toLowerCase() !== "untyped")
+              ? `${s.category} ` : "";
+            return `<li>${s.amount > 0 ? "+" : ""}${s.amount} ${esc(ty)}${esc(s.condition)}`
+              + ` <span class="ss-src">(${esc(s.source || "conditional")})</span></li>`;
+          }).join("") + `</ul>`;
+        allHost.style.display = "";
+      } else {
+        allHost.innerHTML = "";
+        allHost.style.display = "none";
+      }
+    }
 
     // Custom skills
     $$("#custom-skills-body tr").forEach((row) => {
