@@ -1104,6 +1104,26 @@
   // Current template SAVE bonuses (consumed by the saves recalc). Mirrors
   // getActiveSkillBonuses: runs DND35.categorizeSaveBonuses over each applied
   // template's structured `bonuses`. {fort, ref, will, situational}.
+  // Ability-check bonuses of every applied template (2026-11-27): Kord-Blooded's
+  // +4 on Strength and Dexterity checks under Kord's Athleticism.
+  function getActiveAbilityCheckBonuses() {
+    const merged = { direct: [], situational: [] };
+    if (typeof DB === 'undefined' || !DB.isLoaded || !DB.isLoaded()) return merged;
+    if (typeof DND35 === 'undefined' || !DND35.categorizeAbilityCheckBonuses) return merged;
+    for (const t of appliedTemplates) {
+      const row = resolveTemplateRow(t);
+      if (!row) continue;
+      let parsed = {};
+      try { parsed = JSON.parse(row.data || '{}'); } catch (e) { continue; }
+      const cat = DND35.categorizeAbilityCheckBonuses(parsed.bonuses);
+      for (const k of ['direct', 'situational']) {
+        cat[k].forEach(s => { s.source = t.name; });
+        merged[k].push(...cat[k]);
+      }
+    }
+    return merged;
+  }
+
   function getActiveSaveBonuses() {
     const merged = { direct: { fort: [], ref: [], will: [] }, situational: [] };
     if (typeof DB === 'undefined' || !DB.isLoaded || !DB.isLoaded()) return merged;
@@ -1194,6 +1214,7 @@
     remove: removeTemplate,
     getActiveSkillBonuses,
     getActiveSaveBonuses,
+    getActiveAbilityCheckBonuses,
     getActiveACBonuses,
     getActiveSenses,
     stripsRacialSkillBonuses,

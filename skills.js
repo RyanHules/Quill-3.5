@@ -650,6 +650,23 @@ const Skills = (function () {
         meldAbilitySkill[key].froms.push(`${b.source}: ${b.amount >= 0 ? "+" : ""}${b.amount}`);
       }
     }
+    // The same, from every other source (2026-11-27): a feat's "+2 on all
+    // Charisma-related checks" (Nymph's Kiss) reaches Bluff, Diplomacy and the
+    // other Charisma skills. Only rows the DB flags `includes_ability_skills`.
+    // Always-on ones add to the total (key "ALL" = every skill); conditional
+    // ones become a note on each skill of that ability.
+    const checkAbilitySkill = {};
+    const checkAbilitySituational = [];
+    if (typeof DND35 !== "undefined" && DND35.collectAbilityCheckBonuses) {
+      const ac = DND35.collectAbilityCheckBonuses();
+      for (const b of ac.direct) {
+        if (!b.skills) continue;
+        if (!checkAbilitySkill[b.ability]) checkAbilitySkill[b.ability] = { amount: 0, froms: [] };
+        checkAbilitySkill[b.ability].amount += b.amount;
+        checkAbilitySkill[b.ability].froms.push(`${b.source || "?"}: ${b.amount >= 0 ? "+" : ""}${b.amount}`);
+      }
+      for (const b of ac.situational) if (b.skills) checkAbilitySituational.push(b);
+    }
     const racialSituational = [].concat(
       Array.isArray(raceSkill.situational) ? raceSkill.situational : [],
       Array.isArray(tmplSkill.situational) ? tmplSkill.situational : [],
@@ -797,10 +814,16 @@ const Skills = (function () {
       const traitOnly = traitKindBonus("trait");
       const flawOnly  = traitKindBonus("flaw");
 
+      // Ability-check bonuses that cover this skill's ability (non-soulmeld).
+      const chkAbil = [checkAbilitySkill[row.dataset.ability], checkAbilitySkill.ALL]
+        .filter(Boolean);
+      const checkAbilBonus = chkAbil.reduce((a, c) => a + c.amount, 0);
+
       const total = abilityMod + ranks + misc + penalty + synergyBonus
         + equipBonus + ifamBonus + bloodlineBonus + sizeBonus + speedBonus
         + moveSkillBonus
-        + raceBonus + tmplBonus + featBonus + classBonus + meldBonus + traitBonus;
+        + raceBonus + tmplBonus + featBonus + classBonus + meldBonus + traitBonus
+        + checkAbilBonus;
 
       // Mark the row unusable if Rage forbids this skill. The number stays —
       // it is still correct, you just cannot make the check right now.
@@ -883,6 +906,10 @@ const Skills = (function () {
                   + `that the book says also covers ${row.dataset.ability}-based `
                   + `skill checks (${meldAbil.froms.join(", ")})`
                 : ""));
+        chip(checkAbilBonus, "check", "150,150,210",
+             `A bonus on ${row.dataset.ability} checks that the book says also covers `
+             + `${row.dataset.ability}-based skill checks (`
+             + chkAbil.flatMap((c) => c.froms).join(", ") + ")");
         if (traitOnly === null) {
           chip(traitBonus, "trait", "190,130,160",
                "Skill bonus from a UA trait or flaw");
@@ -933,6 +960,15 @@ const Skills = (function () {
             const src = sit.source || "conditional";
             parts.push(`${sign}${sit.amount} ${ty}${sit.condition} (${src})`);
           }
+        }
+        // Conditional ability-check bonuses that cover this skill's ability
+        // (Focused Mind: "+2 when you take 10 or take 20" on Int-based skills).
+        for (const sit of checkAbilitySituational) {
+          if (sit.ability !== "ALL" && sit.ability !== row.dataset.ability) continue;
+          const sign = sit.amount > 0 ? "+" : "";
+          const ty = (sit.category && String(sit.category).toLowerCase() !== "untyped")
+            ? `${sit.category} ` : "";
+          parts.push(`${sign}${sit.amount} ${ty}${sit.condition} (${sit.source || "conditional"})`);
         }
         const synNotes = parts.filter(Boolean).join("; ");
         toggleBtn.dataset.synergy = synNotes;

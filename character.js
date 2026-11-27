@@ -240,9 +240,32 @@ const Character = (function () {
         }
       } catch (err) { /* a picker mid-load must not break the panel */ }
     }
-    if (!rows.length) { host.hidden = true; host.innerHTML = ""; return; }
+    // Race, template, feat, class-feature and trait ability-check bonuses
+    // (2026-11-27, report rmwyarhes-bcsa): always-on ones are chips beside the
+    // soulmelds'; conditional ones (Endurance's "+4 Constitution checks to
+    // continue running") are listed under them, the way situational saves are.
+    const ABIL_LABEL = (a) => (a === "ALL" ? "all" : a);
+    const other = (typeof DND35 !== "undefined" && DND35.collectAbilityCheckBonuses)
+      ? DND35.collectAbilityCheckBonuses() : { direct: [], situational: [] };
+    for (const r of other.direct) {
+      rows.push({ ability: ABIL_LABEL(r.ability), amount: r.amount, skills: r.skills,
+                  source: r.source || "", condition: "" });
+    }
+    const sit = other.situational;
+    if (!rows.length && !sit.length) { host.hidden = true; host.innerHTML = ""; return; }
     host.hidden = false;
-    host.innerHTML = '<span class="ability-check-label">Check bonuses:</span>'
+    const sitHtml = sit.length
+      ? `<div class="save-situational-auto ability-check-situational">`
+        + `<div class="ss-head">Situational ability checks (auto-derived):</div><ul>`
+        + sit.map((s) => `<li>${s.amount >= 0 ? "+" : ""}${s.amount} `
+          + `${escapeAttrCh(_typeLabel(s.category))}${escapeAttrCh(s.ability === "ALL" ? "ability" : s.ability)} checks`
+          + (s.skills ? ` and ${escapeAttrCh(s.ability)}-based skill checks` : "")
+          + ` ${escapeAttrCh(s.condition)}`
+          + (s.source ? ` <span class="ss-src">(${escapeAttrCh(s.source)})</span>` : "")
+          + `</li>`).join("")
+        + `</ul></div>`
+      : "";
+    host.innerHTML = (rows.length ? '<span class="ability-check-label">Check bonuses:</span>' : "")
       + rows.map((r) => {
         const tip = [`${r.source}: ${r.amount >= 0 ? "+" : ""}${r.amount} to ${r.ability} checks`,
                      r.skills
@@ -254,7 +277,7 @@ const Character = (function () {
           + `${r.amount >= 0 ? "+" : ""}${r.amount} ${escapeAttrCh(r.ability)}`
           + (r.skills ? " <b>+skills</b>" : "")
           + `<span class="ability-check-from">${escapeAttrCh(r.source)}</span></span>`;
-      }).join("");
+      }).join("") + sitHtml;
   }
 
   function escapeAttrCh(s) {

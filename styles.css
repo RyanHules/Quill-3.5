@@ -567,6 +567,9 @@ textarea {
 
 /* === Ability-CHECK bonuses (distinct from a bonus to the score) === */
 .ability-check-bonuses { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin-top: 0.4rem; }
+/* Conditional ability-check bonuses: their own full-width list under the chips. */
+.ability-check-bonuses .ability-check-situational { flex-basis: 100%; margin-top: 0.2rem; }
+.ability-check-bonuses .ability-check-situational ul { margin: 0.1rem 0; padding-left: 1.1rem; }
 .ability-check-label { font-size: 0.78rem; opacity: 0.8; }
 .ability-check-chip {
   display: inline-flex; align-items: baseline; gap: 0.3rem;

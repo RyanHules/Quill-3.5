@@ -1165,6 +1165,71 @@ const DND35 = {
     return { direct: uncond, situational };
   },
 
+  // Categorize ABILITY-CHECK bonus rows (2026-11-27, report rmwyarhes-bcsa and
+  // Ryan's ruling: race, feat, template, class and trait ability-check bonuses
+  // reach the sheet). The DB's canon (_ability_check_canon_data.py): `target`
+  // is an ability code ("Con") or "all"; `includes_ability_skills` is true when
+  // the bonus also covers that ability's skill checks. Returns
+  //   { direct: [{ability, amount, bonus_category, source, skills}],
+  //     situational: [{ability, amount, category, condition, source, skills}] }
+  // with `ability` upper-cased ("CON", or "ALL"). A blob older than the canon
+  // still resolves a spelled-out ability ("Constitution"); a prose target it
+  // cannot read is left out rather than guessed.
+  categorizeAbilityCheckBonuses(bonuses) {
+    const ABS = ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'];
+    const out = { direct: [], situational: [] };
+    for (const b of (Array.isArray(bonuses) ? bonuses : [])) {
+      if (!b || b.bonus_type !== 'ability_check') continue;
+      if (!this.flatBonusRowOk(b)) continue;
+      const amt = (typeof b.amount === 'number') ? b.amount : parseInt(b.amount, 10);
+      if (!amt || isNaN(amt)) continue;
+      const raw = String(b.target == null ? '' : b.target).trim();
+      let ability = null;
+      if (raw.toLowerCase() === 'all') ability = 'ALL';
+      else if (/^[A-Za-z]{3,12}$/.test(raw) && ABS.includes(raw.slice(0, 3).toUpperCase())) {
+        ability = raw.slice(0, 3).toUpperCase();
+      }
+      if (!ability) continue;
+      const cond = (b.condition == null) ? '' : String(b.condition).trim();
+      const skills = b.includes_ability_skills === true;
+      if (cond) {
+        out.situational.push({ ability, amount: amt, category: b.bonus_category || null,
+                               condition: cond, source: b.source, skills });
+      } else {
+        out.direct.push({ ability, amount: amt, bonus_category: b.bonus_category || null,
+                          source: b.source, skills });
+      }
+    }
+    return out;
+  },
+
+  // Every NON-soulmeld source's ability-check bonuses, merged: race, applied
+  // templates, feats, class features, UA traits. One list for the two readers
+  // (the Check-bonuses strip under the ability table, and skills.js for the
+  // rows that also cover an ability's skills), so they cannot disagree.
+  // Soulmelds keep their own path (SoulmeldEffects.flatRows /
+  // getAbilitySkillBonuses), which predates this and reads their per-essentia
+  // scaling. Each module's getter tags `source`.
+  collectAbilityCheckBonuses() {
+    const out = { direct: [], situational: [] };
+    const mods = [
+      typeof RacePicker !== 'undefined' ? RacePicker : null,
+      typeof TemplatePicker !== 'undefined' ? TemplatePicker : null,
+      typeof Feats !== 'undefined' ? Feats : null,
+      typeof ClassPicker !== 'undefined' ? ClassPicker : null,
+      typeof TraitPicker !== 'undefined' ? TraitPicker : null,
+    ];
+    for (const m of mods) {
+      if (!m || typeof m.getActiveAbilityCheckBonuses !== 'function') continue;
+      let got = null;
+      try { got = m.getActiveAbilityCheckBonuses(); } catch (e) { got = null; }
+      if (!got) continue;
+      if (Array.isArray(got.direct)) out.direct.push(...got.direct);
+      if (Array.isArray(got.situational)) out.situational.push(...got.situational);
+    }
+    return out;
+  },
+
   // Categorize an entry's structured AC bonuses (bonus_type='ac') into the
   // shape the character-tab AC onion already consumes (protItems): a list of
   // { type, ac, touch, flatfooted, stacks } plus a `situational` list for the

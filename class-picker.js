@@ -8327,6 +8327,13 @@
       ? DND35.categorizeACBonuses(collectAcquiredFeatureBonuses())
       : { items: [], situational: [] };
   }
+  // Class-feature ability-check bonuses (2026-11-27). Rows carry `source` (the
+  // feature's name) from collectAcquiredFeatureBonuses.
+  function getActiveAbilityCheckBonuses() {
+    return (typeof DND35 !== "undefined" && DND35.categorizeAbilityCheckBonuses)
+      ? DND35.categorizeAbilityCheckBonuses(collectAcquiredFeatureBonuses())
+      : { direct: [], situational: [] };
+  }
   function getActiveInitiativeBonuses() {
     return (typeof DND35 !== "undefined" && DND35.categorizeInitiativeBonuses)
       ? DND35.categorizeInitiativeBonuses(collectAcquiredFeatureBonuses())
@@ -8670,6 +8677,7 @@
     gestaltOverlaps,
     getActiveSpeedBonuses,
     getActiveSkillBonuses, getActiveSaveBonuses, getActiveACBonuses,
+    getActiveAbilityCheckBonuses,
     getActiveInitiativeBonuses, getActiveSoulmeldCapacityBonus,
     getTotemChakraCapacityBonus, getNecrocarnumCapacityBonus,
     getTouchACFeatures,

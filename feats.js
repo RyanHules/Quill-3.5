@@ -1355,6 +1355,13 @@ const Feats = (function () {
       ? DND35.categorizeACBonuses(getResolvedFeatBonuses())
       : { items: [], situational: [] };
   }
+  // Endurance's Constitution checks, Improved Trip's Strength check (2026-11-27).
+  // Rows carry `source` (the feat) from getResolvedFeatBonuses.
+  function getActiveAbilityCheckBonuses() {
+    return (typeof DND35 !== "undefined" && DND35.categorizeAbilityCheckBonuses)
+      ? DND35.categorizeAbilityCheckBonuses(getResolvedFeatBonuses())
+      : { direct: [], situational: [] };
+  }
   function getActiveInitiativeBonuses() {
     return (typeof DND35 !== "undefined" && DND35.categorizeInitiativeBonuses)
       ? DND35.categorizeInitiativeBonuses(getResolvedFeatBonuses())
@@ -1525,6 +1532,7 @@ const Feats = (function () {
     // Effects-aggregator phase 3.
     getResolvedFeatBonuses, getActiveSkillBonuses,
     getActiveSaveBonuses, getActiveACBonuses, getActiveSpeedBonuses,
+    getActiveAbilityCheckBonuses,
     getActiveInitiativeBonuses,
     getActiveReachBonuses,
     getWeaponFocusBonuses, getWeaponSpecBonuses, getNaturalAttackSteps,

@@ -13454,6 +13454,54 @@ test('saves: each save has an ability term list, saved and loaded, with automati
   }
 });
 
+// rmwyarhes-bcsa (and Ryan's ruling): race, feat, template, class and trait
+// ability-check bonuses reach the Check-bonuses strip; the ones the book says
+// cover the ability's skills reach those skills.
+test('ability checks: the categorizer, the collector and their two readers', () => {
+  const DND35 = new Function(readSource('data.js') + '\nreturn DND35;')();
+  const c = DND35.categorizeAbilityCheckBonuses([
+    { bonus_type: 'ability_check', target: 'Str', amount: 4, bonus_category: 'untyped', condition: null },
+    { bonus_type: 'ability_check', target: 'Con', amount: 4, bonus_category: 'untyped', condition: 'to hold your breath' },
+    { bonus_type: 'ability_check', target: 'Cha', amount: 2, bonus_category: 'circumstance', condition: null, includes_ability_skills: true },
+    { bonus_type: 'ability_check', target: 'all', amount: 4, bonus_category: 'racial', condition: 'to resist bull rush' },
+    { bonus_type: 'ability_check', target: 'Constitution', amount: 1, condition: null },      // older blob
+    { bonus_type: 'ability_check', target: 'resist bull rush or trip', amount: 4, condition: null }, // unreadable
+    { bonus_type: 'ability_check', target: 'Str', amount: 2, condition: null, target_scope: 'allies' },
+    { bonus_type: 'skill', target: 'Str', amount: 9, condition: null },
+  ]);
+  assertEq(c.direct.map(r => `${r.ability}${r.amount}${r.skills ? 's' : ''}`).join(','), 'STR4,CHA2s,CON1',
+    'always-on rows, the skills flag kept, an older spelling read, prose and allies left out');
+  assertEq(c.situational.map(r => `${r.ability}${r.amount}:${r.condition}`).join(','),
+    'CON4:to hold your breath,ALL4:to resist bull rush', 'conditional rows keep their condition');
+  // The collector merges each module's getter, tagged by source.
+  const g = globalThis;
+  const saved = {};
+  for (const m of ['RacePicker', 'TemplatePicker', 'Feats', 'ClassPicker', 'TraitPicker']) saved[m] = g[m];
+  try {
+    g.RacePicker = { getActiveAbilityCheckBonuses: () => ({ direct: [{ ability: 'ALL', amount: 4, source: 'Dwarf' }], situational: [] }) };
+    g.Feats = { getActiveAbilityCheckBonuses: () => ({ direct: [], situational: [{ ability: 'CON', amount: 4, source: 'Endurance' }] }) };
+    g.ClassPicker = { getActiveAbilityCheckBonuses: () => { throw new Error('mid-load'); } };
+    delete g.TemplatePicker; delete g.TraitPicker;
+    const all = DND35.collectAbilityCheckBonuses();
+    assertEq(all.direct.length + ':' + all.situational.length, '1:1', 'merged; a throwing module is skipped');
+  } finally {
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete g[k]; else g[k] = v; }
+  }
+  const strip = (s) => s.replace(/\r\n/g, '\n').replace(/\/\/[^\n]*/g, '');
+  for (const f of ['race-picker.js', 'template-picker.js', 'feats.js', 'class-picker.js', 'trait-picker.js']) {
+    const src = readSource(f);
+    assert(/function getActiveAbilityCheckBonuses\(\)/.test(src) &&
+           /^\s*getActiveAbilityCheckBonuses,\s*$/m.test(src.replace(/\r\n/g, '\n')),
+      `${f} must define and export getActiveAbilityCheckBonuses`);
+  }
+  assert(/DND35\.collectAbilityCheckBonuses\(\)/.test(strip(extractFunctionBody(readSource('character.js'), 'renderAbilityCheckBonuses') || '')),
+    'the Check-bonuses strip reads every source');
+  const sk = strip(readSource('skills.js'));
+  assert(/DND35\.collectAbilityCheckBonuses\(\)/.test(sk) && /if \(!b\.skills\) continue;/.test(sk)
+    && /\+ checkAbilBonus;/.test(sk) && /chip\(checkAbilBonus, "check"/.test(sk),
+    'skills add an "<ability>-based checks" bonus to that ability\'s skills, with a chip');
+});
+
 (async function main() {
   let db;
   try {

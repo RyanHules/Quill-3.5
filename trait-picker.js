@@ -343,6 +343,22 @@ const TraitPicker = (function () {
     return merged;
   }
 
+  // Ability-check bonuses of the applied traits / flaws (2026-11-27).
+  function getActiveAbilityCheckBonuses() {
+    const merged = { direct: [], situational: [] };
+    if (typeof DND35 === 'undefined' || !DND35.categorizeAbilityCheckBonuses) return merged;
+    for (const a of applied) {
+      const d = resolveData(a);
+      if (!d || !Array.isArray(d.bonuses)) continue;
+      const cat = DND35.categorizeAbilityCheckBonuses(d.bonuses);
+      for (const k of ['direct', 'situational']) {
+        cat[k].forEach(s => { s.source = a.name; });
+        merged[k].push(...cat[k]);
+      }
+    }
+    return merged;
+  }
+
   function getActiveACBonuses() {
     const merged = { items: [], situational: [] };
     if (typeof DND35 === 'undefined' || !DND35.categorizeACBonuses) return merged;
@@ -452,6 +468,7 @@ const TraitPicker = (function () {
     remove,
     getActiveSkillBonuses,
     getActiveSaveBonuses,
+    getActiveAbilityCheckBonuses,
     getActiveACBonuses,
     getActiveInitiativeBonuses,
     getActiveSenses,

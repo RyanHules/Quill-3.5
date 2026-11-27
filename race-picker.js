@@ -1473,6 +1473,32 @@
     return computeRaceSaveBonuses(((input && input.value) || '').trim());
   }
 
+  // Public: the race's ability-check bonuses (2026-11-27): a dwarf's +4 on
+  // ability checks to resist a bull rush or trip, a drow's -1 in bright light.
+  // Same resolution as the save bonuses (variant races inherit their base's
+  // rows), categorized by DND35.categorizeAbilityCheckBonuses.
+  function getActiveAbilityCheckBonuses() {
+    const empty = { direct: [], situational: [] };
+    if (typeof DB === 'undefined' || !DB.isLoaded || !DB.isLoaded()) return empty;
+    if (typeof DND35 === 'undefined' || !DND35.categorizeAbilityCheckBonuses) return empty;
+    const input = document.getElementById('char-race');
+    const name = ((input && input.value) || '').trim()
+      .replace(/\s*\(3\.0\)\s*$/, '').replace(/\s*\(3\.5\)\s*$/, '');
+    if (!name) return empty;
+    const raceId = raceIndex.get(name.toLowerCase());
+    if (raceId === undefined) return empty;
+    const row = DB.queryOne('SELECT data FROM entry WHERE id = ?', [raceId]);
+    if (!row) return empty;
+    let parsed = {};
+    try { parsed = JSON.parse(row.data || '{}'); } catch (e) { return empty; }
+    const baseParsed = resolveVariantBase(parsed);
+    const merged = mergeBonuses(parsed.bonuses, baseParsed && baseParsed.data.bonuses);
+    const cat = DND35.categorizeAbilityCheckBonuses(merged);
+    cat.direct.forEach(s => { s.source = name; });
+    cat.situational.forEach(s => { s.source = name; });
+    return cat;
+  }
+
   // Public: current racial AC bonuses for #char-race (dodge/deflection/luck/
   // …; natural + size are excluded — handled by #ac-natural / #char-size).
   // Returns {items, situational} in the AC-onion's protItem shape.
@@ -1701,6 +1727,7 @@
     resetWrites, applyByName: onRaceChosen, variantBaseName, getActiveSkillBonuses,
     getActiveSaveBonuses, getActiveACBonuses, getActiveSpeedBonuses,
     getActiveSenses, formatSenses, racialNaturalArmor, racialSpellResistance,
+    getActiveAbilityCheckBonuses,
     appliedSize, reapplySize,
   };
 
