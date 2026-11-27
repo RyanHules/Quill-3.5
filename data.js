@@ -953,6 +953,11 @@ const DND35 = {
     const isSubst = /substitut/i.test(String(b.condition || ''));
     const out = Object.assign({}, b, { amount: isSubst ? mod : Math.max(0, mod) });
     delete out.scaling;
+    // Which ability the amount came from ("CHA"), so a consumer can SHOW it as
+    // an ability term rather than an anonymous +3: the save rows' Ability cell
+    // lists a paladin's Divine Grace as "CHA +3 (Divine Grace)" (report
+    // rmwyljye0-c07f). Carried, never used to compute.
+    out.linked_ability = String(b.scaling.ability).slice(0, 3).toUpperCase();
     return out;
   },
 
@@ -1145,7 +1150,16 @@ const DND35 = {
         situational.push({ save, amount: amt, condition: cond, category: cat,
                            source: b.source, appliesAll: saves.length === 3 });
       } else {
-        for (const s of saves) uncond[s].push({ amount: amt, bonus_category: cat });
+        // `source` and `linked_ability` ride along for DISPLAY: the save row
+        // names an automatic ability term (Divine Grace's Cha) in its Ability
+        // cell, and the Resistance chip names the item. Stacking reads only
+        // amount + bonus_category.
+        for (const s of saves) {
+          const row = { amount: amt, bonus_category: cat };
+          if (b.source != null) row.source = b.source;
+          if (b.linked_ability) row.linked_ability = b.linked_ability;
+          uncond[s].push(row);
+        }
       }
     }
     return { direct: uncond, situational };

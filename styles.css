@@ -5199,6 +5199,34 @@ body.lookup-docked { margin-right: var(--lookup-dock-w, 460px); }
 }
 .dmg-abil-remove:hover, .dmg-abil-add:hover,
 .grp-abil-remove:hover, .grp-abil-add:hover { background: var(--blue-2a3850); color: var(--gray-fff); }
+/* Save ability terms (report rmwyljye0-c07f): the grapple widget, on a
+   full-width line under each save's row. Inside the name cell it nearly
+   tripled that column (93 -> 248 px) and squeezed the number boxes. The
+   "(CON, CHA)" caption under the name follows the terms. */
+.saves-table .save-abil-row td { padding: 0 0.25rem 0.3rem; text-align: left; }
+.save-abil-row .save-abil-line {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem;
+  font-size: 0.75rem;
+}
+.save-abil-row .save-abil-line span { display: inline-flex; align-items: center; }
+.save-abil-terms { gap: 0.2rem; flex-wrap: wrap; }
+.save-abil-term {
+  gap: 0.15rem; padding: 0 0.2rem;
+  background: rgba(var(--overlay-rgb), 0.04); border-radius: 3px;
+}
+.save-abil-term .save-abil { max-width: 4.5rem; font-size: 0.75rem; }
+.save-abil-remove, .save-abil-add {
+  background: transparent; border: 1px solid var(--slate-466); color: var(--blue-9ad);
+  cursor: pointer; padding: 0 0.3rem; border-radius: 2px;
+  font-size: 0.8em; line-height: 1.4;
+}
+.save-abil-remove:hover, .save-abil-add:hover { background: var(--blue-2a3850); color: var(--gray-fff); }
+.save-abil-term.save-abil-dup { outline: 1px solid var(--danger); }
+.save-abil-row .save-abil-line .save-abil-auto-term {
+  padding: 0 0.3rem; border-radius: 3px; gap: 0.25rem;
+  background: rgba(200,161,74,0.16); border: 1px solid rgba(200,161,74,0.5);
+}
+.save-abil-row .save-abil-line .save-abil-auto-src { opacity: 0.75; font-size: 0.85em; }
 /* Grapple's ability switcher (report rmwscx01x-akxp): its own compact cell at
    the end of the Misc Mod line, sized to its selects (report rmwtpoq5z-igax:
    inside the Ability cell it stacked three lines tall and broke the row). The

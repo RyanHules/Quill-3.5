@@ -42,6 +42,32 @@ const Character = (function () {
     el.innerHTML = `<div class="ss-head">Situational (auto-derived):</div>${html}`;
     el.style.display = "";
   }
+  // A save's AUTOMATIC ability terms (report rmwyljye0-c07f), beside the
+  // player's own term list in the save's label cell: "CHA +3 Divine Grace",
+  // locked (no select, no ×), because a class feature put it there and the
+  // class picker takes it away. A player term repeating one of them is marked,
+  // since it counts that ability a second time.
+  function renderSaveAutoTerms(prefix, autoRows) {
+    const host = document.getElementById(`${prefix}-abil-auto`);
+    if (host) {
+      host.innerHTML = autoRows.map((b) => {
+        const src = b.source || "automatic";
+        return `<span class="save-abil-auto-term" title="${_esc(`Added automatically by ${src}; already in the total. It goes away with its source.`)}">`
+          + `${_esc(b.linked_ability)} ${Number(b.amount) >= 0 ? "+" : ""}${Number(b.amount)}`
+          + `<span class="save-abil-auto-src">${_esc(src)}</span></span>`;
+      }).join("");
+    }
+    const holder = document.getElementById(`${prefix}-abil-terms`);
+    if (!holder) return;
+    const autoBy = new Map(autoRows.map((b) => [b.linked_ability, b.source || "automatic"]));
+    holder.querySelectorAll(".save-abil-term").forEach((t) => {
+      const ab = t.querySelector(".save-abil")?.value;
+      const dup = autoBy.has(ab);
+      t.classList.toggle("save-abil-dup", dup);
+      if (dup) t.title = `${ab} is already added by ${autoBy.get(ab)}: this counts it twice`;
+      else t.removeAttribute("title");
+    });
+  }
   // Render auto-derived situational AC modifiers (race/template) into
   // #ac-situational-auto — conditional dodge/deflection/… bonuses the player
   // applies at point of use.
@@ -288,45 +314,83 @@ const Character = (function () {
   // add another. One helper for the character and every companion panel.
   // ============================================================
   const GRAPPLE_ABILITIES = ["STR", "DEX", "CON", "INT", "WIS", "CHA"];
-  function grappleTermsList(v) {
-    const list = Array.isArray(v) ? v.map((a) => String(a).toUpperCase())
-      .filter((a) => GRAPPLE_ABILITIES.includes(a)) : [];
-    return Array.isArray(v) ? list : ["STR"];   // absent (an older save) = Strength alone
+  // ONE term-list widget, two users (report rmwyljye0-c07f, 2026-11-27):
+  // grapple (prefix "grp", Strength) and the three saves (prefix "save", their
+  // own ability each). `prefix` names the classes, so the existing grapple
+  // markup, CSS and companion panels are unchanged.
+  //   list(v)   absent (an older save) = the default ability alone; an EMPTY
+  //             list stays empty (the player removed every term).
+  //   html(v)   the term selects.
+  //   read(h)   the abilities in a holder, in order.
+  //   wire(h, addBtn, onChange, extraHave)   remove / change / "+" handling;
+  //             `extraHave()` lists abilities already supplied from elsewhere
+  //             (a save's Divine Grace), so "+" does not offer them again.
+  //   total(h, modOf)   [sum, "STR +3, WIS +2"].
+  function abilityTerms(prefix, def, title) {
+    function list(v) {
+      const l = Array.isArray(v) ? v.map((a) => String(a).toUpperCase())
+        .filter((a) => GRAPPLE_ABILITIES.includes(a)) : [];
+      return Array.isArray(v) ? l : [def];
+    }
+    function html(v) {
+      return list(v).map((ab) =>
+        `<span class="${prefix}-abil-term"><select class="${prefix}-abil" title="${title}">` +
+        GRAPPLE_ABILITIES.map((a) => `<option value="${a}"${a === ab ? " selected" : ""}>${a}</option>`).join("") +
+        `</select><button type="button" class="${prefix}-abil-remove" title="Remove this ability">&times;</button></span>`)
+        .join("");
+    }
+    function read(holder) {
+      return holder ? Array.from(holder.querySelectorAll(`.${prefix}-abil`)).map((s) => s.value) : [def];
+    }
+    function wire(holder, addBtn, onChange, extraHave) {
+      if (!holder || holder.dataset.abilTermsWired) return;
+      holder.dataset.abilTermsWired = "1";
+      holder.addEventListener("click", (e) => {
+        const rm = e.target.closest(`.${prefix}-abil-remove`);
+        if (!rm) return;
+        rm.closest(`.${prefix}-abil-term`).remove();
+        onChange();
+      });
+      holder.addEventListener("change", onChange);
+      if (addBtn) addBtn.addEventListener("click", () => {
+        const have = read(holder).concat(extraHave ? extraHave() : []);
+        const next = GRAPPLE_ABILITIES.find((a) => !have.includes(a)) || def;
+        holder.insertAdjacentHTML("beforeend", html([next]));
+        onChange();
+      });
+    }
+    function total(holder, modOf) {
+      const parts = read(holder).map((ab) => [ab, modOf(ab)]);
+      return [parts.reduce((a, p) => a + p[1], 0),
+              parts.map(([ab, m]) => `${ab} ${fmt(m)}`).join(", ") || "no ability"];
+    }
+    return { list, html, read, wire, total };
   }
-  function grappleTermsHtml(v) {
-    return grappleTermsList(v).map((ab) =>
-      `<span class="grp-abil-term"><select class="grp-abil" title="Ability modifier added to grapple checks">` +
-      GRAPPLE_ABILITIES.map((a) => `<option value="${a}"${a === ab ? " selected" : ""}>${a}</option>`).join("") +
-      `</select><button type="button" class="grp-abil-remove" title="Remove this ability">&times;</button></span>`)
-      .join("");
+  const GRAPPLE_TERMS = abilityTerms("grp", "STR", "Ability modifier added to grapple checks");
+  const grappleTermsHtml = GRAPPLE_TERMS.html;
+  const grappleTermsRead = GRAPPLE_TERMS.read;
+  const grappleTermsWire = GRAPPLE_TERMS.wire;
+  const grappleTermsTotal = GRAPPLE_TERMS.total;
+
+  // Saving throws (report rmwyljye0-c07f): "add support for adding stats
+  // (especially cha) to saves, and substituting other abilities for the default
+  // ability for saves". Each save's ability part is the same term list as
+  // grapple's: change CON to substitute, "+" to add another. Ryan's ruling: the
+  // AUTOMATIC ability terms (a paladin's Divine Grace) are shown beside the list,
+  // locked and named, so the Ability Mod column adds up and Cha is not added twice.
+  const SAVES = [
+    { prefix: "fort", ability: "CON" },
+    { prefix: "ref", ability: "DEX" },
+    { prefix: "will", ability: "WIS" },
+  ];
+  const SAVE_TERMS = {};
+  for (const s of SAVES) {
+    SAVE_TERMS[s.prefix] = abilityTerms("save", s.ability,
+      `Ability modifier added to ${s.prefix === "fort" ? "Fortitude" : s.prefix === "ref" ? "Reflex" : "Will"} saves`);
   }
-  function grappleTermsRead(holder) {
-    return holder ? Array.from(holder.querySelectorAll(".grp-abil")).map((s) => s.value) : ["STR"];
-  }
-  // Click handling for a holder + its "+" button; `onChange` recalcs.
-  function grappleTermsWire(holder, addBtn, onChange) {
-    if (!holder || holder.dataset.grpWired) return;
-    holder.dataset.grpWired = "1";
-    holder.addEventListener("click", (e) => {
-      const rm = e.target.closest(".grp-abil-remove");
-      if (!rm) return;
-      rm.closest(".grp-abil-term").remove();
-      onChange();
-    });
-    holder.addEventListener("change", onChange);
-    if (addBtn) addBtn.addEventListener("click", () => {
-      const have = grappleTermsRead(holder);
-      const next = GRAPPLE_ABILITIES.find((a) => !have.includes(a)) || "STR";
-      holder.insertAdjacentHTML("beforeend", grappleTermsHtml([next]));
-      onChange();
-    });
-  }
-  // [sum, "STR +3, WIS +2"] over the holder's terms, `modOf(ability)` per term.
-  function grappleTermsTotal(holder, modOf) {
-    const parts = grappleTermsRead(holder).map((ab) => [ab, modOf(ab)]);
-    return [parts.reduce((a, p) => a + p[1], 0),
-            parts.map(([ab, m]) => `${ab} ${fmt(m)}`).join(", ") || "no ability"];
-  }
+  // The abilities a save gets automatically (Divine Grace's Cha) as of the last
+  // recalc, so "+" can skip them. Refreshed in recalc.
+  const saveAutoAbilities = { fort: [], ref: [], will: [] };
 
   // ============================================================
   // Recalculate character tab fields
@@ -766,28 +830,51 @@ const Character = (function () {
     renderAbilityCheckBonuses();
 
     // Saving throws
-    [
-      { prefix: "fort", ability: "CON" },
-      { prefix: "ref", ability: "DEX" },
-      { prefix: "will", ability: "WIS" },
-    ].forEach(({ prefix, ability }) => {
-      const abilityMod = getAbilityMod(ability);
-      $(`#${prefix}-ability`).textContent = fmt(abilityMod);
+    SAVES.forEach(({ prefix }) => {
+      // The ability part is the player's term list (report rmwyljye0-c07f):
+      // CON alone by default, swapped or added to by hand.
+      const holder = $(`#${prefix}-abil-terms`);
+      const [abilityMod, abilityWhy] = SAVE_TERMS[prefix].total(holder, getAbilityMod);
       // FULL typed stacking: every modifier source (race/template/class/
       // condition — already typed in bonuses.saveTyped) plus the manual
       // fields (Magic Mod = a RESISTANCE bonus by convention; Misc/Temp =
       // untyped, so they always stack) go through one stackBonuses pass.
       // Base + ability mod are the save's foundation, not bonuses, so they're
       // added directly on top.
-      const typedList = ((bonuses.saveTyped && bonuses.saveTyped[prefix]) || []).concat([
+      const derived = (bonuses.saveTyped && bonuses.saveTyped[prefix]) || [];
+      const typedList = derived.concat([
         { amount: int($(`#${prefix}-magic`).value), bonus_category: "resistance" },
         { amount: expr($(`#${prefix}-misc`).value), bonus_category: "untyped" },
         { amount: int($(`#${prefix}-temp`).value), bonus_category: "untyped" },
       ]);
-      const stacked = (typeof DND35 !== "undefined" && DND35.stackBonuses)
-        ? DND35.stackBonuses(typedList).total : 0;
+      const stackTotal = (list) => (typeof DND35 !== "undefined" && DND35.stackBonuses)
+        ? DND35.stackBonuses(list).total : 0;
+      const stacked = stackTotal(typedList);
       const total = int($(`#${prefix}-base`).value) + abilityMod + stacked;
       $(`#${prefix}-total`).textContent = fmt(total);
+
+      // AUTOMATIC ability terms (Ryan's ruling): an ability-linked row that
+      // reaches this save's total (Divine Grace's Cha, Exemplar's Cha to Fort)
+      // is shown in the Ability Mod column with its source. Its share is what
+      // it actually ADDED to the stack, measured by stacking with and without
+      // it, so the column never claims more than the total received. The total
+      // itself is unchanged: these rows were always in `stacked`.
+      const auto = derived.filter((b) => b && b.linked_ability && Number(b.amount));
+      const autoShare = auto.length
+        ? stacked - stackTotal(typedList.filter((b) => !b.linked_ability)) : 0;
+      saveAutoAbilities[prefix] = auto.map((b) => b.linked_ability);
+      renderSaveAutoTerms(prefix, auto);
+      // The caption under the save's name follows the terms: "(CON, CHA)".
+      const cap = $(`#${prefix}-abil-caption`);
+      if (cap) {
+        const names = SAVE_TERMS[prefix].read(holder)
+          .concat(auto.map((b) => b.linked_ability));
+        cap.textContent = `(${names.join(", ") || "no ability"})`;
+      }
+      const abilEl = $(`#${prefix}-ability`);
+      abilEl.textContent = fmt(abilityMod + autoShare);
+      abilEl.title = [abilityWhy].concat(auto.map((b) =>
+        `${b.linked_ability} ${fmt(Number(b.amount))} (${b.source || "automatic"})`)).join(", ");
 
       // Show the resistance bonus DERIVED from worn items (a cloak of
       // resistance, a periapt) beside the Magic box (report rmsrtdp1q-bud9).
@@ -1501,6 +1588,11 @@ const Character = (function () {
     data["bab-1"] = $("#bab-1").value;
     data["grapple-misc"] = $("#grapple-misc").value;
     data["grapple-abilities"] = grappleTermsRead($("#grapple-abil-terms"));
+    // Each save's ability terms (report rmwyljye0-c07f). Only the player's
+    // list: the automatic ones (Divine Grace) are re-derived on every recalc.
+    for (const { prefix } of SAVES) {
+      data[`${prefix}-abilities`] = SAVE_TERMS[prefix].read($(`#${prefix}-abil-terms`));
+    }
     data["spell-resistance"] = $("#spell-resistance").value;
     // Whether the sheet derived that SR (and may keep updating it) or the
     // player typed it — the marker must survive the save (save-stability #2).
@@ -1587,6 +1679,13 @@ const Character = (function () {
     // Grapple ability terms: an older save has no key and loads Strength alone.
     const grpHolder = $("#grapple-abil-terms");
     if (grpHolder) grpHolder.innerHTML = grappleTermsHtml(data["grapple-abilities"]);
+    // Save ability terms: an older save has no key and loads each save's own
+    // ability alone (CON / DEX / WIS). Rendered on EVERY load, New Character
+    // included, so one character's swap never reaches the next.
+    for (const { prefix } of SAVES) {
+      const h = $(`#${prefix}-abil-terms`);
+      if (h) h.innerHTML = SAVE_TERMS[prefix].html(data[`${prefix}-abilities`]);
+    }
 
     // Abilities (base, racial adjustment, temp)
     DND35.abilities.forEach((ab) => {
@@ -1793,6 +1892,14 @@ const Character = (function () {
     grappleTermsWire(h, document.getElementById("grapple-abil-add"), () => {
       if (typeof window.recalcAll === "function") window.recalcAll();
     });
+    // The three saves' ability terms, the same widget.
+    for (const { prefix } of SAVES) {
+      const sh = document.getElementById(`${prefix}-abil-terms`);
+      if (sh && !sh.children.length) sh.innerHTML = SAVE_TERMS[prefix].html();
+      SAVE_TERMS[prefix].wire(sh, document.getElementById(`${prefix}-abil-add`), () => {
+        if (typeof window.recalcAll === "function") window.recalcAll();
+      }, () => saveAutoAbilities[prefix]);
+    }
   })();
 
   // ============================================================

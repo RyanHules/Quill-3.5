@@ -637,7 +637,7 @@
             </thead>
             <tbody>
               <tr>
-                <td class="save-label">Fortitude<span>(CON)</span></td>
+                <td class="save-label">Fortitude<span class="save-abil-caption" id="fort-abil-caption">(CON)</span></td>
                 <td><span id="fort-total" class="calc-field">+0</span></td>
                 <td><input type="number" id="fort-base" value="0"></td>
                 <td><span id="fort-ability" class="calc-field">+0</span></td>
@@ -645,8 +645,9 @@
                 <td><input type="text" id="fort-misc" value="0" class="misc-expr"></td>
                 <td><input type="number" id="fort-temp" value="0"></td>
               </tr>
+              <tr class="save-abil-row"><td colspan="7"><span class="save-abil-line" title="The ability modifier(s) added to Fortitude saves: CON unless an effect adds or substitutes one. Change an ability to substitute it, + to add another."><span id="fort-abil-terms" class="save-abil-terms"></span><button type="button" id="fort-abil-add" class="save-abil-add" title="Add another ability modifier">+</button><span id="fort-abil-auto" class="save-abil-autos"></span></span></td></tr>
               <tr>
-                <td class="save-label">Reflex<span>(DEX)</span></td>
+                <td class="save-label">Reflex<span class="save-abil-caption" id="ref-abil-caption">(DEX)</span></td>
                 <td><span id="ref-total" class="calc-field">+0</span></td>
                 <td><input type="number" id="ref-base" value="0"></td>
                 <td><span id="ref-ability" class="calc-field">+0</span></td>
@@ -654,8 +655,9 @@
                 <td><input type="text" id="ref-misc" value="0" class="misc-expr"></td>
                 <td><input type="number" id="ref-temp" value="0"></td>
               </tr>
+              <tr class="save-abil-row"><td colspan="7"><span class="save-abil-line" title="The ability modifier(s) added to Reflex saves: DEX unless an effect adds or substitutes one. Change an ability to substitute it, + to add another."><span id="ref-abil-terms" class="save-abil-terms"></span><button type="button" id="ref-abil-add" class="save-abil-add" title="Add another ability modifier">+</button><span id="ref-abil-auto" class="save-abil-autos"></span></span></td></tr>
               <tr>
-                <td class="save-label">Will<span>(WIS)</span></td>
+                <td class="save-label">Will<span class="save-abil-caption" id="will-abil-caption">(WIS)</span></td>
                 <td><span id="will-total" class="calc-field">+0</span></td>
                 <td><input type="number" id="will-base" value="0"></td>
                 <td><span id="will-ability" class="calc-field">+0</span></td>
@@ -663,6 +665,7 @@
                 <td><input type="text" id="will-misc" value="0" class="misc-expr"></td>
                 <td><input type="number" id="will-temp" value="0"></td>
               </tr>
+              <tr class="save-abil-row"><td colspan="7"><span class="save-abil-line" title="The ability modifier(s) added to Will saves: WIS unless an effect adds or substitutes one. Change an ability to substitute it, + to add another."><span id="will-abil-terms" class="save-abil-terms"></span><button type="button" id="will-abil-add" class="save-abil-add" title="Add another ability modifier">+</button><span id="will-abil-auto" class="save-abil-autos"></span></span></td></tr>
             </tbody>
           </table>
           </div><!-- /.table-scroll -->

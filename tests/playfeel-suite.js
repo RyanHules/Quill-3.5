@@ -9118,6 +9118,46 @@
     await newCharacter();
   });
 
+  regression('RQ60: a save adds or swaps an ability; Divine Grace shows as an automatic term', async () => {
+    // Report rmwyljye0-c07f; Ryan: grapple-style, automatic terms shown.
+    await newCharacter();
+    setAbilities({ STR: 14, DEX: 10, CON: 14, INT: 10, WIS: 12, CHA: 16 });
+    await applyClass('Paladin', 4);
+    const tot = (p) => $(`#${p}-total`).textContent;
+    const terms = () => $$('#will-abil-terms .save-abil').map(s => s.value).join(',');
+    expect(tot('will'), '+5', 'RQ60: Will = base 1 + Wis 1 + Divine Grace (Cha) 3');
+    expectText('#will-ability', '+4', 'RQ60: the Ability column adds the automatic Cha');
+    expectIncludes($('#will-abil-auto').textContent, 'Divine Grace', 'RQ60: and names it');
+    expectText('#will-abil-caption', '(WIS, CHA)', 'RQ60: the caption follows the terms');
+    $('#will-abil-add').click();
+    await wait(100);
+    expect(terms(), 'WIS,STR', 'RQ60: "+" adds the first ability not already counted (not CHA)');
+    expect(tot('will'), '+7', 'RQ60: Str +2 added');
+    const s0 = () => $$('#will-abil-terms .save-abil')[0];
+    s0().value = 'CON';
+    s0().dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(100);
+    expect(tot('will'), '+8', 'RQ60: Con +2 in place of Wis +1');
+    s0().value = 'CHA';
+    s0().dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(100);
+    expect($('#will-abil-terms .save-abil-term').classList.contains('save-abil-dup'), true,
+      'RQ60: a CHA term beside Divine Grace\'s is flagged as counting it twice');
+    s0().value = 'CON';
+    s0().dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(100);
+    const blob = appCollect();
+    expect(JSON.stringify(blob['will-abilities']), '["CON","STR"]', 'RQ60: saved');
+    expect(JSON.stringify(blob['fort-abilities']), '["CON"]', 'RQ60: an untouched save keeps its default');
+    await newCharacter();
+    expect(terms(), 'WIS', 'RQ60: New Character resets the list');
+    appLoad(blob);
+    await wait(400);
+    expect(terms(), 'CON,STR', 'RQ60: loaded');
+    expect(tot('will'), '+8', 'RQ60: the same total after a reload');
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

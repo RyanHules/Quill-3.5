@@ -13420,6 +13420,40 @@ test('senses: a yes/no sense shows a range when it has one, and the manual row t
     'the race panel shows a printed range on scent and every other sense');
 });
 
+// rmwyljye0-c07f: add or swap the ability on a save, like grapple's. Ryan: the
+// automatic ones (Divine Grace) show, locked and named.
+test('saves: each save has an ability term list, saved and loaded, with automatic terms shown', () => {
+  const strip = (s) => s.replace(/\r\n/g, '\n').replace(/\/\/[^\n]*/g, '');
+  const ch = strip(readSource('character.js'));
+  assert(/function abilityTerms\(prefix, def, title\)/.test(ch), 'one term-list widget');
+  assert(/const GRAPPLE_TERMS = abilityTerms\("grp", "STR"/.test(ch), 'grapple uses it');
+  assert(/SAVE_TERMS\[s\.prefix\] = abilityTerms\("save", s\.ability/.test(ch), 'the saves use it');
+  assert(/data\[`\$\{prefix\}-abilities`\] = SAVE_TERMS\[prefix\]\.read/.test(ch), 'collectData saves each list');
+  assert(/h\.innerHTML = SAVE_TERMS\[prefix\]\.html\(data\[`\$\{prefix\}-abilities`\]\)/.test(ch),
+    'loadData re-renders each list on EVERY load (an absent key = the default ability)');
+  assert(/SAVE_TERMS\[prefix\]\.total\(holder, getAbilityMod\)/.test(ch), 'the total reads the list');
+  assert(/renderSaveAutoTerms\(prefix, auto\)/.test(ch) && /b\.linked_ability/.test(ch),
+    'ability-linked rows (Divine Grace) are shown as automatic terms');
+  for (const p of ['fort', 'ref', 'will']) {
+    const html = readSource('index.html');
+    for (const id of [`${p}-abil-terms`, `${p}-abil-add`, `${p}-abil-auto`, `${p}-abil-caption`]) {
+      assert(html.includes(`id="${id}"`), `index.html must have #${id}`);
+    }
+  }
+  // The marker the display reads survives resolution and categorization.
+  const DND35 = new Function(readSource('data.js') + '\nreturn DND35;')();
+  const dg = DND35.resolveAbilityLinkedBonus({ bonus_type: 'save', target: 'all', amount: null,
+    bonus_category: 'untyped', condition: null, scaling: { kind: 'ability', ability: 'cha' } },
+    () => 3);
+  assertEq(dg.linked_ability, 'CHA', 'a resolved ability-linked row names its ability');
+  const cat = DND35.categorizeSaveBonuses([Object.assign({ source: 'Divine Grace' }, dg)]);
+  for (const s of ['fort', 'ref', 'will']) {
+    assertEq(cat.direct[s][0].linked_ability, 'CHA', `${s}: linked_ability passes through`);
+    assertEq(cat.direct[s][0].source, 'Divine Grace', `${s}: source passes through`);
+    assertEq(cat.direct[s][0].amount, 3, `${s}: amount`);
+  }
+});
+
 (async function main() {
   let db;
   try {
