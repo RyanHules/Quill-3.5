@@ -1477,26 +1477,37 @@
   // ability checks to resist a bull rush or trip, a drow's -1 in bright light.
   // Same resolution as the save bonuses (variant races inherit their base's
   // rows), categorized by DND35.categorizeAbilityCheckBonuses.
-  function getActiveAbilityCheckBonuses() {
-    const empty = { direct: [], situational: [] };
-    if (typeof DB === 'undefined' || !DB.isLoaded || !DB.isLoaded()) return empty;
-    if (typeof DND35 === 'undefined' || !DND35.categorizeAbilityCheckBonuses) return empty;
+  // The current race's bonus rows (variant races inherit their base's), each
+  // tagged with the race's name, or [] when there is no race / no DB.
+  function activeRaceRows() {
+    if (typeof DB === 'undefined' || !DB.isLoaded || !DB.isLoaded()) return [];
     const input = document.getElementById('char-race');
     const name = ((input && input.value) || '').trim()
       .replace(/\s*\(3\.0\)\s*$/, '').replace(/\s*\(3\.5\)\s*$/, '');
-    if (!name) return empty;
+    if (!name) return [];
     const raceId = raceIndex.get(name.toLowerCase());
-    if (raceId === undefined) return empty;
+    if (raceId === undefined) return [];
     const row = DB.queryOne('SELECT data FROM entry WHERE id = ?', [raceId]);
-    if (!row) return empty;
+    if (!row) return [];
     let parsed = {};
-    try { parsed = JSON.parse(row.data || '{}'); } catch (e) { return empty; }
+    try { parsed = JSON.parse(row.data || '{}'); } catch (e) { return []; }
     const baseParsed = resolveVariantBase(parsed);
-    const merged = mergeBonuses(parsed.bonuses, baseParsed && baseParsed.data.bonuses);
-    const cat = DND35.categorizeAbilityCheckBonuses(merged);
-    cat.direct.forEach(s => { s.source = name; });
-    cat.situational.forEach(s => { s.source = name; });
-    return cat;
+    return (mergeBonuses(parsed.bonuses, baseParsed && baseParsed.data.bonuses) || [])
+      .map(b => Object.assign({}, b, { source: name }));
+  }
+  function getActiveAbilityCheckBonuses() {
+    if (typeof DND35 === 'undefined' || !DND35.categorizeAbilityCheckBonuses) {
+      return { direct: [], situational: [] };
+    }
+    return DND35.categorizeAbilityCheckBonuses(activeRaceRows());
+  }
+  // Grapple-check bonuses (RQ5 deferral 4): a domovoi's +2 racial. Size rows
+  // are left out by the categorizer (the grapple row derives size itself).
+  function getActiveGrappleBonuses() {
+    if (typeof DND35 === 'undefined' || !DND35.categorizeGrappleBonuses) {
+      return { direct: [], situational: [] };
+    }
+    return DND35.categorizeGrappleBonuses(activeRaceRows());
   }
 
   // Public: current racial AC bonuses for #char-race (dodge/deflection/luck/
@@ -1728,6 +1739,7 @@
     getActiveSaveBonuses, getActiveACBonuses, getActiveSpeedBonuses,
     getActiveSenses, formatSenses, racialNaturalArmor, racialSpellResistance,
     getActiveAbilityCheckBonuses,
+    getActiveGrappleBonuses,
     appliedSize, reapplySize,
   };
 

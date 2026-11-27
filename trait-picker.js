@@ -343,20 +343,27 @@ const TraitPicker = (function () {
     return merged;
   }
 
-  // Ability-check bonuses of the applied traits / flaws (2026-11-27).
-  function getActiveAbilityCheckBonuses() {
-    const merged = { direct: [], situational: [] };
-    if (typeof DND35 === 'undefined' || !DND35.categorizeAbilityCheckBonuses) return merged;
+  // The applied traits' / flaws' bonus rows, each tagged with its trait.
+  function activeTraitRows() {
+    const out = [];
     for (const a of applied) {
       const d = resolveData(a);
       if (!d || !Array.isArray(d.bonuses)) continue;
-      const cat = DND35.categorizeAbilityCheckBonuses(d.bonuses);
-      for (const k of ['direct', 'situational']) {
-        cat[k].forEach(s => { s.source = a.name; });
-        merged[k].push(...cat[k]);
-      }
+      for (const b of d.bonuses) out.push(Object.assign({}, b, { source: a.name }));
     }
-    return merged;
+    return out;
+  }
+  // Ability-check bonuses of the applied traits / flaws (2026-11-27).
+  function getActiveAbilityCheckBonuses() {
+    return (typeof DND35 !== 'undefined' && DND35.categorizeAbilityCheckBonuses)
+      ? DND35.categorizeAbilityCheckBonuses(activeTraitRows())
+      : { direct: [], situational: [] };
+  }
+  // Grapple-check bonuses (RQ5 deferral 4).
+  function getActiveGrappleBonuses() {
+    return (typeof DND35 !== 'undefined' && DND35.categorizeGrappleBonuses)
+      ? DND35.categorizeGrappleBonuses(activeTraitRows())
+      : { direct: [], situational: [] };
   }
 
   function getActiveACBonuses() {
@@ -469,6 +476,7 @@ const TraitPicker = (function () {
     getActiveSkillBonuses,
     getActiveSaveBonuses,
     getActiveAbilityCheckBonuses,
+    getActiveGrappleBonuses,
     getActiveACBonuses,
     getActiveInitiativeBonuses,
     getActiveSenses,

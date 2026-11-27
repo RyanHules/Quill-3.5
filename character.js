@@ -68,6 +68,19 @@ const Character = (function () {
       else t.removeAttribute("title");
     });
   }
+  // Conditional grapple bonuses (Kobold Endurance's +4 to escape a grapple or
+  // pin), listed under the grapple row; never in the total.
+  function renderSituationalGrapple(list) {
+    const el = document.getElementById("grapple-situational-auto");
+    if (!el) return;
+    if (!Array.isArray(list) || !list.length) { el.style.display = "none"; el.innerHTML = ""; return; }
+    el.innerHTML = `<div class="ss-head">Situational grapple (auto-derived):</div><ul>`
+      + list.map((s) => `<li>${s.amount >= 0 ? "+" : ""}${s.amount} ${_esc(_typeLabel(s.category))}`
+        + `${_esc(s.condition || "")}`
+        + (s.source ? ` <span class="ss-src">(${_esc(s.source)})</span>` : "") + `</li>`).join("")
+      + `</ul>`;
+    el.style.display = "";
+  }
   // Render auto-derived situational AC modifiers (race/template) into
   // #ac-situational-auto — conditional dodge/deflection/… bonuses the player
   // applies at point of use.
@@ -999,15 +1012,30 @@ const Character = (function () {
     // unless they add or swap one): see grappleTermsHtml.
     const [strMod, grappleAbilWhy] = grappleTermsTotal($("#grapple-abil-terms"), getAbilityMod);
     const grappleSize = sizeData.grappleMod;
-    // Flat feat bonus (Improved Grapple +4, PHB p.95) from Feats.getGrappleBonus.
-    const grappleFeat = (bonuses.grapple && bonuses.grapple.amount) || 0;
+    // Grapple bonuses from feats, race, templates, class features and traits
+    // (RQ5 deferral 4; Improved Grapple's +4 among them), stacked by type.
+    // Size rows are not here: Size Mod is its own box. Conditional ones are
+    // listed under the row.
+    const grappleSrc = (typeof DND35 !== "undefined" && DND35.collectGrappleBonuses)
+      ? DND35.collectGrappleBonuses() : { direct: [], situational: [] };
+    const grappleFeat = grappleSrc.direct.length && DND35.stackBonuses
+      ? DND35.stackBonuses(grappleSrc.direct).total
+      : ((bonuses.grapple && bonuses.grapple.amount) || 0);
+    renderSituationalGrapple(grappleSrc.situational.concat(
+      (typeof Equipment !== "undefined" && Equipment.getActiveGrappleSituational)
+        ? Equipment.getActiveGrappleSituational() : []));
 
     $("#grapple-bab").textContent = fmt(bab1);
     $("#grapple-str").textContent = fmt(strMod);
     $("#grapple-str").title = grappleAbilWhy;
     $("#grapple-size").textContent = fmt(grappleSize);
     const grappleFeatEl = $("#grapple-feat");
-    if (grappleFeatEl) grappleFeatEl.textContent = fmt(grappleFeat);
+    if (grappleFeatEl) {
+      grappleFeatEl.textContent = fmt(grappleFeat);
+      grappleFeatEl.title = grappleSrc.direct.map((b) => `${b.source}: ${fmt(b.amount)}`
+        + (b.bonus_category && b.bonus_category !== "untyped" ? ` ${b.bonus_category}` : ""))
+        .join(", ");
+    }
     // Girallon Arms and Kraken Mantle both grant a grapple bonus that scales
     // with essentia. Its own box rather than folded into Feat, so the formula
     // still reconciles by eye — which is the whole point of showing the parts.

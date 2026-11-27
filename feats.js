@@ -1495,14 +1495,32 @@ const Feats = (function () {
   // the grapple total. Returns { amount, sources:[{name,amount}] } so the
   // grapple breakdown can show a labelled Feat component. A small table so any
   // future grapple-check feat is one line to add.
+  //
+  // RQ5 deferral 4: feat grapple bonuses now come from the DB's rows
+  // (bonus_type 'grapple': Deepspawn, Prehensile Tail, Kobold Endurance's
+  // conditional one...). This table is only a FALLBACK for a feat whose DB
+  // entry carries no grapple row yet (Improved Grapple until its row ships),
+  // so the row and the table can never both count.
   const FEAT_GRAPPLE_BONUS = { "Improved Grapple": 4 };
-  function getGrappleBonus() {
-    let amount = 0;
-    const sources = [];
+  function getActiveGrappleBonuses() {
+    const rows = getResolvedFeatBonuses();
+    const out = (typeof DND35 !== "undefined" && DND35.categorizeGrappleBonuses)
+      ? DND35.categorizeGrappleBonuses(rows) : { direct: [], situational: [] };
+    const withRow = new Set(rows.filter((b) => b.bonus_type === "grapple")
+      .map((b) => String(b.source || "").toLowerCase()));
     for (const [feat, bonus] of Object.entries(FEAT_GRAPPLE_BONUS)) {
-      if (hasFeat(feat)) { amount += bonus; sources.push({ name: feat, amount: bonus }); }
+      if (hasFeat(feat) && !withRow.has(feat.toLowerCase())) {
+        out.direct.push({ amount: bonus, bonus_category: "untyped", source: feat });
+      }
     }
-    return { amount, sources };
+    return out;
+  }
+  // The feats' always-on share, as { amount, sources } (the older shape).
+  function getGrappleBonus() {
+    const d = getActiveGrappleBonuses().direct;
+    const amount = (typeof DND35 !== "undefined" && DND35.stackBonuses)
+      ? DND35.stackBonuses(d).total : d.reduce((a, b) => a + b.amount, 0);
+    return { amount, sources: d.map((b) => ({ name: b.source, amount: b.amount })) };
   }
 
   // Spell Focus / Greater Spell Focus → +1 (each) to save DCs for spells of the
@@ -1533,6 +1551,7 @@ const Feats = (function () {
     getResolvedFeatBonuses, getActiveSkillBonuses,
     getActiveSaveBonuses, getActiveACBonuses, getActiveSpeedBonuses,
     getActiveAbilityCheckBonuses,
+    getActiveGrappleBonuses,
     getActiveInitiativeBonuses,
     getActiveReachBonuses,
     getWeaponFocusBonuses, getWeaponSpecBonuses, getNaturalAttackSteps,

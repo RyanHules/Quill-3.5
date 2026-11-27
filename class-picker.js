@@ -8334,6 +8334,12 @@
       ? DND35.categorizeAbilityCheckBonuses(collectAcquiredFeatureBonuses())
       : { direct: [], situational: [] };
   }
+  // Class-feature grapple bonuses (RQ5 deferral 4).
+  function getActiveGrappleBonuses() {
+    return (typeof DND35 !== "undefined" && DND35.categorizeGrappleBonuses)
+      ? DND35.categorizeGrappleBonuses(collectAcquiredFeatureBonuses())
+      : { direct: [], situational: [] };
+  }
   function getActiveInitiativeBonuses() {
     return (typeof DND35 !== "undefined" && DND35.categorizeInitiativeBonuses)
       ? DND35.categorizeInitiativeBonuses(collectAcquiredFeatureBonuses())
@@ -8678,6 +8684,7 @@
     getActiveSpeedBonuses,
     getActiveSkillBonuses, getActiveSaveBonuses, getActiveACBonuses,
     getActiveAbilityCheckBonuses,
+    getActiveGrappleBonuses,
     getActiveInitiativeBonuses, getActiveSoulmeldCapacityBonus,
     getTotemChakraCapacityBonus, getNecrocarnumCapacityBonus,
     getTouchACFeatures,

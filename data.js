@@ -1230,6 +1230,53 @@ const DND35 = {
     return out;
   },
 
+  // GRAPPLE-check bonus rows (RQ5 deferral 4): bonus_type 'grapple', target
+  // null. Returns { direct: [{amount, bonus_category, source}],
+  // situational: [{amount, category, condition, source}] }. SIZE rows are left
+  // out: the grapple row derives its size modifier from #char-size (Hill
+  // Giant's "+4 size, Large size" would count twice).
+  categorizeGrappleBonuses(bonuses) {
+    const out = { direct: [], situational: [] };
+    for (const b of (Array.isArray(bonuses) ? bonuses : [])) {
+      if (!b || b.bonus_type !== 'grapple') continue;
+      if (!this.flatBonusRowOk(b)) continue;
+      if (String(b.bonus_category || '').toLowerCase() === 'size') continue;
+      const amt = (typeof b.amount === 'number') ? b.amount : parseInt(b.amount, 10);
+      if (!amt || isNaN(amt)) continue;
+      const cond = (b.condition == null) ? '' : String(b.condition).trim();
+      if (cond) {
+        out.situational.push({ amount: amt, category: b.bonus_category || null,
+                               condition: cond, source: b.source });
+      } else {
+        out.direct.push({ amount: amt, bonus_category: b.bonus_category || 'untyped',
+                          source: b.source });
+      }
+    }
+    return out;
+  },
+
+  // Every non-soulmeld, non-item source's grapple bonuses, merged (race,
+  // templates, feats, class features, traits), like collectAbilityCheckBonuses.
+  collectGrappleBonuses() {
+    const out = { direct: [], situational: [] };
+    const mods = [
+      typeof RacePicker !== 'undefined' ? RacePicker : null,
+      typeof TemplatePicker !== 'undefined' ? TemplatePicker : null,
+      typeof Feats !== 'undefined' ? Feats : null,
+      typeof ClassPicker !== 'undefined' ? ClassPicker : null,
+      typeof TraitPicker !== 'undefined' ? TraitPicker : null,
+    ];
+    for (const m of mods) {
+      if (!m || typeof m.getActiveGrappleBonuses !== 'function') continue;
+      let got = null;
+      try { got = m.getActiveGrappleBonuses(); } catch (e) { got = null; }
+      if (!got) continue;
+      if (Array.isArray(got.direct)) out.direct.push(...got.direct);
+      if (Array.isArray(got.situational)) out.situational.push(...got.situational);
+    }
+    return out;
+  },
+
   // Categorize an entry's structured AC bonuses (bonus_type='ac') into the
   // shape the character-tab AC onion already consumes (protItems): a list of
   // { type, ac, touch, flatfooted, stacks } plus a `situational` list for the

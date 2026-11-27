@@ -9254,6 +9254,26 @@
     expect($('#skills-situational-all').style.display, 'none', 'RQ64: and goes with the race');
   });
 
+  regression('RQ65: grapple bonuses from feats and races, size left to its own box', async () => {
+    await newCharacter();
+    Feats.addFeat('Improved Grapple');
+    Feats.addFeat('Prehensile Tail');
+    Feats.addFeat('Kobold Endurance');
+    window.recalcAll();
+    await wait(200);
+    expectText('#grapple-feat', '+6', 'RQ65: Improved Grapple +4 and Prehensile Tail +2 competence');
+    expectIncludes($('#grapple-feat').title, 'Prehensile Tail', 'RQ65: sources named');
+    expectIncludes($('#grapple-situational-auto').textContent, 'to escape a grapple or pin',
+      'RQ65: Kobold Endurance\'s conditional +4 is a note');
+    await newCharacter();
+    set('char-race', 'Hill Giant');
+    await wait(300);
+    window.recalcAll();
+    await wait(150);
+    expectText('#grapple-feat', '+0', 'RQ65: a hill giant\'s "+4 size" is not counted again here');
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

@@ -1106,22 +1106,31 @@
   // template's structured `bonuses`. {fort, ref, will, situational}.
   // Ability-check bonuses of every applied template (2026-11-27): Kord-Blooded's
   // +4 on Strength and Dexterity checks under Kord's Athleticism.
-  function getActiveAbilityCheckBonuses() {
-    const merged = { direct: [], situational: [] };
-    if (typeof DB === 'undefined' || !DB.isLoaded || !DB.isLoaded()) return merged;
-    if (typeof DND35 === 'undefined' || !DND35.categorizeAbilityCheckBonuses) return merged;
+  // Every applied template's bonus rows, each tagged with its template.
+  function activeTemplateRows() {
+    const out = [];
+    if (typeof DB === 'undefined' || !DB.isLoaded || !DB.isLoaded()) return out;
     for (const t of appliedTemplates) {
       const row = resolveTemplateRow(t);
       if (!row) continue;
       let parsed = {};
       try { parsed = JSON.parse(row.data || '{}'); } catch (e) { continue; }
-      const cat = DND35.categorizeAbilityCheckBonuses(parsed.bonuses);
-      for (const k of ['direct', 'situational']) {
-        cat[k].forEach(s => { s.source = t.name; });
-        merged[k].push(...cat[k]);
+      for (const b of (Array.isArray(parsed.bonuses) ? parsed.bonuses : [])) {
+        out.push(Object.assign({}, b, { source: t.name }));
       }
     }
-    return merged;
+    return out;
+  }
+  function getActiveAbilityCheckBonuses() {
+    return (typeof DND35 !== 'undefined' && DND35.categorizeAbilityCheckBonuses)
+      ? DND35.categorizeAbilityCheckBonuses(activeTemplateRows())
+      : { direct: [], situational: [] };
+  }
+  // Grapple-check bonuses (RQ5 deferral 4): Kord-Blooded under Kord's Athleticism.
+  function getActiveGrappleBonuses() {
+    return (typeof DND35 !== 'undefined' && DND35.categorizeGrappleBonuses)
+      ? DND35.categorizeGrappleBonuses(activeTemplateRows())
+      : { direct: [], situational: [] };
   }
 
   function getActiveSaveBonuses() {
@@ -1215,6 +1224,7 @@
     getActiveSkillBonuses,
     getActiveSaveBonuses,
     getActiveAbilityCheckBonuses,
+    getActiveGrappleBonuses,
     getActiveACBonuses,
     getActiveSenses,
     stripsRacialSkillBonuses,

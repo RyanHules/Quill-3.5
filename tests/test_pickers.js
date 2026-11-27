@@ -13555,6 +13555,46 @@ test('feats: Combat Casting and Endurance reach the situational notes', (db) => 
     'Endurance: the four Constitution checks in the Check-bonuses list');
 });
 
+// ---- RQ5 deferrals (2026-11-27) ------------------------------------------
+
+test('grapple: size rows stay out; feats use DB rows, the table only as a fallback', (db) => {
+  const DND35 = new Function(readSource('data.js') + '\nreturn DND35;')();
+  const c = DND35.categorizeGrappleBonuses([
+    { bonus_type: 'grapple', target: null, amount: 4, bonus_category: 'size', condition: 'Large size' },
+    { bonus_type: 'grapple', target: null, amount: -4, bonus_category: 'size', condition: null },
+    { bonus_type: 'grapple', target: null, amount: 2, bonus_category: 'racial', condition: null, source: 'Domovoi' },
+    { bonus_type: 'grapple', target: null, amount: 4, bonus_category: 'untyped', condition: 'to escape a grapple or pin' },
+    { bonus_type: 'skill', target: 'Climb', amount: 2, condition: null },
+  ]);
+  assertEq(c.direct.map(b => `${b.amount}${b.bonus_category}`).join(','), '2racial',
+    'size rows (the grapple row derives size itself) and other types are left out');
+  assertEq(c.situational.length, 1, 'the conditional one is a note');
+  const strip = (s) => s.replace(/\r\n/g, '\n').replace(/\/\/[^\n]*/g, '');
+  const ft = strip(extractFunctionBody(readSource('feats.js'), 'getActiveGrappleBonuses') || '');
+  assert(/withRow\.has\(feat\.toLowerCase\(\)\)/.test(ft),
+    'the Improved Grapple table applies only to a feat with no DB grapple row (never both)');
+  for (const f of ['race-picker.js', 'template-picker.js', 'feats.js', 'class-picker.js', 'trait-picker.js']) {
+    assert(/^\s*getActiveGrappleBonuses,\s*$/m.test(readSource(f).replace(/\r\n/g, '\n')),
+      `${f} must export getActiveGrappleBonuses`);
+  }
+  assert(/DND35\.collectGrappleBonuses\(\)/.test(readSource('character.js')),
+    'the grapple row reads every source');
+  // Every non-size grapple row a character can carry is read.
+  const rows = execAll(db, "SELECT type, data FROM entry WHERE type IN " +
+    "('feat','race','template','class','prc','trait') AND data LIKE '%\"grapple\"%'");
+  let n = 0;
+  for (const r of rows) {
+    for (const b of (JSON.parse(r.data).bonuses || [])) {
+      if (!b || b.bonus_type !== 'grapple' || b.bonus_category === 'size' || !b.amount) continue;
+      if (!DND35.flatBonusRowOk(b)) continue;
+      const k = DND35.categorizeGrappleBonuses([b]);
+      assertEq(k.direct.length + k.situational.length, 1, `${JSON.stringify(b)} is read`);
+      n++;
+    }
+  }
+  assert(n >= 4, `expected the non-size grapple rows, found ${n}`);
+});
+
 (async function main() {
   let db;
   try {
