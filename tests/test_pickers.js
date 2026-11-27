@@ -13432,7 +13432,7 @@ test('saves: each save has an ability term list, saved and loaded, with automati
   assert(/h\.innerHTML = SAVE_TERMS\[prefix\]\.html\(data\[`\$\{prefix\}-abilities`\]\)/.test(ch),
     'loadData re-renders each list on EVERY load (an absent key = the default ability)');
   assert(/SAVE_TERMS\[prefix\]\.total\(holder, getAbilityMod\)/.test(ch), 'the total reads the list');
-  assert(/renderSaveAutoTerms\(prefix, auto\)/.test(ch) && /b\.linked_ability/.test(ch),
+  assert(/renderSaveAutoTerms\(prefix, auto\b/.test(ch) && /b\.linked_ability/.test(ch),
     'ability-linked rows (Divine Grace) are shown as automatic terms');
   for (const p of ['fort', 'ref', 'will']) {
     const html = readSource('index.html');
@@ -13593,6 +13593,23 @@ test('grapple: size rows stay out; feats use DB rows, the table only as a fallba
     }
   }
   assert(n >= 4, `expected the non-size grapple rows, found ${n}`);
+});
+
+test('save swaps: a `replaces` row swaps the ability, at its raw modifier, even at +0', () => {
+  const DND35 = new Function(readSource('data.js') + '\nreturn DND35;')();
+  const row = { bonus_type: 'save', target: 'Reflex', amount: null, bonus_category: 'untyped',
+    condition: null, scaling: { kind: 'ability', ability: 'Int', replaces: 'Dex' } };
+  const neg = DND35.resolveAbilityLinkedBonus(row, () => -1);
+  assertEq(neg.amount, -1, 'a swap is mandatory: the raw (negative) modifier');
+  assertEq(neg.replaces_ability, 'DEX', 'it names the ability it replaces');
+  const zero = DND35.resolveAbilityLinkedBonus(row, () => 0);
+  const cat = DND35.categorizeSaveBonuses([zero]);
+  assertEq(cat.direct.ref.length, 1, 'a +0 swap is kept: it still takes Dex away');
+  assertEq(cat.direct.ref[0].replaces_ability, 'DEX', 'and carries what it replaces');
+  const strip = (s) => s.replace(/\r\n/g, '\n').replace(/\/\/[^\n]*/g, '');
+  const ch = strip(readSource('character.js'));
+  assert(/abilityMod -= getAbilityMod\(r\)/.test(ch) && /save-abil-replaced/.test(ch),
+    'the save drops the replaced ability from the player\'s list once and marks it');
 });
 
 (async function main() {

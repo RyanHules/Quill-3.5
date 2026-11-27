@@ -1377,6 +1377,9 @@ input.atk-bonus-auto { background: var(--calc-bg); color: var(--calc-text); font
 .save-row .save-label { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; color: var(--text-muted); min-width: 2.5rem; }
 .save-row input[type="number"] { width: 3.5rem; } .save-row .comp-save-ab, .save-row .comp-save-total { min-width: 2.5rem; font-size: 0.85rem; font-weight: 600; }
 .save-row .comp-save-total { color: var(--accent); }
+/* Companion save ability terms (RQ5 deferral 7), inline after the save name. */
+.save-row .comp-save-abil-terms, .save-row .save-abil-term { display: inline-flex; align-items: center; gap: 0.15rem; }
+.save-row .save-abil-term .save-abil { font-size: 0.75rem; max-width: 4.5rem; }
 .comp-skill-row { display: flex; gap: 0.3rem; align-items: center; margin-bottom: 0.25rem; }
 .comp-skill-row .comp-skill-name { flex: 2; } .comp-skill-row input[type="number"] { width: 3.5rem; }
 .comp-skill-row .comp-skill-total { min-width: 2.5rem; font-size: 0.85rem; font-weight: 600; color: var(--accent); }
@@ -5225,6 +5228,9 @@ body.lookup-docked { margin-right: var(--lookup-dock-w, 460px); }
 }
 .save-abil-remove:hover, .save-abil-add:hover { background: var(--blue-2a3850); color: var(--gray-fff); }
 .save-abil-term.save-abil-dup { outline: 1px solid var(--danger); }
+/* A term an automatic swap replaced (Insightful Reflexes' Int for Dex): kept
+   visible, struck through, not counted. */
+.save-abil-term.save-abil-replaced { opacity: 0.5; text-decoration: line-through; }
 .save-abil-row .save-abil-line .save-abil-auto-term {
   padding: 0 0.3rem; border-radius: 3px; gap: 0.25rem;
   background: rgba(200,161,74,0.16); border: 1px solid rgba(200,161,74,0.5);

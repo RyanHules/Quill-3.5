@@ -178,8 +178,12 @@ const Companion = (function () {
         <div class="comp-saves">
           ${["Fort","Ref","Will"].map((s, si) => {
             const ab = ["CON","DEX","WIS"][si];
+            // The ability part is the character's save term list (RQ5 deferral
+            // 7): change it to substitute, + to add. Absent key = the default.
+            const terms = Character.saveTerms[s.toLowerCase()];
             return `<div class="save-row">
               <span class="save-label">${s}</span>
+              <span class="comp-save-abil-terms save-abil-terms" data-save="${s}">${terms.html(d[`compSave${s}Abilities`])}</span><button type="button" class="comp-save-abil-add save-abil-add" data-save="${s}" title="Add another ability modifier">+</button>
               <input type="number" class="comp-save-base" data-save="${s}" value="${d[`compSave${s}Base`] || ""}">
               <span class="comp-save-ab calc-field" data-save="${s}">+0</span>
               <input type="number" class="comp-save-misc" data-save="${s}" value="${d[`compSave${s}Misc`] || ""}">
@@ -578,12 +582,16 @@ const Companion = (function () {
     }
 
     ["Fort","Ref","Will"].forEach((s) => {
-      const ab = saveAbility[s];
-      const abMod = mod(ab);
+      // The save's ability term list (RQ5 deferral 7); CON / DEX / WIS by default.
+      const terms = Character.saveTerms[s.toLowerCase()];
+      const holder = panel.querySelector(`.comp-save-abil-terms[data-save="${s}"]`);
+      terms.wire(holder, panel.querySelector(`.comp-save-abil-add[data-save="${s}"]`),
+        () => recalcCompanion(panel));
+      const [abMod, abWhy] = holder ? terms.total(holder, mod) : [mod(saveAbility[s]), saveAbility[s]];
       const base = int(panel.querySelector(`.comp-save-base[data-save="${s}"]`)?.value);
       const misc = int(panel.querySelector(`.comp-save-misc[data-save="${s}"]`)?.value);
       const abEl = panel.querySelector(`.comp-save-ab[data-save="${s}"]`);
-      if (abEl) abEl.textContent = (abMod >= 0 ? "+" : "") + abMod;
+      if (abEl) { abEl.textContent = (abMod >= 0 ? "+" : "") + abMod; abEl.title = abWhy; }
 
       let total = base + abMod + misc;
       // Familiar: use master's save if higher (PHB p.52)
@@ -1819,6 +1827,9 @@ const Companion = (function () {
       ["Fort","Ref","Will"].forEach((s) => {
         d[`compSave${s}Base`] = panel.querySelector(`.comp-save-base[data-save="${s}"]`)?.value || "";
         d[`compSave${s}Misc`] = panel.querySelector(`.comp-save-misc[data-save="${s}"]`)?.value || "";
+        // The save's ability terms (RQ5 deferral 7).
+        d[`compSave${s}Abilities`] = Character.saveTerms[s.toLowerCase()].read(
+          panel.querySelector(`.comp-save-abil-terms[data-save="${s}"]`));
       });
       d.compBab = panel.querySelector(".comp-bab")?.value || "";
       d.compGrappleSize = panel.querySelector(".comp-grapple-size")?.value || "";

@@ -950,9 +950,15 @@ const DND35 = {
     const fn = getAbilityModFn || this.readAbilityModFromSheet;
     const mod = fn.call(this, b.scaling.ability);
     if (typeof mod !== 'number' || isNaN(mod)) return null;
-    const isSubst = /substitut/i.test(String(b.condition || ''));
+    // `scaling.replaces` (DB canon, RQ5 deferral 2): an always-on swap of one
+    // ability for another ("Int instead of Dex on Reflex saves"). A swap is
+    // mandatory, so it carries the raw (possibly negative) modifier, like the
+    // older "substitut..." condition rows.
+    const replaces = b.scaling.replaces ? String(b.scaling.replaces).slice(0, 3).toUpperCase() : null;
+    const isSubst = !!replaces || /substitut/i.test(String(b.condition || ''));
     const out = Object.assign({}, b, { amount: isSubst ? mod : Math.max(0, mod) });
     delete out.scaling;
+    if (replaces) out.replaces_ability = replaces;
     // Which ability the amount came from ("CHA"), so a consumer can SHOW it as
     // an ability term rather than an anonymous +3: the save rows' Ability cell
     // lists a paladin's Divine Grace as "CHA +3 (Divine Grace)" (report
@@ -1129,7 +1135,8 @@ const DND35 = {
       if (!b || b.bonus_type !== 'save') continue;
       if (!this.flatBonusRowOk(b)) continue;
       const amt = (typeof b.amount === 'number') ? b.amount : parseInt(b.amount, 10);
-      if (!amt || isNaN(amt)) continue;
+      // A swap row is kept at +0: it still takes the replaced ability away.
+      if (isNaN(amt) || (!amt && !b.replaces_ability)) continue;
       const target = String(b.target == null ? '' : b.target).trim();
       const tlow = target.toLowerCase();
       const cond = (b.condition == null) ? '' : String(b.condition).trim();
@@ -1158,6 +1165,7 @@ const DND35 = {
           const row = { amount: amt, bonus_category: cat };
           if (b.source != null) row.source = b.source;
           if (b.linked_ability) row.linked_ability = b.linked_ability;
+          if (b.replaces_ability) row.replaces_ability = b.replaces_ability;
           uncond[s].push(row);
         }
       }

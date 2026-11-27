@@ -47,24 +47,33 @@ const Character = (function () {
   // locked (no select, no ×), because a class feature put it there and the
   // class picker takes it away. A player term repeating one of them is marked,
   // since it counts that ability a second time.
-  function renderSaveAutoTerms(prefix, autoRows) {
+  function renderSaveAutoTerms(prefix, autoRows, replaced) {
     const host = document.getElementById(`${prefix}-abil-auto`);
     if (host) {
       host.innerHTML = autoRows.map((b) => {
         const src = b.source || "automatic";
-        return `<span class="save-abil-auto-term" title="${_esc(`Added automatically by ${src}; already in the total. It goes away with its source.`)}">`
-          + `${_esc(b.linked_ability)} ${Number(b.amount) >= 0 ? "+" : ""}${Number(b.amount)}`
+        const swap = b.replaces_ability ? ` (instead of ${b.replaces_ability})` : "";
+        return `<span class="save-abil-auto-term" title="${_esc(`Added automatically by ${src}${swap}; already in the total. It goes away with its source.`)}">`
+          + `${_esc(b.linked_ability)} ${Number(b.amount) >= 0 ? "+" : ""}${Number(b.amount)}${_esc(swap)}`
           + `<span class="save-abil-auto-src">${_esc(src)}</span></span>`;
       }).join("");
     }
     const holder = document.getElementById(`${prefix}-abil-terms`);
     if (!holder) return;
     const autoBy = new Map(autoRows.map((b) => [b.linked_ability, b.source || "automatic"]));
+    const swapBy = new Map(autoRows.filter((b) => b.replaces_ability)
+      .map((b) => [b.replaces_ability, `${b.linked_ability} (${b.source || "automatic"})`]));
+    const seenReplaced = new Set();
     holder.querySelectorAll(".save-abil-term").forEach((t) => {
       const ab = t.querySelector(".save-abil")?.value;
       const dup = autoBy.has(ab);
+      // The first term of a replaced ability is the one the recalc dropped.
+      const gone = !!(replaced && replaced.has(ab) && !seenReplaced.has(ab));
+      if (gone) seenReplaced.add(ab);
       t.classList.toggle("save-abil-dup", dup);
-      if (dup) t.title = `${ab} is already added by ${autoBy.get(ab)}: this counts it twice`;
+      t.classList.toggle("save-abil-replaced", gone);
+      if (gone) t.title = `Replaced by ${swapBy.get(ab)}: not counted`;
+      else if (dup) t.title = `${ab} is already added by ${autoBy.get(ab)}: this counts it twice`;
       else t.removeAttribute("title");
     });
   }
@@ -879,7 +888,7 @@ const Character = (function () {
       // The ability part is the player's term list (report rmwyljye0-c07f):
       // CON alone by default, swapped or added to by hand.
       const holder = $(`#${prefix}-abil-terms`);
-      const [abilityMod, abilityWhy] = SAVE_TERMS[prefix].total(holder, getAbilityMod);
+      const [listMod, abilityWhy] = SAVE_TERMS[prefix].total(holder, getAbilityMod);
       // FULL typed stacking: every modifier source (race/template/class/
       // condition — already typed in bonuses.saveTyped) plus the manual
       // fields (Magic Mod = a RESISTANCE bonus by convention; Misc/Temp =
@@ -895,6 +904,21 @@ const Character = (function () {
       const stackTotal = (list) => (typeof DND35 !== "undefined" && DND35.stackBonuses)
         ? DND35.stackBonuses(list).total : 0;
       const stacked = stackTotal(typedList);
+      // An automatic SWAP (Insightful Reflexes: Int instead of Dex; RQ5
+      // deferral 2, Ryan: automatic, locked) takes the ability it replaces out
+      // of the player's list, once; its own modifier arrives through `stacked`
+      // like any ability-linked row.
+      const swaps = derived.filter((b) => b && b.replaces_ability);
+      const listed = SAVE_TERMS[prefix].read(holder);
+      const replaced = new Set();
+      let abilityMod = listMod;
+      for (const b of swaps) {
+        const r = b.replaces_ability;
+        if (listed.includes(r) && !replaced.has(r)) {
+          abilityMod -= getAbilityMod(r);
+          replaced.add(r);
+        }
+      }
       const total = int($(`#${prefix}-base`).value) + abilityMod + stacked;
       $(`#${prefix}-total`).textContent = fmt(total);
 
@@ -904,15 +928,16 @@ const Character = (function () {
       // it actually ADDED to the stack, measured by stacking with and without
       // it, so the column never claims more than the total received. The total
       // itself is unchanged: these rows were always in `stacked`.
-      const auto = derived.filter((b) => b && b.linked_ability && Number(b.amount));
+      const auto = derived.filter((b) => b && b.linked_ability
+        && (Number(b.amount) || b.replaces_ability));
       const autoShare = auto.length
         ? stacked - stackTotal(typedList.filter((b) => !b.linked_ability)) : 0;
       saveAutoAbilities[prefix] = auto.map((b) => b.linked_ability);
-      renderSaveAutoTerms(prefix, auto);
+      renderSaveAutoTerms(prefix, auto, replaced);
       // The caption under the save's name follows the terms: "(CON, CHA)".
       const cap = $(`#${prefix}-abil-caption`);
       if (cap) {
-        const names = SAVE_TERMS[prefix].read(holder)
+        const names = listed.filter((a) => !replaced.has(a))
           .concat(auto.map((b) => b.linked_ability));
         cap.textContent = `(${names.join(", ") || "no ability"})`;
       }
@@ -1968,5 +1993,8 @@ const Character = (function () {
   return { recalc, addAttack, upsertClassAttack, addAbilityAcRow, collectData,
            loadData, resetAttacks, restEightHours,
            // the grapple ability-term widget, shared with companion panels
-           grappleTermsHtml, grappleTermsRead, grappleTermsWire, grappleTermsTotal };
+           grappleTermsHtml, grappleTermsRead, grappleTermsWire, grappleTermsTotal,
+           // the save ability-term widgets ({fort, ref, will}), shared with
+           // companion panels (RQ5 deferral 7)
+           saveTerms: SAVE_TERMS };
 })();

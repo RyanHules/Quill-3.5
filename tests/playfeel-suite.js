@@ -9274,6 +9274,26 @@
     await newCharacter();
   });
 
+  regression('RQ66: a companion\'s save ability can be swapped, and is saved', async () => {
+    await newCharacter();
+    Companion.addCompanion({ name: 'Rex', compType: 'other' });
+    await wait(100);
+    const p = $$('[id^="companion-"]').filter(x => x.querySelector && x.querySelector('.comp-save-abil-terms')).pop();
+    if (!p) fail('RQ66: companion panel with save terms not found');
+    const setScore = (ab, v) => { const el = p.querySelector(`.comp-score[data-ab="${ab}"]`);
+      el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+    setScore('WIS', '10'); setScore('CHA', '16');
+    await wait(100);
+    const sel = p.querySelector('.comp-save-abil-terms[data-save="Will"] .save-abil');
+    sel.value = 'CHA';
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(100);
+    expectText(`#${p.id} .comp-save-ab[data-save="Will"]`, '+3', 'RQ66: Will uses Cha +3');
+    const blob = Companion.collectData();
+    expect(JSON.stringify(blob.companions[blob.companions.length - 1].compSaveWillAbilities), '["CHA"]', 'RQ66: saved');
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();
