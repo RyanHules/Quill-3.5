@@ -9294,6 +9294,24 @@
     await newCharacter();
   });
 
+  regression('RQ68: a feat that swaps a save\'s ability does it automatically, once', async () => {
+    // Ryan: automatic, locked. Insightful Reflexes (DB 20261127-b817f355):
+    // Int instead of Dex on Reflex saves. Dex 16 (+3), Int 12 (+1).
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 16, CON: 10, INT: 12, WIS: 10, CHA: 10 });
+    const before = parseInt($('#ref-total').textContent, 10);
+    Feats.addFeat('Insightful Reflexes');
+    window.recalcAll();
+    await wait(200);
+    expect(parseInt($('#ref-total').textContent, 10) - before, -2, 'RQ68: Int +1 in place of Dex +3');
+    expectText('#ref-ability', '+1', 'RQ68: the Ability column shows the swap');
+    expect($('#ref-abil-terms .save-abil-term').classList.contains('save-abil-replaced'), true,
+      'RQ68: the DEX term is struck through');
+    expectIncludes($('#ref-abil-auto').textContent, 'instead of DEX', 'RQ68: the INT term says what it replaces');
+    expectText('#ref-abil-caption', '(INT)', 'RQ68: caption');
+    await newCharacter();
+  });
+
   regression('RQ67: a worn item\'s DB rows count unless the player typed that kind', async () => {
     // Ryan: "use the DB rows". Crown of Steady Rulership (Complete Adventurer):
     // +5 competence Sense Motive always, +5 Spot "to see through disguises".
