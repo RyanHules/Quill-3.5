@@ -13502,6 +13502,59 @@ test('ability checks: the categorizer, the collector and their two readers', () 
     'skills add an "<ability>-based checks" bonus to that ability\'s skills, with a chip');
 });
 
+// The DB half of the same ruling (DB 2026-11-27): every ability_check row has a
+// target the sheet can read. 97 rows on the old blob were prose ("resist bull
+// rush or trip"), null, or a grapple / disarm / dispel check wearing the type.
+test('ability checks: every ability_check row in the DB is one the sheet can read', (db) => {
+  const DND35 = new Function(readSource('data.js') + '\nreturn DND35;')();
+  const rows = execAll(db, "SELECT type, name, source, data FROM entry WHERE data LIKE '%ability_check%'");
+  let n = 0;
+  const bad = [];
+  for (const r of rows) {
+    const d = JSON.parse(r.data);
+    const all = [].concat(d.bonuses || [],
+      ...(Array.isArray(d.class_features) ? d.class_features.map(f => (f && f.bonuses) || []) : []));
+    for (const b of all) {
+      if (!b || b.bonus_type !== 'ability_check') continue;
+      n++;
+      if (!['Str', 'Dex', 'Con', 'Int', 'Wis', 'Cha', 'all'].includes(b.target)) {
+        bad.push(`${r.name} [${r.source}]: ${JSON.stringify(b.target)}`);
+        continue;
+      }
+      const c = DND35.categorizeAbilityCheckBonuses([b]);
+      if (b.amount && DND35.flatBonusRowOk(b) && c.direct.length + c.situational.length !== 1) {
+        bad.push(`${r.name}: not categorized`);
+      }
+    }
+  }
+  assert(n > 150, `expected the ability_check rows, found ${n}`);
+  assert(!bad.length, `${bad.length} of ${n} unreadable: ${bad.slice(0, 5).join('; ')}`);
+});
+
+// rmwyaqbzu-p33 / rmwyarhes-bcsa: the two reported feats reach their
+// situational destinations, read through the sheet's own categorizers.
+test('feats: Combat Casting and Endurance reach the situational notes', (db) => {
+  const DND35 = new Function(readSource('data.js') + '\nreturn DND35;')();
+  const rowsOf = (name) => {
+    const r = execAll(db, "SELECT data FROM entry WHERE type='feat' AND name=? AND " +
+      "source='Player''s Handbook (Premium Edition)'", [name])[0];
+    assert(r, `${name} missing`);
+    return (JSON.parse(r.data).bonuses || []).map(b => Object.assign({ source: name }, b));
+  };
+  const cc = DND35.categorizeSkillBonuses(rowsOf('Combat Casting'));
+  assert(cc.situational.some(s => s.skill === 'Concentration' && s.amount === 4 && /defensive/.test(s.condition)),
+    'Combat Casting: +4 Concentration, on the defensive or grappling, as a Concentration note');
+  assertEq(Object.keys(cc.direct).length, 0, 'and never in the always-on total');
+  const en = rowsOf('Endurance');
+  const sv = DND35.categorizeSaveBonuses(en);
+  assertEq(sv.situational.filter(s => s.save === 'fort' && s.amount === 4).length, 2,
+    'Endurance: both Fortitude halves in the situational saves');
+  assertEq(DND35.categorizeSkillBonuses(en).situational.filter(s => s.skill === 'Swim').length, 1,
+    'Endurance: the Swim half on Swim');
+  assertEq(DND35.categorizeAbilityCheckBonuses(en).situational.filter(s => s.ability === 'CON').length, 4,
+    'Endurance: the four Constitution checks in the Check-bonuses list');
+});
+
 (async function main() {
   let db;
   try {

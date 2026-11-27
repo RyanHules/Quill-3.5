@@ -9158,6 +9158,61 @@
     await newCharacter();
   });
 
+  // Shared by RQ61-RQ62: skill rows on the Skills tab.
+  const rq5SkillRow = (name) => [...document.querySelectorAll('#skills-body-left tr, #skills-body-right tr')]
+    .find(x => x.querySelector('.skill-name')?.textContent.trim() === name);
+  const rq5Note = (name) => (rq5SkillRow(name)?.querySelector('.skill-notes-toggle')?.dataset.synergy || '');
+  const rq5Total = (name) => parseInt(rq5SkillRow(name)?.querySelector('.skill-total')?.textContent, 10);
+
+  regression('RQ61: Combat Casting and Endurance reach their situational notes', async () => {
+    // Reports rmwyaqbzu-p33 and rmwyarhes-bcsa (DB 2026-11-27).
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 });
+    const concBefore = rq5Total('Concentration');
+    Feats.addFeat('Combat Casting');
+    Feats.addFeat('Endurance');
+    window.recalcAll();
+    await wait(200);
+    expectIncludes(rq5Note('Concentration'), 'while on the defensive', 'RQ61: Combat Casting on Concentration');
+    expectIncludes(rq5Note('Concentration'), '(Combat Casting)', 'RQ61: named');
+    expect(rq5Total('Concentration'), concBefore, 'RQ61: and never in the total');
+    expectIncludes(rq5Note('Swim'), 'to resist nonlethal damage (Endurance)', 'RQ61: Endurance on Swim');
+    const ss = $('#save-situational-auto').textContent;
+    expectIncludes(ss, 'hot or cold environments', 'RQ61: Endurance in the situational saves');
+    expectIncludes(ss, 'suffocation', 'RQ61: both Fortitude halves');
+    const ac = $('#ability-check-bonuses');
+    expect(ac.hidden, false, 'RQ61: the check-bonuses list shows');
+    for (const w of ['continue running', 'forced march', 'hold your breath', 'starvation or thirst']) {
+      expectIncludes(ac.textContent, w, `RQ61: Endurance's Con check: ${w}`);
+    }
+    await newCharacter();
+  });
+
+  regression('RQ62: always-on ability-check bonuses: chips, and the skills the book extends them to', async () => {
+    // Ryan's ruling on rmwyarhes-bcsa: race / feat / template / class ability
+    // checks reach the sheet. Nymph's Kiss: "+2 on all Charisma-related checks".
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 });
+    const dip = rq5Total('Diplomacy');
+    const spot = rq5Total('Spot');
+    const climb = rq5Total('Climb');
+    Feats.addFeat("Nymph's Kiss");
+    Feats.addFeat('Kobold Endurance');
+    window.recalcAll();
+    await wait(200);
+    expect(rq5Total('Diplomacy') - dip, 2, 'RQ62: a Charisma skill gets the +2');
+    expect(rq5Total('Spot') - spot, 0, 'RQ62: a Wisdom skill does not');
+    expectIncludes(rq5SkillRow('Diplomacy').querySelector('.synergy-info').textContent, '+2 check',
+      'RQ62: with a chip saying where it came from');
+    const chipsTxt = $$('#ability-check-bonuses .ability-check-chip').map(c => c.textContent).join(' | ');
+    expectIncludes(chipsTxt, '+2 CHA', 'RQ62: Nymph\'s Kiss chip');
+    expectIncludes(chipsTxt, '+4 STR', 'RQ62: Kobold Endurance\'s Strength checks');
+    expectIncludes(chipsTxt, '+4 CON', 'RQ62: and Constitution checks');
+    // "...but not on Strength- or Constitution-based skill checks."
+    expect(rq5Total('Climb') - climb, 0, 'RQ62: Kobold Endurance leaves Strength skills alone');
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();
