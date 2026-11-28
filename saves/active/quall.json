@@ -1,12 +1,12 @@
 {
   "char-name": "Quall",
-  "char-player": "",
-  "char-class": "Mind Flayer 11/Psion (Telepath) 0 (+10)/ Chaos Monk 1/Spellthief 1/Arcanist 1/Illithid Savant 7/Swashbuckler 3/Walker in the Waste 4",
+  "char-player": "Ryan",
+  "char-class": "Spellthief 1 / Illithid Savant 3 (1–3) / Mind Flayer (Psionic, Crunched) 11 // Chaos Monk 1 / Swashbuckler 3 / Illithid Savant 5 (4–8) / Walker in the Waste 5",
   "char-race": "Mind Flayer",
-  "char-type": "Fey",
-  "char-alignment": "",
-  "char-deity": "Cleric 0 (+3)",
-  "char-level": "23",
+  "char-type": "Abberation",
+  "char-alignment": "Chaotic Evil",
+  "char-deity": "",
+  "char-level": "15",
   "char-size": "Medium",
   "char-age": "",
   "char-gender": "",
@@ -15,8 +15,8 @@
   "char-eyes": "",
   "char-hair": "",
   "char-skin": "",
-  "char-campaign": "",
-  "char-xp": "102788.8",
+  "char-campaign": "Quall's Magnificent Multiversal Gourmet Tour",
+  "char-xp": "106000",
   "damage-reduction": "",
   "speed-land": "60",
   "speed-fly": "70",
@@ -24,44 +24,44 @@
   "speed-swim": "",
   "speed-burrow": "",
   "speed-climb": "",
-  "str-score": "9",
+  "str-score": "7",
   "str-race": "",
-  "str-template": "",
+  "str-template": "2",
   "str-temp-adj": "",
   "str-nonability": false,
-  "dex-score": "18",
+  "dex-score": "14",
   "dex-race": "",
-  "dex-template": "",
+  "dex-template": "4",
   "dex-temp-adj": "",
   "dex-nonability": false,
-  "con-score": "18",
+  "con-score": "16",
   "con-race": "",
-  "con-template": "",
+  "con-template": "2",
   "con-temp-adj": "",
   "con-nonability": false,
-  "int-score": "28",
+  "int-score": "22",
   "int-race": "",
-  "int-template": "",
+  "int-template": "6",
   "int-temp-adj": "",
   "int-nonability": false,
-  "wis-score": "24",
+  "wis-score": "18",
   "wis-race": "",
-  "wis-template": "",
+  "wis-template": "6",
   "wis-temp-adj": "",
   "wis-nonability": false,
-  "cha-score": "24",
+  "cha-score": "18",
   "cha-race": "",
-  "cha-template": "",
+  "cha-template": "6",
   "cha-temp-adj": "",
   "cha-nonability": false,
   "hp-total": "141",
   "hp-current": "141",
   "hp-temp": "",
   "hp-nonlethal": "",
-  "ac-natural": "7",
-  "ac-misc": "2",
+  "ac-natural": "9",
+  "ac-misc": "3",
   "ac-miss-chance": "",
-  "ac-defense-notes": "",
+  "ac-defense-notes": "Lesser globe of Invulnerability\n",
   "ability-ac-bonuses": [
     {
       "ability": "INT",
@@ -71,42 +71,60 @@
   ],
   "ignore-encumbrance": false,
   "fly-encumbered-ok": false,
-  "fort-base": "6",
+  "fort-base": "7",
   "fort-magic": "0",
-  "fort-misc": "14",
+  "fort-misc": "12",
   "fort-temp": "0",
-  "ref-base": "6",
+  "ref-base": "7",
   "ref-magic": "0",
-  "ref-misc": "15",
+  "ref-misc": "13",
   "ref-temp": "0",
   "will-base": "9",
   "will-magic": "0",
-  "will-misc": "14",
+  "will-misc": "12",
   "will-temp": "0",
-  "save-conditional": "+5 to disarm\nLesser globe of Invulnerability",
+  "save-conditional": "+5 to disarm\n",
   "init-misc": "",
-  "bab-1": "10.25",
-  "grapple-misc": "30",
+  "bab-1": "11",
+  "grapple-misc": "18",
+  "grapple-abilities": [
+    "STR",
+    "INT"
+  ],
+  "fort-abilities": [
+    "CON"
+  ],
+  "ref-abilities": [
+    "DEX"
+  ],
+  "will-abilities": [
+    "CHA"
+  ],
   "spell-resistance": "26",
+  "_srDerived": false,
+  "_prDerived": true,
+  "sr-reflective": true,
+  "power-resistance": "25",
   "turn-resistance": "",
   "attacks": [
     {
       "name": "Tentacle x(6+1) +5*",
-      "bonus": "BAB+D+9",
-      "damage": "d6+D+I+4",
+      "bonus": "+26",
+      "damage": "d6+21",
       "crit": "19-20/x2",
       "range": "15 ft",
       "type": "Bludgeoning",
       "notes": "+4 under 130 pp, +3 under 80, +2 under 30; Adamant; Steal 1 pp on hit",
       "calcAbility": "DEX",
-      "calcMisc": "",
-      "calcAuto": false,
+      "calcMisc": "6",
+      "calcAuto": true,
+      "calcKind": "melee",
       "damageCalc": {
         "dice": "d6",
         "style": "one-hand",
-        "enh": "5",
+        "enh": "4",
         "misc": "",
-        "auto": false,
+        "auto": true,
         "riders": [],
         "abilityTerms": [
           {
@@ -124,25 +142,30 @@
     {
       "name": "Unarmed Strike",
       "bonus": "BAB+D+2+2+1",
-      "damage": "d6+D+I",
+      "damage": "d6+17",
       "crit": "x2",
       "range": "",
       "type": "",
       "notes": "",
-      "calcAbility": "STR",
-      "calcMisc": "",
+      "calcAbility": "DEX",
+      "calcMisc": "2",
       "calcAuto": false,
+      "calcKind": "melee",
       "damageCalc": {
-        "dice": "",
+        "dice": "d6",
         "style": "one-hand",
         "enh": "",
         "misc": "",
-        "auto": false,
+        "auto": true,
         "riders": [],
         "abilityTerms": [
           {
-            "ability": "STR",
+            "ability": "DEX",
             "mult": "auto"
+          },
+          {
+            "ability": "INT",
+            "mult": "1"
           }
         ]
       },
@@ -159,6 +182,7 @@
       "calcAbility": "STR",
       "calcMisc": "",
       "calcAuto": false,
+      "calcKind": "melee",
       "damageCalc": {
         "dice": "",
         "style": "one-hand",
@@ -176,6 +200,121 @@
       "fromClass": ""
     }
   ],
+  "_multiclass": [
+    {
+      "className": "Spellthief",
+      "level": 1,
+      "classId": 1070,
+      "version": "3.5",
+      "source": "Complete Adventurer"
+    },
+    {
+      "className": "Illithid Savant",
+      "level": 3,
+      "classId": 25959,
+      "version": "3.0",
+      "source": "Savage Species"
+    },
+    {
+      "className": "Mind Flayer (Psionic, Crunched)",
+      "level": 11,
+      "classId": 12961,
+      "version": "3.5",
+      "source": "Homebrew",
+      "monsterExt": {
+        "abilityMods": {
+          "STR": 2,
+          "WIS": 6,
+          "CON": 2,
+          "INT": 6,
+          "DEX": 4,
+          "CHA": 6
+        },
+        "naturalArmor": 3,
+        "size": null,
+        "racialHD": 0,
+        "spellResistance": null,
+        "naStacking": null,
+        "appliedNA": 3
+      }
+    }
+  ],
+  "_gestalt": true,
+  "_multiclassB": [
+    {
+      "className": "Chaos Monk",
+      "level": 1,
+      "classId": 6913,
+      "version": "3.5",
+      "source": "Dragon Magazine #335"
+    },
+    {
+      "className": "Swashbuckler",
+      "level": 3,
+      "classId": 4102,
+      "version": "3.5",
+      "source": "Complete Warrior"
+    },
+    {
+      "className": "Illithid Savant",
+      "level": 5,
+      "classId": 25959,
+      "version": "3.0",
+      "source": "Savage Species"
+    },
+    {
+      "className": "Walker in the Waste",
+      "level": 5,
+      "classId": 23493,
+      "version": "3.5",
+      "source": "Sandstorm",
+      "advancesTypes": [
+        "any"
+      ],
+      "advancesLevels": 4,
+      "advancesTargets": [
+        null
+      ],
+      "perLevelChoice": true,
+      "advancingLevels": [
+        2,
+        3,
+        4,
+        5
+      ],
+      "advancementSlots": [
+        {
+          "prcLevel": 2,
+          "kind": "choice",
+          "targets": [
+            "Cleric (hand-added)"
+          ]
+        },
+        {
+          "prcLevel": 3,
+          "kind": "choice",
+          "targets": [
+            "Cleric (hand-added)"
+          ]
+        },
+        {
+          "prcLevel": 4,
+          "kind": "choice",
+          "targets": [
+            "Cleric (hand-added)"
+          ]
+        },
+        {
+          "prcLevel": 5,
+          "kind": "choice",
+          "targets": [
+            "Cleric (hand-added)"
+          ]
+        }
+      ]
+    }
+  ],
+  "_fractionalBaseBonus": true,
   "_traits": [
     {
       "name": "Brawler (Trait)",
@@ -223,7 +362,8 @@
         }
       ],
       "hasSkillBonuses": false,
-      "hasSaveBonuses": false
+      "hasSaveBonuses": false,
+      "hasGrappleBonus": false
     },
     {
       "name": "Illithidcraft Bracers of Insight",
@@ -242,10 +382,11 @@
         }
       ],
       "hasSkillBonuses": false,
-      "hasSaveBonuses": false
+      "hasSaveBonuses": false,
+      "hasGrappleBonus": false
     },
     {
-      "name": "Tatoo of Resistance +2",
+      "name": "Tattoo of Resistance +2",
       "weight": "",
       "special": "",
       "slot": "",
@@ -253,11 +394,23 @@
       "isProtective": false,
       "hasAbilityBonuses": false,
       "acBonuses": [],
+      "_fromItem": [
+        "mi-save-fort",
+        "mi-save-ref",
+        "mi-save-will"
+      ],
       "hasSkillBonuses": false,
-      "hasSaveBonuses": false
+      "hasSaveBonuses": true,
+      "saveBonuses": {
+        "type": "resistance",
+        "fort": "2",
+        "ref": "2",
+        "will": "2"
+      },
+      "hasGrappleBonus": false
     },
     {
-      "name": "Tatoo of +2 Dexterity",
+      "name": "Tattoo of +2 Dexterity",
       "weight": "",
       "special": "",
       "slot": "",
@@ -269,7 +422,8 @@
         "DEX": "2"
       },
       "hasSkillBonuses": false,
-      "hasSaveBonuses": false
+      "hasSaveBonuses": false,
+      "hasGrappleBonus": false
     },
     {
       "name": "King's Circlet +6",
@@ -286,7 +440,8 @@
         "CHA": "6"
       },
       "hasSkillBonuses": false,
-      "hasSaveBonuses": false
+      "hasSaveBonuses": false,
+      "hasGrappleBonus": false
     },
     {
       "name": "Belt of Str +4, Con +4",
@@ -302,26 +457,28 @@
         "CON": "4"
       },
       "hasSkillBonuses": false,
-      "hasSaveBonuses": false
+      "hasSaveBonuses": false,
+      "hasGrappleBonus": false
     },
     {
       "name": "Inertial Armor",
       "weight": "",
       "special": "",
       "slot": "",
-      "worn": false,
+      "worn": true,
       "isProtective": true,
       "hasAbilityBonuses": false,
       "acBonuses": [
         {
-          "ac": "8",
+          "ac": "10",
           "type": "Armor",
           "touch": false,
           "flatfooted": true
         }
       ],
       "hasSkillBonuses": false,
-      "hasSaveBonuses": false
+      "hasSaveBonuses": false,
+      "hasGrappleBonus": false
     },
     {
       "name": "Shield of Force",
@@ -340,26 +497,73 @@
         }
       ],
       "hasSkillBonuses": false,
-      "hasSaveBonuses": false
+      "hasSaveBonuses": false,
+      "hasGrappleBonus": false
     },
     {
       "name": "Third Eye Clarity",
       "weight": "",
       "special": "",
-      "slot": "head",
+      "slot": "eyes",
       "worn": true,
       "isProtective": false,
       "hasAbilityBonuses": false,
       "acBonuses": [],
       "hasSkillBonuses": false,
-      "hasSaveBonuses": false
+      "hasSaveBonuses": false,
+      "hasGrappleBonus": false
+    },
+    {
+      "name": "Gloves of Fearsome Grip (Item Familiar)",
+      "weight": "",
+      "special": "+5 grapple\n+5 disarm",
+      "slot": "hands",
+      "worn": true,
+      "isProtective": false,
+      "hasAbilityBonuses": false,
+      "acBonuses": [],
+      "hasSkillBonuses": true,
+      "skillBonuses": [
+        {
+          "skill": "Climb",
+          "bonus": "5"
+        }
+      ],
+      "hasSaveBonuses": false,
+      "hasGrappleBonus": false
+    },
+    {
+      "name": "Boots of Greater Teleport",
+      "weight": "1",
+      "special": "Greater Teleport 1/day",
+      "slot": "feet",
+      "worn": true,
+      "isProtective": false,
+      "hasAbilityBonuses": false,
+      "acBonuses": [],
+      "hasSkillBonuses": false,
+      "hasSaveBonuses": false,
+      "hasGrappleBonus": false
+    },
+    {
+      "name": "Cloak of Sandswimming",
+      "weight": "1",
+      "special": "",
+      "slot": "shoulders",
+      "worn": true,
+      "isProtective": false,
+      "hasAbilityBonuses": false,
+      "acBonuses": [],
+      "hasSkillBonuses": false,
+      "hasSaveBonuses": false,
+      "hasGrappleBonus": false
     }
   ],
   "slotSoulmelds": {},
-  "slot-head": "Third Eye Clarity",
-  "slot-eyes": "Third Eye 'Clarity'",
+  "slot-head": "King's Circlet +6",
+  "slot-eyes": "Third Eye Clarity",
   "slot-neck": "",
-  "slot-shoulders": "",
+  "slot-shoulders": "Cloak of Sandswimming",
   "slot-ring1": "Ring of Protection +5",
   "slot-ring2": "Ring of Freedom of Movement",
   "slot-hands": "Gloves of Fearsome Grip (Item Familiar)",
@@ -367,7 +571,7 @@
   "slot-body": "",
   "slot-torso": "",
   "slot-waist": "Belt of Str +4, Con +4",
-  "slot-feet": "",
+  "slot-feet": "Boots of Greater Teleport",
   "sm-max-soulmelds": "0",
   "sm-max-essentia": "0",
   "sm-max-binds": "0",
@@ -405,8 +609,8 @@
     },
     {
       "name": "Silk Rope (50 ft)",
-      "location": "",
-      "weight": ""
+      "location": "Bag of Holding III",
+      "weight": "2"
     },
     {
       "name": "Steel Mirror x5",
@@ -462,11 +666,6 @@
       "name": "Labalas Infinite Spellbook",
       "location": "",
       "weight": ""
-    },
-    {
-      "name": "Cloak of Sandswimming in 15 days",
-      "location": "",
-      "weight": ""
     }
   ],
   "possessions-notes": "",
@@ -477,13 +676,13 @@
   "casters": [
     {
       "type": "psionics",
-      "name": "Telepathy",
+      "name": "Telepath",
       "notes": "",
       "followClass": "Psion",
       "followLevel": "9",
-      "followOpen": true,
+      "followOpen": false,
       "discipline": "Telepathy",
-      "manifesterLevel": "9",
+      "manifesterLevel": "13",
       "ppBase": "72",
       "ppExtra": "11",
       "ppSpent": "0",
@@ -506,7 +705,6 @@
         "Inertial Armor"
       ],
       "knownPowersList-2": [
-        "At Will - Detect Thoughts, Levitate, Suggestion",
         "Identify, Psionic",
         "Ego Whip",
         "Crystalstorm",
@@ -528,28 +726,17 @@
         "Detect Remote Viewing"
       ],
       "knownPowersList-5": [
-        "Psionic Plane Shift",
         "Mind Probe",
         "Plane Shift, Psionic",
         "Psychotic Break",
         "Anticipatory Strike"
       ],
-      "knownPowersList-6": [
-        "Stolen -",
-        "Extended Righteous Might x1, Mass Dessicate x2"
-      ],
+      "knownPowersList-6": [],
       "knownPowersList-7": [
-        "Energy Conversion",
-        "Regenerate",
-        "2/day - Ultrablast"
+        "Energy Conversion"
       ],
-      "knownPowersList-8": [
-        "Mass Cure Critical Wounds"
-      ],
-      "knownPowersList-9": [
-        "At Will - Astral Projection",
-        "Implosion"
-      ],
+      "knownPowersList-8": [],
+      "knownPowersList-9": [],
       "ppClass": "Psion/Wilder"
     },
     {
@@ -557,13 +744,14 @@
       "name": "Cleric",
       "notes": "Cleric",
       "followClass": "Cleric",
-      "followLevel": "3",
+      "followLevel": "4",
       "followOpen": true,
-      "casterLevel": "20",
+      "casterLevel": "4",
       "clCountsAlt": false,
       "ability": "WIS",
       "quickenedThisRound": "0",
       "bonusAbility": "",
+      "castingType": "",
       "conditional": "",
       "specialist": false,
       "showPrepared": true,
@@ -583,7 +771,7 @@
       ],
       "maxLevel": 9,
       "known-0": "",
-      "perDay-0": "4",
+      "perDay-0": "5",
       "bonus-0": "",
       "extra-0": "",
       "used-0": "0",
@@ -593,12 +781,32 @@
           "baseName": "Create Water",
           "metamagic": [],
           "used": false
+        },
+        {
+          "baseName": "Read Magic",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Read Magic",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "No Light",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "No Light",
+          "metamagic": [],
+          "used": false
         }
       ],
       "known-1": "",
-      "perDay-1": "2",
+      "perDay-1": "3",
       "bonus-1": "3",
-      "extra-1": "5",
+      "extra-1": "7",
       "used-1": "0",
       "knownList-1": [],
       "preparedList-1": [
@@ -623,42 +831,52 @@
           "used": false
         },
         {
-          "baseName": "Sign",
+          "baseName": "sign",
           "metamagic": [],
           "used": false
         },
         {
-          "baseName": "Sign",
+          "baseName": "sign",
           "metamagic": [],
           "used": false
         },
         {
-          "baseName": "Sign",
+          "baseName": "sign",
           "metamagic": [],
           "used": false
         },
         {
-          "baseName": "Sign",
+          "baseName": "waste strider",
           "metamagic": [],
           "used": false
         },
         {
-          "baseName": "Sign",
+          "baseName": "Shivering Touch, Lesser",
           "metamagic": [],
           "used": false
         },
         {
-          "baseName": "Sign",
+          "baseName": "Entropic Shield",
           "metamagic": [],
           "used": false
         },
         {
-          "baseName": "Sign",
+          "baseName": "Entropic Shield",
           "metamagic": [],
           "used": false
         },
         {
-          "baseName": "Waste Strider",
+          "baseName": "Scramble True Position",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Dispel Ward",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Comprehend Languages",
           "metamagic": [],
           "used": false
         }
@@ -666,9 +884,9 @@
       "domain-1": "1",
       "specialist-1": "",
       "known-2": "",
-      "perDay-2": "1",
+      "perDay-2": "2",
       "bonus-2": "3",
-      "extra-2": "5",
+      "extra-2": "7",
       "used-2": "0",
       "knownList-2": [],
       "preparedList-2": [
@@ -688,37 +906,52 @@
           "used": false
         },
         {
-          "baseName": "Extend Tentacles",
-          "metamagic": [],
-          "used": false
-        },
-        {
-          "baseName": "Extend Tentacles",
-          "metamagic": [],
-          "used": false
-        },
-        {
-          "baseName": "Extend Tentacles",
-          "metamagic": [],
-          "used": false
-        },
-        {
-          "baseName": "Extend Tentacles",
-          "metamagic": [],
-          "used": false
-        },
-        {
-          "baseName": "Extend Tentacles",
-          "metamagic": [],
-          "used": false
-        },
-        {
-          "baseName": "Extend Tentacles",
-          "metamagic": [],
-          "used": false
-        },
-        {
           "baseName": "Black Sand",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Divine Protection",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Divine Protection",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Shield Other",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Shield Other",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Shield Other",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Shield Other",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Desecrate",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Curse of Ill Fortune",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Curse of Ill Fortune",
           "metamagic": [],
           "used": false
         }
@@ -728,7 +961,7 @@
       "known-3": "",
       "perDay-3": "",
       "bonus-3": "2",
-      "extra-3": "5",
+      "extra-3": "7",
       "used-3": "0",
       "knownList-3": [],
       "preparedList-3": [
@@ -738,37 +971,42 @@
           "used": false
         },
         {
-          "baseName": "Haboob",
+          "baseName": "Refreshment",
           "metamagic": [],
           "used": false
         },
         {
-          "baseName": "Haboob",
+          "baseName": "Refreshment",
           "metamagic": [],
           "used": false
         },
         {
-          "baseName": "Zone of Respite",
+          "baseName": "Refreshment",
           "metamagic": [],
           "used": false
         },
         {
-          "baseName": "Zone of Respite",
+          "baseName": "Refreshment",
           "metamagic": [],
           "used": false
         },
         {
-          "baseName": "Knight's Move",
+          "baseName": "Refreshment",
           "metamagic": [],
           "used": false
         },
         {
-          "baseName": "Knight's Move",
+          "baseName": "Refreshment",
           "metamagic": [],
           "used": false
         },
         {
-          "baseName": "Knight's Move",
+          "baseName": "Refreshment",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Refreshment",
           "metamagic": [],
           "used": false
         }
@@ -778,7 +1016,7 @@
       "known-4": "",
       "perDay-4": "",
       "bonus-4": "2",
-      "extra-4": "4",
+      "extra-4": "5",
       "used-4": "0",
       "knownList-4": [],
       "preparedList-4": [
@@ -793,17 +1031,27 @@
           "used": false
         },
         {
-          "baseName": "Death Ward",
+          "baseName": "Divination",
           "metamagic": [],
           "used": false
         },
         {
-          "baseName": "Death Ward",
+          "baseName": "blast of sand",
           "metamagic": [],
           "used": false
         },
         {
-          "baseName": "Death Ward",
+          "baseName": "Dimensional Anchor",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Investiture of the Harvester Devil",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Investiture of the Steel Devil",
           "metamagic": [],
           "used": false
         }
@@ -813,7 +1061,7 @@
       "known-5": "",
       "perDay-5": "",
       "bonus-5": "2",
-      "extra-5": "4",
+      "extra-5": "5",
       "used-5": "0",
       "knownList-5": [],
       "preparedList-5": [
@@ -823,16 +1071,6 @@
           "used": false
         },
         {
-          "baseName": "Righteous Might",
-          "metamagic": [],
-          "used": false
-        },
-        {
-          "baseName": "Revivify",
-          "metamagic": [],
-          "used": false
-        },
-        {
           "baseName": "Revivify",
           "metamagic": [],
           "used": false
@@ -848,17 +1086,17 @@
           "used": false
         },
         {
-          "baseName": "Desiccate, Mass",
+          "baseName": "Dimensional Lock",
           "metamagic": [],
           "used": false
         },
         {
-          "baseName": "Desiccate, Mass",
+          "baseName": "Dimensional Lock",
           "metamagic": [],
           "used": false
         },
         {
-          "baseName": "Desiccate, Mass",
+          "baseName": "Investiture of the Orthon",
           "metamagic": [],
           "used": false
         }
@@ -868,7 +1106,7 @@
       "known-6": "",
       "perDay-6": "",
       "bonus-6": "2",
-      "extra-6": "1",
+      "extra-6": "2",
       "used-6": "0",
       "knownList-6": [],
       "preparedList-6": [
@@ -877,6 +1115,21 @@
           "metamagic": [
             "Extend Spell"
           ],
+          "used": false
+        },
+        {
+          "baseName": "Symbol of Thirst",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Dispel Magic, Greater",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Dispel Magic, Greater",
+          "metamagic": [],
           "used": false
         }
       ],
@@ -890,8 +1143,15 @@
       "knownList-7": [],
       "preparedList-7": [
         {
-          "baseName": "Regenerate",
+          "baseName": "Pact of Return",
           "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Refreshment",
+          "metamagic": [
+            "Quicken Spell"
+          ],
           "used": false
         }
       ],
@@ -905,7 +1165,12 @@
       "knownList-8": [],
       "preparedList-8": [
         {
-          "baseName": "Cure Critical Wounds, Mass",
+          "baseName": "Chain Dispel",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Chain Dispel",
           "metamagic": [],
           "used": false
         }
@@ -916,13 +1181,18 @@
       "perDay-9": "",
       "bonus-9": "1",
       "extra-9": "1",
-      "used-9": "0",
+      "used-9": "1",
       "knownList-9": [],
       "preparedList-9": [
         {
-          "baseName": "Implosion",
+          "baseName": "True Resurrection",
           "metamagic": [],
           "used": false
+        },
+        {
+          "baseName": "gate",
+          "metamagic": [],
+          "used": true
         }
       ],
       "domain-9": "",
@@ -937,9 +1207,10 @@
       "followOpen": false,
       "casterLevel": "13",
       "clCountsAlt": false,
-      "ability": "",
+      "ability": "INT",
       "quickenedThisRound": "0",
-      "bonusAbility": "INT",
+      "bonusAbility": "",
+      "castingType": "arcane",
       "conditional": "",
       "specialist": false,
       "showPrepared": true,
@@ -968,8 +1239,8 @@
       "known-1": "",
       "perDay-1": "8",
       "bonus-1": "3",
-      "extra-1": "1",
-      "used-1": "1",
+      "extra-1": "4",
+      "used-1": "0",
       "knownList-1": [
         {
           "name": "Grease",
@@ -998,6 +1269,10 @@
         {
           "name": "Critical Strike",
           "locked": true
+        },
+        {
+          "name": "Cheat",
+          "locked": true
         }
       ],
       "preparedList-1": [
@@ -1017,7 +1292,7 @@
       "known-2": "",
       "perDay-2": "6",
       "bonus-2": "3",
-      "extra-2": "1",
+      "extra-2": "4",
       "used-2": "0",
       "knownList-2": [
         {
@@ -1031,60 +1306,136 @@
         {
           "name": "Celerity, Lesser",
           "locked": true
+        },
+        {
+          "name": "wings of cover",
+          "locked": true
+        },
+        {
+          "name": "Glitterdust",
+          "locked": true
         }
       ],
-      "preparedList-2": [],
+      "preparedList-2": [
+        {
+          "baseName": "Scintillating Scales",
+          "metamagic": [],
+          "used": false
+        }
+      ],
       "domain-2": "",
       "specialist-2": "",
       "known-3": "",
       "perDay-3": "6",
       "bonus-3": "3",
-      "extra-3": "",
+      "extra-3": "3",
       "used-3": "0",
       "knownList-3": [
         {
           "name": "Fireball",
           "locked": true
+        },
+        {
+          "name": "arcane sight",
+          "locked": true
+        },
+        {
+          "name": "Haste",
+          "locked": true
+        },
+        {
+          "name": "Battlemagic Perception",
+          "locked": true
         }
       ],
-      "preparedList-3": [],
+      "preparedList-3": [
+        {
+          "baseName": "Haste",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Battlemagic Perception",
+          "metamagic": [],
+          "used": false
+        }
+      ],
       "domain-3": "",
       "specialist-3": "",
       "known-4": "",
       "perDay-4": "3",
       "bonus-4": "3",
-      "extra-4": "",
+      "extra-4": "3",
       "used-4": "0",
       "knownList-4": [
         {
           "name": "Mirror Image, Greater",
           "locked": true
+        },
+        {
+          "name": "Invisibility, Greater",
+          "locked": true
+        },
+        {
+          "name": "Voice of the Dragon",
+          "locked": true
         }
       ],
-      "preparedList-4": [],
+      "preparedList-4": [
+        {
+          "baseName": "Mirror Image, Greater",
+          "metamagic": [],
+          "used": false
+        }
+      ],
       "domain-4": "",
       "specialist-4": "",
       "known-5": "",
       "perDay-5": "1",
       "bonus-5": "2",
-      "extra-5": "",
+      "extra-5": "3",
       "used-5": "0",
       "knownList-5": [
         {
           "name": "Baleful Polymorph",
           "locked": true
+        },
+        {
+          "name": "Dragon Ally, Lesser",
+          "locked": true
         }
       ],
-      "preparedList-5": [],
+      "preparedList-5": [
+        {
+          "baseName": "Baleful Polymorph",
+          "metamagic": [],
+          "used": false
+        }
+      ],
       "domain-5": "",
       "specialist-5": "",
       "known-6": "",
       "perDay-6": "1",
       "bonus-6": "2",
-      "extra-6": "",
+      "extra-6": "2",
       "used-6": "0",
-      "knownList-6": [],
-      "preparedList-6": [],
+      "knownList-6": [
+        {
+          "name": "Dispel Magic, Greater",
+          "locked": true
+        },
+        {
+          "name": "imperious glare",
+          "locked": true
+        }
+      ],
+      "preparedList-6": [
+        {
+          "baseName": "Dispel Magic, Greater",
+          "metamagic": [],
+          "used": false
+        }
+      ],
       "domain-6": "",
       "specialist-6": "",
       "known-7": "",
@@ -1124,28 +1475,6 @@
       "followOpen": false,
       "slas": [
         {
-          "spell": "control air",
-          "freq": "at will",
-          "casterLevel": "",
-          "ability": "CHA",
-          "dc": "",
-          "dcAuto": true,
-          "source": "",
-          "fromSource": "",
-          "used": 0
-        },
-        {
-          "spell": "telekinetic force",
-          "freq": "3",
-          "casterLevel": "",
-          "ability": "CHA",
-          "dc": "",
-          "dcAuto": true,
-          "source": "",
-          "fromSource": "",
-          "used": 0
-        },
-        {
           "spell": "invisibility",
           "freq": "at will",
           "casterLevel": "",
@@ -1157,9 +1486,96 @@
           "used": 0
         },
         {
-          "spell": "Plane shift, psionic",
-          "freq": "1",
+          "spell": "Astral Projection",
+          "freq": "at will",
           "casterLevel": "",
+          "ability": "CHA",
+          "dc": "29",
+          "dcAuto": true,
+          "source": "",
+          "fromSource": "",
+          "used": 0
+        },
+        {
+          "spell": "Detect Thoughts",
+          "freq": "at will",
+          "casterLevel": "",
+          "ability": "CHA",
+          "dc": "22",
+          "dcAuto": true,
+          "source": "",
+          "fromSource": "",
+          "used": 0
+        },
+        {
+          "spell": "Suggestion",
+          "freq": "at will",
+          "casterLevel": "",
+          "ability": "CHA",
+          "dc": "23",
+          "dcAuto": true,
+          "source": "",
+          "fromSource": "",
+          "used": 0
+        }
+      ]
+    },
+    {
+      "type": "psilike",
+      "name": "Psi-Like Abilities",
+      "notes": "",
+      "followClass": "",
+      "followLevel": "",
+      "followOpen": false,
+      "slas": [
+        {
+          "spell": "Telekinetic Force",
+          "freq": "3",
+          "casterLevel": "12",
+          "ability": "CHA",
+          "dc": "23",
+          "dcAuto": true,
+          "source": "",
+          "fromSource": "",
+          "used": 0
+        },
+        {
+          "spell": "Plane Shift, Psionic",
+          "freq": "at will",
+          "casterLevel": "9",
+          "ability": "CHA",
+          "dc": "25",
+          "dcAuto": true,
+          "source": "",
+          "fromSource": "",
+          "used": 0
+        },
+        {
+          "spell": "Charm, Psionic",
+          "freq": "1",
+          "casterLevel": "9",
+          "ability": "CHA",
+          "dc": "21",
+          "dcAuto": true,
+          "source": "",
+          "fromSource": "",
+          "used": 0
+        },
+        {
+          "spell": "Control Air",
+          "freq": "at will",
+          "casterLevel": "12",
+          "ability": "CHA",
+          "dc": "22",
+          "dcAuto": true,
+          "source": "",
+          "fromSource": "",
+          "used": 0
+        },
+        {
+          "spell": "Ultrablast",
+          "freq": "2",
+          "casterLevel": "13",
           "ability": "CHA",
           "dc": "27",
           "dcAuto": true,
@@ -1168,11 +1584,11 @@
           "used": 0
         },
         {
-          "spell": "charm, psionic",
-          "freq": "1",
+          "spell": "Levitate, Psionic",
+          "freq": "at will",
           "casterLevel": "",
           "ability": "CHA",
-          "dc": "",
+          "dc": "22",
           "dcAuto": true,
           "source": "",
           "fromSource": "",
@@ -1182,82 +1598,198 @@
     }
   ],
   "feats": [
-    "Agile Combatant",
+    "Great Fortitude",
+    "Lightning Reflexes",
+    "Iron Will",
+    "Toughness",
+    "Improved Natural Armor",
+    "Improved Natural Armor",
+    "Mindsight",
+    "Item Familiar",
+    "Dodge",
+    "Improved Initiative",
+    "Alertness",
+    "Stealthy",
+    "Persuasive",
+    "Endurance",
+    "Negotiator",
+    "Combat Casting",
+    "Weapon Focus (Natural Weapons)",
+    "Heat Endurance",
+    "Skill Focus (Craft)",
+    "Extend Spell",
+    "Quicken Spell",
+    "Empower Spell",
     "Extended Reach",
+    "Diehard",
+    "Spell Focus (Evocation)",
     "Kung Fu Genius",
     "Laborious Training",
     "Deadly Agility",
     "Scorpion Stance",
+    "Agile Combatant",
+    "Powerful Maneuvers",
     "Unarmed Combatant",
     "Greater Grapple",
-    "Weapon Focus (Natural Weapons)",
     "Multigrab",
-    "Mindsight",
-    "Item Familiar",
     "Psithief",
-    "Heat Endurance",
-    "Improved Heat Endurance",
     "Cleave",
     "Great Cleave",
     "Track",
-    "Toughness",
-    "Dodge",
     "Spring Attack",
-    "Improved Initiative",
     "Combat Reflexes",
     "Blind-fight",
     "Rapid Shot",
     "Sharp-shooting",
+    "Forge Ring",
     "Craft Wondrous Item",
-    "Great Fortitude",
-    "Iron Will",
-    "Alertness",
-    "Extend Spell",
-    "Empower Spell",
-    "Quicken Spell",
-    "Stealthy",
-    "Lightning Reflexes",
     "Truename Research",
-    "Combat Casting",
-    "Skill Focus (craft(blacksmithing))",
     "Two-weapon Fighting",
     "Improved Two-weapon Fighting",
-    "Negotiator",
-    "Persuasive",
-    "Endurance",
-    "Diehard",
     "Flyby Attack",
-    "Improved Natural Armor",
-    "Improved Natural Armor",
     "Improved Critical (tentacle)",
-    "Powerful Maneuvers"
+    "Hold the Line",
+    "Pike Hedge",
+    "Run",
+    "Knowledge Devotion"
   ],
   "specialAbilities": [
-    "Acquire Feat 3",
-    "Acquire Class Feature 2",
-    "Blindsense (100 ft)",
-    "Acquire Special Attack/Quality 1",
-    "Dessicating Touch (2d6)",
-    "The Wasting",
-    "Local Drought",
-    "Withered Toughness",
-    "Steal Spell (5th)",
-    "See Stolen Abilities",
-    "Telepathy (100 ft)",
-    "Darkvision (60 ft)",
-    "Mind Blast (At Will, DC 24)",
-    "AC Bonus (+0)",
-    "Improved Grab",
-    "Arcane Reservior (3/4)",
     "Consume Spell",
-    "Knowledge Is Power",
-    "Acquire Skill 3",
-    "Lore 6/day, chaotic flurry",
-    "Grace +1, Extract",
-    "Insightful Strike",
-    "[Red Dragon] Frightful Presence"
+    "Knowledge Is Power\n(Ex): You add your int mod in combat maneuver checks and to your cmb. You also add your int mod to strength checks to break or lift objects",
+    "Arcane Reservoir (4/4)\n(Su): You get a magical reservoir to enhance your spells. It can hold a maximum amount of points equal to 3+your arcanist level, and replenishes an amount equal to 3 + 1/2 your arcanist level when you prepare spells, losing any excess from the previous day. In addition to fueling class features, you can expend 1 point from your arcane reservoir as a free action whenever you cast an arcanist spell to increase either the save DC or caster level by 1",
+    "Arcanist Spellcasting: You prepare spells like a wizard, but cast like a sorcerer from those prepared spells (use spells known for number of spells prepared per day)",
+    "[Runehound] Uncanny Blindsight",
+    {
+      "text": "[Swashbuckler 1] Weapon Finesse",
+      "fromClass": "Swashbuckler"
+    },
+    {
+      "text": "[Swashbuckler 2] Grace +1",
+      "fromClass": "Swashbuckler"
+    },
+    {
+      "text": "[Swashbuckler 3] Insightful strike",
+      "fromClass": "Swashbuckler"
+    },
+    {
+      "text": "[Walker in the Waste 1] Improved Heat Endurance",
+      "fromClass": "Walker in the Waste"
+    },
+    "[Mindshredder Zenthal] Shield of Force",
+    {
+      "text": "[Chaos Monk 1] flailing strike -2",
+      "fromClass": "Chaos Monk"
+    },
+    {
+      "text": "[Chaos Monk 1] unarmed strike",
+      "fromClass": "Chaos Monk"
+    },
+    {
+      "text": "[Spellthief 1] trapfinding",
+      "fromClass": "Spellthief"
+    },
+    "[Rogue 1] Trapfinding",
+    {
+      "text": "[Spellthief 1] Sneak attack +1d6",
+      "fromClass": "Spellthief"
+    },
+    "[Rogue 5] Sneak Attack (+3d6)",
+    {
+      "text": "[Spellthief 1] steal spell (0 or 1st)",
+      "fromClass": "Spellthief"
+    },
+    "[Soulknife 4] +1 Mind Blade",
+    "[Soulknife 1] Mind Blade",
+    {
+      "text": "[Illithid Savant 5] Acquire special attack or special quality 1",
+      "fromClass": "Illithid Savant"
+    },
+    {
+      "text": "[Illithid Savant 8] Acquire skill 4",
+      "fromClass": "Illithid Savant"
+    },
+    {
+      "text": "[Illithid Savant 8] acquire feat 4",
+      "fromClass": "Illithid Savant"
+    },
+    {
+      "text": "[Illithid Savant 5] lore 6/day",
+      "fromClass": "Illithid Savant"
+    },
+    {
+      "text": "[Illithid Savant 7] Acquire class feature 2",
+      "fromClass": "Illithid Savant"
+    },
+    {
+      "text": "[Walker in the Waste 2] The wasting",
+      "fromClass": "Walker in the Waste"
+    },
+    {
+      "text": "[Walker in the Waste 5] Desiccating touch 3d6",
+      "fromClass": "Walker in the Waste"
+    },
+    {
+      "text": "[Walker in the Waste 5] pillar of salt",
+      "fromClass": "Walker in the Waste"
+    },
+    {
+      "text": "[Walker in the Waste 3] local drought",
+      "fromClass": "Walker in the Waste"
+    },
+    {
+      "text": "[Walker in the Waste 4] Withered toughness",
+      "fromClass": "Walker in the Waste"
+    },
+    {
+      "text": "[Mind Flayer (Psionic, Crunched) 4] power resistance",
+      "fromClass": "Mind Flayer (Psionic, Crunched)"
+    },
+    "~~COMBAT DEFENSE~~",
+    "[Knight of the Chalice 2] Courage of Heaven (fear)",
+    "[Elan] Elan Resilience",
+    "[Sharn] Fixed Shape",
+    "[Solar] Protective Aura",
+    "[Rogue 2] Evasion",
+    "[Whisper Demon] Madness",
+    "[Crusader 12] Steely Resolve",
+    "[Crusader 13] Mettle",
+    "[Paladin 2] Divine Grace",
+    "[Paladin 2] Divine Health",
+    "[Varoot] Reflective Spell Resistance",
+    "~~COMBAT OFFENSE~~",
+    {
+      "text": "[Mind Flayer (Psionic, Crunched) 6] Improved grab",
+      "fromClass": "Mind Flayer (Psionic, Crunched)"
+    },
+    {
+      "text": "[Mind Flayer (Psionic, Crunched) 9] Extract",
+      "fromClass": "Mind Flayer (Psionic, Crunched)"
+    },
+    {
+      "text": "[Mind Flayer (Psionic, Crunched) 10] mind blast",
+      "fromClass": "Mind Flayer (Psionic, Crunched)"
+    },
+    "[Knight of the Chalice 1] Fiendslaying",
+    "[Knight of the Chalice 2] Censure Demons",
+    "[Sharn] Hex Portals",
+    "[Sharn] Haste",
+    "[Loquasphinx] Truespeech Interrogation",
+    "[Balor] Flaming Body",
+    "[Ephemeral Hangman] Slow",
+    "[Spirrax] Void Blast",
+    "[Spirrax] Consumption",
+    "~~COMBAT MOBILITY~~",
+    "[Ethereal Filcher] Ethereal Jaunt",
+    "[Varoot] Mirror jump",
+    "[Ephemeral Hangman] Shadow Pocket",
+    "[Blink Dog] Dimension Door",
+    "[Blink Dog] Blink",
+    "~~UTILITY~~",
+    "Frightful Presence",
+    "[Temporal Filcher] Time Filch",
+    "[Sunwyrm] Energy Form"
   ],
-  "languages": "Undercommon, Common, Elven, Psicraft, Truespeak, Aquan, Infernal",
+  "languages": "Undercommon, Common, Elven, Truespeak, Aquan, Infernal",
   "companions": [
     {
       "compType": "item_familiar",
@@ -1269,11 +1801,11 @@
       "ifamAlignment": "",
       "ifamCarried": true,
       "ifamLost": false,
-      "lifeEnergyInvested": false,
+      "lifeEnergyInvested": true,
       "skillRanksInItem": [],
       "skillBonusesApplied": [],
       "spellSlotsInvested": [],
-      "sapienceUnlocked": false,
+      "sapienceUnlocked": true,
       "sapienceInt": 10,
       "sapienceWis": 10,
       "sapienceCha": 12,
@@ -1293,7 +1825,7 @@
   "rage-used": "",
   "rage-rounds": "",
   "rage-active": false,
-  "notes": "Mind Blast (Ps): You may force anyone within a 60-ft cone to make a Will save (DC 10 + .5 * RHD + Cha) or be stunned for 3d4 rounds\nImproved Grab (Ex): You can grab a Huge or smaller creature who's head you can reach. If successful, on your next action to attach your remaining tentacles with a single grapple check. The target can escape all your tentacles with a single grapple check, but you get a +2 bonus to oppose this check for each of its tentacles beyond the first that is attached to the target.\nKnowledge Is Power (Ex): You add your int mod in combat maneuver checks and to your cmb. You also add your int mod to strength checks to break or lift objects\nArcane Reservoir (Su): You get a magical reservoir to enhance your spells. It can hold a maximum amount of points equal to 3+your arcanist level, and replenishes an amount equal to 3 + 1/2 your arcanist level when you prepare spells, losing any excess from the previous day. In addition to fueling class features, you can expend 1 point from your arcane reservoir as a free action whenever you cast a spell to increase either the save DC or caster level by 1\nSpellcasting: You prepare spells like a wizard, but cast like a sorcerer from those prepared spells (use spells known for number of spells prepared per day)\nExtract (Ex): If you begin your turn with four or more tentacles attached, you can make a grapple check to automatically extract the opponent's brain, instantly killing it (unless it has multiple brains or can function without its brain)\nThe Wasting (Su): You can transform a handful of dust or sand into a terrible disease. 1/day, you can blow sand into the face of a living opponent w/in 20 ft. Using this ability is a standard action that provokes AoOs. You can pick up dust from the ground as a move action or take it from a pouch as a free action. The opponent is entitled to a Ref save (DC 10 + WitW level + Wis) to avoid inhaling the dust. On a success, the dust has no effect and drifts harmlessly to the ground. An opponent who fails this save contracts the wasting, a supernatural affliction that gradually mummifies its victims (Incubation 1day; DC 19; d4 Dex, d4 Con; must make 3 successful saving throws in a row to recover)\nLocal Drought (Su): You produce desert conditions in a 20-ft radius emanation around you. The temperature band in that area rises by one step or to hot, whichever produces the hotter result. You can suppress this effect for 1 round as a free action, but it renews automatically on your next turn unless you consciously suppress it again\n\n--- Planned Progression ---\nWithered Toughness (Ex): You gain +2 natural armor, immunity to the effects of dehydration, and heat dangers, sun glare, and sunburn.\nSteal Spell (Su): When you hit an opponent with a successful sneak attack, you can choose to forgo 1d6 points of sneak attack to steal a spell up to the listed level. The target loses one spell of the chosen level from memory if they prepare spells ahead of time, or one spell slot of the chosen level if they are a spontaneous caster. A spontaneous caster also loses the ability to cast the stolen spell for 1 minute. You can choose which spell to steal; otherwise, the DM determines tho stolen spell randomly. If you try to steal a spell that isn't available, the stolen spell is determined randomly from among those the target has available. After stealing a spell, you can cast it on a subsequent turn. Treat the spell as if cast by the original owner for the purpose of determining variables. You can cast the spell even if you don't have the minimum ability score to cast a spell of that level. You must supply the components of the spell as normal. You must cast a stolen spell w/in one hour of stealing it or the energy fades. Against a psionic character, you can instead steal a number of power points equal to the highest level of spell you can steal minus one, to a maximum of the target's manifester level. You can use these power points to manifest a power you already know; you must use these power points w/in one hour of gaining them, or they fade away.\n\nPlanned Progression: \nMind Flayer 1/ Unchained Chaos Monk 1 (take scorpion stance for bonus feat) ->\nMind Flayer 4/ Swashbuckler 3 ->\nMind Flayer 5/ Arcanist 1 (exploit -> discovery -> knowledge is power) ->\nMind Flayer 10/ Illithid Savant 5 ->\nMind Flayer 11/ WitW 1 ->\nPsithief 1/ WitW 2 ->\nIllithid Savant 9/ WitW 6 ->\nUlitharid 4/ WitW 10\n\nBecoming Ulitharid - +4 RHD, +2 NA, +2 Int, +4 Cha, +4 Con, +4 Str, +4 Psion, Large (No stat adjustments), 2 Longer Tentacles, 200 ft telepathy, +2 PR\n\nFeats (to get): Grapple Stuff, consider Shape Soulmeld (Sphinx Claws) -> Open Chakra (Hands) if not lion barb, Practiced Manifester, Deflect Arrows -> Deft Maneuvers -> Grappling Block, consider Expanded Knowledge (Grip of Iron), consider Expanded Knowledge (Adamant Grasp), Master Spellthief\n\nFlaws: Solitary Paragon (-4 when flanking instead of normal bonus), Metal Intolerance (take 1 addn'l damage from metal weapons)\nItems (to get): Scorpion Claws (Sand, check to buy whenever seems pertinent)\nTraits: Brawler, Absent-Minded\nNeed 1 brain/month minimum, ideally at least 1/week\n\nStolen Feats: Cleave + Greater, Track, Toughness, Dodge, Spring Attack, Improved Initiative, Combat Reflexes, Blind-Fight, Rapid Shot, Sharp-Shooting, CWI, Great Fortitude, Iron Will, Alertness, Extend Spell, Empower Spell, Quicken Spell, Stealthy, Truename Research, Lightning Reflexes, Combat Casting, Skill Focus: Craft (Blacksmithing), TWF + Improved, Negotiator, Persuasive, Endurance, Diehard, Flyby Attack, Improved Natural Armor (x2), Improved Critical (Tentacle), Powerful Maneuvers\n\nStolen Abilities: Resist 15: Fire, Resist 5: Acid; Immune: Poison, Electricity, Acid, Fire, Cold; Fast Healing 2, RSR 12+Level, True Seeing, Sneak Attack (+3d6), Mind Blade (+1), Regeneration 9 (Acid), Fiendslaying +1/+1d6, Censure Demons (Kn of Ch 2), Courage of Heaven (fear), Protective Aura, Evasion, Trapfinding, Elan Resilience, Time Filch (DC 24), Divine Grace, Divine Health, Mirror Jump, Displacement, Shield of Force, Hex Portals, Haste, Fixed Shape, Truespeech Interrogation (DC 24), Shadow Pocket, Slow (DC 24), Ethereal Jaunt, Flaming Body, Energy Form, Wisdom Damage, Consume Ghost, Ghost Touch, Uncanny Blindsight, Madness, Consumption, Void Blast\n\nHex Portals (Su): You can maintain up to 3 miniature portals that you can reach through (with 5-ft reach) to attack or cast spells. As a result, you threaten squares around your portals. You can form 1-3 portals w/in 20 ft of you as a full-round action, and can direct them to move up to 20 ft /rnd as a free action. Portals do not block movement, line of sight, or missile fire, and characters can occupy the same space as a portal with no adverse effect other than proximity to your touch and attacks. You can cause one or more portals to disappear as a free action, but cannot re-form them until you use a full-round action to do so. If you move more than 100 ft from a portal, that portal disappears. Opponents cannot normally attack you through a portal, nor cast a spell through a portal, but they can ready an action to cast a spell or attack. You are assumed to have 9/10 cover against such an attack or spell, granting a +10 bonus to AC and a +4 bonus on Ref saves. Hex portals can be dispelled, but you can re-form them as normal. Portals do not function or appear inside AMF. As force effects, portals cannot, themselves, be turned invisible.\nHaste (Ex): You always act as if affected by the haste spell. Additionally, you can cast two spells as a standard action, but they must be of two different casting disciplines\nFixed Shape (Ex): You cannot polymorph yourself, shapechange yourself, or be changed in shape by others.\nTruespeech Interrogation (Su): Each round as a free action, you can pose a question in Truespeech to a creature w/in 60 ft. Whether the creature knows the answer to the question is irrelevant. Your words, couched in Truespeech, are filled with power, and the target creature must succeed on a Will save (DC 10 + 1/2 RHD + Cha) or be confused for 3 rnds. A creature with ranks in Truespeak can attempt to counterspeak to negate the effect of this ability. In addition, a creature with Truespeak can choose to make an opposed Truespeak check instead of a Will save, attempting to answer your question instead of simply resisting this ability. If the creature's check is higher than yours, it is completely unaffected by this ability.\nShadow Pocket (Su): In areas of darkness or shadowy illumination, you can squeeze into spaces without penalty, and fit into spaces one size smaller with the normal squeezing penalties. When using this ability, you gain a +4 circumstance bonus on Hide checks. If you are exposed to a light brighter than torchlight or a light spell while using this ability, you are immediately shunted to the nearest open space large enough to hold you, taking 1d6 points of damage for every 5 ft moved.\nSlow (Su): Anyone who is struck or grappled by you must make a Will save (DC 10 + 1/2 RHD + Cha) or be slowed, as the spell, for 2d6 rounds.\nReflective Spell Resistance (Sp): Any targeted spell that fails to penetrate your SR bounces off and reflects back to the caster. The caster becomes either the spell's target or the point of origin for the spell's effect, as appropriate. In addition, you are immune to gaze attacks, and such an effect is reflected back to its origin.\nMirror Jump (Su): You can move through mirrored and reflective surfaces at will. This effect is similar to shadow walk, but you travel along the plane of mirrors. As a standard action, you must touch a mirror or other highly reflective surface. You then exit from another mirror that is no farther than 1 mi away. If you touch a regular mirror, the mirror jump happens automatically. You can also touch a highly reflective surface, in which case there is a 30% chance that the surface is reflective enough to make a mirror jump. However, you must exit through a mirror. If another mirror is not w/in range of your mirror jump, you must wander the plane of mirrors and exit another random mirror portal.\nEthereal Jaunt (Su): You can shift from the Ethereal plane to the Material plane as part of any move action, and shift back again as a free action. You can remain on the Ethereal plane for 1 round before returning to the Material Plane. The ability is otherwise identical with the ethereal jaunt spell\nTime Filch (Su): If you successfully grapple a creature, you latch onto the opponent's body and shift 7 minutes forward in time as a free action. For you and your prey, no time passes at all. The victim must succeed on a Will save (DC 10 + 1/2 RHD + Cha) or be dazed for 1 round from temporal disorientation. The ability is otherwise identical to time hop manifested by a manifester of your RHD\nEnergy Form (Su): Become incorporeal as a move action\n\nFlaming Body (Su): Your body is wreathed in flame; Anyone grappling you takes 6d6 points of fire damage each round\nWisdom Damage (Su): The touch of your tentacle deals 1d4 temporary Wis damage. A creature reduced to 0 Wis falls into a deep sleep filled with nightmares and is completely helpless. If the creature is a ghost, it succumbs to your consume ghost ability\nConsume Ghost (Ex): If you reduce a ghost to 0 or less Wis with one of your touch attacks, you automatically absorb its body as if you had the swallow whole ability. A consumed ghost takes d4 points of Wis damage and d4 points of damage every round. If the ghost somehow becomes no longer helpless while it is being consumed, it can attempt to cut itself free with natural slashing weapons or a light slashing weapon by dealing 15 points of damage to your stomach (AC 10 + natural armor). You can only hold one ghost at a time.\nGhost Touch (Su): You deal damage normally against incorporeal creatures. Your natural armor bonus becomes a deflection bonus against an incorporeal opponent\nUncanny Blindsight (Su): You perceive your surroundings with your psychic senses. This ability provides you with blindsight out to 500 ft. In addition, you cannot be flanked.\nMadness (Ex): You use your Cha modifier on Will saves instead of Wis, and you have immunity to confusion and insanity effects. In addition, anyone targeting you with a thought detection, mind control, or telepathic ability takes 1d4 points of Wis damage.\nConsumption (Su): Living creatures you successfully grapple take 1d6 points of Constitution drain\nVoid Blast (Su): 120-ft line or 30-ft burst, once every d4 rounds, damage 30d6, Ref half (DC 10 + 1/2 RHD + Con). Those reduced to 0 or fewer hp leave behind only a fine powder, but their equipment is unaffected.\n\nTo Eat: \nNice to have\neven more angels\nIllurien (x2) (CR 15, MM V p. 90)\nAvolakia (for energy drain immunity)(CR 10, MM II p. 28)\nWild Hunt (CR 22, MM V p. 203) + Hound of the Hunt (x2, CR 18)\nFrostwind Virago (x2, depending on ruling) (CR 16, MM V p. 58)\nGarngrath (CR 20, MM V p. 60)\nDream Larva (x2) (CR 31, ELH p. 161)\nBlack Ethergaunt (maybe 2, if spell immunity is still something i want) (CR 17, FF p. 66)\nArchon (Any) (MM I p. 16)\nEarth Glider (x2) (CR 12, Und p. 85)\nElder Brain (CR 25, LoM p. 144)\nLaraken (CR 14, SS p. 67)\nCamelopardel (x2) (CR 3, Sand p. 141)\nChillblain (CR 18, Fb p. 114)\n\nWays to interact w/ incorporeal:\nShadow Asp (CR 1, FF p. 152)\n\nIncorporeal (see above)\nNeh-Thalggu (CR 26, ELH p. 206)\nTrilloch (CR 8, MM III p. 176)\nWhisper Demon (CR 9, MM IV p. 46)\nSpectral Lurker (x4) (CR 17, FF p. 159)\nPhane (x5) (CR 25, ELH p. 166)\nUnbodied (CR 5, EPH p. 216)\n\nIncorporeal Undead (needs ghosteater, above)\nDeathshrieker (x4) (CR 15, MM III p. 33)\nDream Vestige (x4) (CR 16, LM p. 96)\nShadow of the Void (CR 26, ELH p. 214)\nShape of Fire (CR 26, ELH p. 215)\n\nPowers (to get): \n5th - Psionic True Seeing, Stygian Dominion, Anticipatory Strike, Psychotic Break\n6th - Mind Switch, Temporal Acceleration, Inconstant Location\n7th - Crisis of Life, Divert Teleport, Decerebrate (depends on ruling)\n8th - Psionic Dimension Lock, Psionic Mind Blank, Recall Death\n9th - Reality Revision, Microcosm, Stygian Conflagration, Timeless Body, Psychic Chirurgery, +1 (considering tap mantle for better selection; good options are creation, elements, fate, natural world, time)\n\nEpic Progression (Tentative):\nBarb 1/ Diamond Dragon 1 ->\nBlack Blood Cultist 8/ Diamond Dragon 9 ->\nDiamond Dragon 10/ ??? 1",
+  "notes": "Steal Spell (Su): When you hit an opponent with a successful sneak attack, you can choose to forgo 1d6 points of sneak attack to steal a spell up to the listed level. The target loses one spell of the chosen level from memory if they prepare spells ahead of time, or one spell slot of the chosen level if they are a spontaneous caster. A spontaneous caster also loses the ability to cast the stolen spell for 1 minute. You can choose which spell to steal; otherwise, the DM determines tho stolen spell randomly. If you try to steal a spell that isn't available, the stolen spell is determined randomly from among those the target has available. After stealing a spell, you can cast it on a subsequent turn. Treat the spell as if cast by the original owner for the purpose of determining variables. You can cast the spell even if you don't have the minimum ability score to cast a spell of that level. You must supply the components of the spell as normal. You must cast a stolen spell w/in one hour of stealing it or the energy fades. Against a psionic character, you can instead steal a number of power points equal to the highest level of spell you can steal minus one, to a maximum of the target's manifester level. You can use these power points to manifest a power you already know; you must use these power points w/in one hour of gaining them, or they fade away.\n\nPlanned Progression: \nMind Flayer 1/ Unchained Chaos Monk 1 (take scorpion stance for bonus feat) ->\nMind Flayer 4/ Swashbuckler 3 ->\nMind Flayer 5/ Arcanist 1 (exploit -> discovery -> knowledge is power) ->\nMind Flayer 10/ Illithid Savant 5 ->\nMind Flayer 11/ WitW 1 ->\nPsithief 1/ WitW 2 ->\nIllithid Savant 9/ WitW 6 ->\nUlitharid 4/ WitW 10\n\nBecoming Ulitharid - +4 RHD, +2 NA, +2 Int, +4 Cha, +4 Con, +4 Str, +4 Psion, Large (No stat adjustments), 2 Longer Tentacles, 200 ft telepathy, +2 PR\n\nFeats (to get): Grapple Stuff, Practiced Manifester, Deflect Arrows -> Deft Maneuvers -> Grappling Block, consider Expanded Knowledge (Grip of Iron), consider Expanded Knowledge (Adamant Grasp), Master Spellthief, Stand Still, Robilar's Gambit\n\nFlaws: Solitary Paragon (-4 when flanking instead of normal bonus), Metal Intolerance (take 1 addn'l damage from metal weapons)\nItems (to get): Scorpion Claws (Sand, check to buy whenever seems pertinent)\nTraits: Brawler, Absent-Minded\nNeed 1 brain/month minimum, ideally at least 1/week\n\nHex Portals (Su): You can maintain up to 3 miniature portals that you can reach through (with 5-ft reach) to attack or cast spells. As a result, you threaten squares around your portals. You can form 1-3 portals w/in 20 ft of you as a full-round action, and can direct them to move up to 20 ft /rnd as a free action. Portals do not block movement, line of sight, or missile fire, and characters can occupy the same space as a portal with no adverse effect other than proximity to your touch and attacks. You can cause one or more portals to disappear as a free action, but cannot re-form them until you use a full-round action to do so. If you move more than 100 ft from a portal, that portal disappears. Opponents cannot normally attack you through a portal, nor cast a spell through a portal, but they can ready an action to cast a spell or attack. You are assumed to have 9/10 cover against such an attack or spell, granting a +10 bonus to AC and a +4 bonus on Ref saves. Hex portals can be dispelled, but you can re-form them as normal. Portals do not function or appear inside AMF. As force effects, portals cannot, themselves, be turned invisible.\nHaste (Ex): You always act as if affected by the haste spell. Additionally, you can cast two spells as a standard action, but they must be of two different casting disciplines\nFixed Shape (Ex): You cannot polymorph yourself, shapechange yourself, or be changed in shape by others.\nWisdom Damage (Su): The touch of your tentacle deals 1d4 temporary Wis damage. A creature reduced to 0 Wis falls into a deep sleep filled with nightmares and is completely helpless. If the creature is a ghost, it succumbs to your consume ghost ability\nConsume Ghost (Ex): If you reduce a ghost to 0 or less Wis with one of your touch attacks, you automatically absorb its body as if you had the swallow whole ability. A consumed ghost takes d4 points of Wis damage and d4 points of damage every round. If the ghost somehow becomes no longer helpless while it is being consumed, it can attempt to cut itself free with natural slashing weapons or a light slashing weapon by dealing 15 points of damage to your stomach (AC 10 + natural armor). You can only hold one ghost at a time.\nGhost Touch (Su): You deal damage normally against incorporeal creatures. Your natural armor bonus becomes a deflection bonus against an incorporeal opponent\n\nTo Eat: \nNice to have\neven more angels\nIllurien (x2) (CR 15, MM V p. 90)\nAvolakia (CR 10, MM II p. 28, energy drain immunity)\nWild Hunt (CR 22, MM V p. 203, total freedom, moon eye) + Hound of the Hunt (CR 18, total freedom, dimensional anchor)\nFrostwind Virago (CR 16, MM V p. 58, frostbite touch, mind freeze aura)\nGarngrath (CR 20, MM V p. 60, Dimensional shield)\nDream Larva (CR 31, ELH p. 161, worst nightmare, sending)\nBlack Ethergaunt (maybe 2, if spell immunity is still something i want) (CR 17, FF p. 66)\nArchon (MM I p. 16, at-will greater teleport, tongues)\nEarth Glider (CR 12, Und p. 85, earth glide)\nElder Brain (CR 25, LoM p. 144, manifesting, telepathic awareness)\nLaraken (CR 14, SS p. 67, absorb magic, sense magic)\nCamelopardel (CR 3, Sand p. 141, Haboob at will, Aura of Protection from Dessication)\nChillblain (CR 18, Fb p. 114, cold aura, frost touch)\nBalhannoth (MM IV, Dweomersight, Dimensional Lock, Antimagic Grapple)\nDarkweaver (Fiend Folio, Shadow Strands, Shadow Jump, Strength Damage, Shadowstuff Armor)\nSouleater (Magic of Incarnum, Soulless Aura, Consume Soul)\nShaedling (MM V, Shadow Gossamer)\nNethersight Mastiff (MM II, Wrenching Bite)\nXorn (MM, Earth Glide)\nGravorg (MM II, Reverse Gravity)\nFiendwurm (MM II, Tremorsense)\n\nIncorporeal\nNeh-Thalggu (CR 26, ELH p. 206, extract brain, dimensional travel)\nTrilloch (CR 8, MM III p. 176, immunity to magic, natural invisibility)\nSpectral Lurker (CR 17, FF p. 159, dexterity drain)\nPhane (CR 25, ELH p. 166, stasis touch, chronal blast, time leech, null time field, summon past time duplicate, time regression)\nUnbodied (CR 5, EPH p. 216, hide mind, telekinetic force)\n\nIncorporeal Undead\nDeathshrieker (CR 15, MM III p. 33, scream of the dying, death's grace, charisma drain, death rattle, despair)\nDream Vestige (x4) (CR 16, LM p. 96, desecrating aura, form consumption, dream travel, deflection aura)\nShadow of the Void (CR 26, ELH p. 214, cold aura, blightfire)\nShape of Fire (CR 26, ELH p. 215, heat aura, blazefire)\nDread Wraith (MM, Lifesense)\n\nPowers (to get): \n5th - Stygian Dominion\n6th - Mind Switch, Temporal Acceleration, Inconstant Location\n7th - Crisis of Life, Divert Teleport, Decerebrate (depends on ruling)\n8th - Psionic Dimension Lock, Psionic Mind Blank, Recall Death\n9th - Reality Revision, Microcosm, Stygian Conflagration, Timeless Body, Psychic Chirurgery, +1 (considering tap mantle for better selection; good options are creation, elements, fate, natural world, time)\n\nEpic Progression (Tentative):\nBarb 1/ Diamond Dragon 1 ->\nBlack Blood Cultist 8/ Diamond Dragon 9 ->\nDiamond Dragon 10/ ??? 1",
   "customizations": [],
   "_bloodlines": null,
   "activeConditions": [],
@@ -1339,6 +1871,12 @@
       "type": "cold",
       "amount": null,
       "from": null
+    },
+    {
+      "kind": "immunity",
+      "type": "disease",
+      "amount": null,
+      "from": null
     }
   ],
   "_dr_entries": [
@@ -1374,7 +1912,8 @@
         "range_ft": 100
       },
       {
-        "sense": "true_seeing"
+        "sense": "true_seeing",
+        "range_ft": 120
       },
       {
         "sense": "blindsight",
@@ -1383,6 +1922,10 @@
       {
         "sense": "darkvision",
         "range_ft": 120
+      },
+      {
+        "sense": "blindsense",
+        "range_ft": 100
       }
     ],
     "light": {
@@ -1390,16 +1933,302 @@
       "used": 0
     }
   },
-  "auditDismissed": [],
+  "auditDismissed": [
+    "caster:over-prepared:Cleric:1",
+    "caster:over-prepared:Cleric:2",
+    "caster:over-prepared:Cleric:3",
+    "caster:over-prepared:Cleric:4",
+    "caster:over-prepared:Cleric:5",
+    "caster:over-prepared:Cleric:6",
+    "caster:over-prepared:Cleric:7",
+    "caster:over-prepared:Cleric:8",
+    "caster:over-prepared:Cleric:9",
+    "history:prereq-unmet:1:Weapon Finesse:bab:BAB +1",
+    "history:prereq-not-taken:1:Improved Heat Endurance:Heat Endurance",
+    "history:prereq-unmet:18:Multigrab:ability:STR 17",
+    "history:prereq-not-taken:18:Cleave:Power Attack",
+    "history:prereq-not-taken:18:Great Cleave:Power Attack",
+    "history:prereq-not-taken:18:Spring Attack:Mobility",
+    "history:prereq-not-taken:18:Rapid Shot:Point Blank Shot",
+    "history:prereq-not-taken:18:Sharp-shooting:Point Blank Shot",
+    "history:prereq-not-taken:18:Sharp-shooting:Precise Shot",
+    "history:prereq-unmet:18:Craft Wondrous Item:casterLevel:caster level 3",
+    "history:prereq-unmet:18:Truename Research:skill:Truespeak 9 ranks",
+    "caster:over-used:Cleric:2",
+    "history:total-mismatch",
+    "history:class-mismatch:Illithid Savant"
+  ],
   "auditMuted": [
     "skill:over-cap",
     "ability:base-over-ceiling",
-    "caster:prepared-full"
+    "caster:prepared-full",
+    "history:prereq-unmet",
+    "history:prereq-not-taken",
+    "history:feat-off-schedule"
   ],
-  "history": [],
+  "history": [
+    {
+      "level": 1,
+      "class_taken": "Mind Flayer (Psionic, Crunched)",
+      "hp_rolled": 8,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [
+        "Agile Combatant",
+        "Weapon Finesse",
+        "Improved Heat Endurance"
+      ],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": "Chaos Monk"
+    },
+    {
+      "level": 2,
+      "class_taken": "Mind Flayer (Psionic, Crunched)",
+      "hp_rolled": 6,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": "Swashbuckler"
+    },
+    {
+      "level": 3,
+      "class_taken": "Mind Flayer (Psionic, Crunched)",
+      "hp_rolled": 6,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [
+        "Extended Reach"
+      ],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": "Swashbuckler"
+    },
+    {
+      "level": 4,
+      "class_taken": "Mind Flayer (Psionic, Crunched)",
+      "hp_rolled": 6,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "_reconstructed": true,
+      "class_taken_b": "Swashbuckler"
+    },
+    {
+      "level": 5,
+      "class_taken": "Mind Flayer (Psionic, Crunched)",
+      "hp_rolled": 5,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": null
+    },
+    {
+      "level": 6,
+      "class_taken": "Mind Flayer (Psionic, Crunched)",
+      "hp_rolled": 3,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [
+        "Kung Fu Genius"
+      ],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "_reconstructed": true,
+      "class_taken_b": "Illithid Savant"
+    },
+    {
+      "level": 7,
+      "class_taken": "Mind Flayer (Psionic, Crunched)",
+      "hp_rolled": 5,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "_reconstructed": true,
+      "class_taken_b": "Illithid Savant"
+    },
+    {
+      "level": 8,
+      "class_taken": "Mind Flayer (Psionic, Crunched)",
+      "hp_rolled": 5,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "_reconstructed": true,
+      "class_taken_b": "Illithid Savant"
+    },
+    {
+      "level": 9,
+      "class_taken": "Mind Flayer (Psionic, Crunched)",
+      "hp_rolled": 3,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [
+        "Laborious Training"
+      ],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "_reconstructed": true,
+      "class_taken_b": "Illithid Savant"
+    },
+    {
+      "level": 10,
+      "class_taken": "Mind Flayer (Psionic, Crunched)",
+      "hp_rolled": 5,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": "Illithid Savant"
+    },
+    {
+      "level": 11,
+      "class_taken": "Mind Flayer (Psionic, Crunched)",
+      "hp_rolled": 5,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "_reconstructed": true,
+      "class_taken_b": "Walker in the Waste"
+    },
+    {
+      "level": 12,
+      "class_taken": "Spellthief",
+      "hp_rolled": 4,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [
+        "Deadly Agility"
+      ],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": "Walker in the Waste"
+    },
+    {
+      "level": 13,
+      "class_taken": "Illithid Savant",
+      "hp_rolled": 5,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": "Walker in the Waste"
+    },
+    {
+      "level": 14,
+      "class_taken": "Illithid Savant",
+      "hp_rolled": 5,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [
+        "Scorpion Stance",
+        "Unarmed Combatant",
+        "Greater Grapple",
+        "Weapon Focus",
+        "Multigrab",
+        "Mindsight",
+        "Item Familiar",
+        "Psithief",
+        "Heat Endurance",
+        "Cleave",
+        "Great Cleave",
+        "Track",
+        "Toughness",
+        "Dodge",
+        "Spring Attack",
+        "Improved Initiative",
+        "Combat Reflexes",
+        "Blind-fight",
+        "Rapid Shot",
+        "Sharp-shooting",
+        "Craft Wondrous Item",
+        "Great Fortitude",
+        "Iron Will",
+        "Alertness",
+        "Extend Spell",
+        "Empower Spell",
+        "Quicken Spell",
+        "Stealthy",
+        "Lightning Reflexes",
+        "Truename Research",
+        "Combat Casting",
+        "Skill Focus (craft(blacksmithing))",
+        "Two-weapon Fighting",
+        "Improved Two-weapon Fighting",
+        "Negotiator",
+        "Persuasive",
+        "Endurance",
+        "Diehard",
+        "Flyby Attack",
+        "Improved Natural Armor",
+        "Improved Critical",
+        "Powerful Maneuvers"
+      ],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": "Walker in the Waste"
+    },
+    {
+      "level": 15,
+      "class_taken": "Illithid Savant",
+      "hp_rolled": null,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": "Walker in the Waste"
+    }
+  ],
   "history_reconstructed": true,
   "_book_filter": null,
-  "_homebrew": null,
+  "_homebrew": {
+    "entry_HB_class_mind_flayer_psionic_crunched": true
+  },
   "skills": [
     {
       "type": "skill",
@@ -1440,17 +2269,17 @@
     {
       "type": "skill",
       "classSkill": true,
-      "pinned": false,
+      "pinned": true,
       "ranks": "12",
-      "misc": "5",
+      "misc": "0",
       "index": 4,
       "name": "Climb"
     },
     {
       "type": "skill",
       "classSkill": true,
-      "pinned": false,
-      "ranks": "0",
+      "pinned": true,
+      "ranks": "14",
       "misc": "0",
       "index": 5,
       "name": "Concentration"
@@ -1474,14 +2303,14 @@
       "classSkill": true,
       "pinned": true,
       "ranks": "18",
-      "misc": "2",
+      "misc": "0",
       "index": 7,
       "baseName": "Craft",
       "subtypeName": "Blacksmithing"
     },
     {
       "type": "skill",
-      "classSkill": false,
+      "classSkill": true,
       "pinned": false,
       "ranks": "0",
       "misc": "0",
@@ -1535,7 +2364,7 @@
     },
     {
       "type": "skill",
-      "classSkill": true,
+      "classSkill": false,
       "pinned": false,
       "ranks": "0",
       "misc": "0",
@@ -1553,7 +2382,7 @@
     },
     {
       "type": "skill",
-      "classSkill": false,
+      "classSkill": true,
       "pinned": false,
       "ranks": "0",
       "misc": "0",
@@ -1562,7 +2391,7 @@
     },
     {
       "type": "skill",
-      "classSkill": false,
+      "classSkill": true,
       "pinned": false,
       "ranks": "0",
       "misc": "0",
@@ -1600,16 +2429,16 @@
       "type": "skill",
       "classSkill": true,
       "pinned": false,
-      "ranks": "19",
+      "ranks": "20",
       "misc": "0",
       "index": 21,
       "name": "Knowledge (Arcana)"
     },
     {
       "type": "skill",
-      "classSkill": false,
+      "classSkill": true,
       "pinned": false,
-      "ranks": "0",
+      "ranks": "1",
       "misc": "0",
       "index": 22,
       "name": "Knowledge (Arch. & Eng.)"
@@ -1618,52 +2447,52 @@
       "type": "skill",
       "classSkill": true,
       "pinned": false,
-      "ranks": "19",
+      "ranks": "20",
       "misc": "0",
       "index": 23,
       "name": "Knowledge (Dungeoneering)"
     },
     {
       "type": "skill",
-      "classSkill": false,
+      "classSkill": true,
       "pinned": false,
-      "ranks": "0",
+      "ranks": "1",
       "misc": "0",
       "index": 24,
       "name": "Knowledge (Geography)"
     },
     {
       "type": "skill",
-      "classSkill": false,
+      "classSkill": true,
       "pinned": false,
-      "ranks": "0",
+      "ranks": "1",
       "misc": "0",
       "index": 25,
       "name": "Knowledge (History)"
     },
     {
       "type": "skill",
-      "classSkill": false,
+      "classSkill": true,
       "pinned": false,
-      "ranks": "0",
+      "ranks": "1",
       "misc": "0",
       "index": 26,
       "name": "Knowledge (Local)"
     },
     {
       "type": "skill",
-      "classSkill": false,
+      "classSkill": true,
       "pinned": false,
-      "ranks": "0",
+      "ranks": "1",
       "misc": "0",
       "index": 27,
       "name": "Knowledge (Nature)"
     },
     {
       "type": "skill",
-      "classSkill": false,
+      "classSkill": true,
       "pinned": false,
-      "ranks": "0",
+      "ranks": "1",
       "misc": "0",
       "index": 28,
       "name": "Knowledge (Nobility)"
@@ -1681,7 +2510,7 @@
       "type": "skill",
       "classSkill": true,
       "pinned": false,
-      "ranks": "19",
+      "ranks": "20",
       "misc": "0",
       "index": 30,
       "name": "Knowledge (Psionics)"
@@ -1690,7 +2519,7 @@
       "type": "skill",
       "classSkill": true,
       "pinned": false,
-      "ranks": "19",
+      "ranks": "20",
       "misc": "0",
       "index": 31,
       "name": "Knowledge (Religion)"
@@ -1698,8 +2527,8 @@
     {
       "type": "skill",
       "classSkill": true,
-      "pinned": false,
-      "ranks": "0",
+      "pinned": true,
+      "ranks": "4",
       "misc": "0",
       "index": 32,
       "name": "Listen"
@@ -1763,22 +2592,12 @@
     {
       "type": "subtype",
       "classSkill": true,
-      "pinned": false,
-      "ranks": "0",
+      "pinned": true,
+      "ranks": "14",
       "misc": "0",
       "index": 38,
       "baseName": "Profession",
-      "subtypeName": ""
-    },
-    {
-      "type": "subtype",
-      "classSkill": true,
-      "pinned": false,
-      "ranks": "0",
-      "misc": "0",
-      "index": 38,
-      "baseName": "Profession",
-      "subtypeName": ""
+      "subtypeName": "Sailor"
     },
     {
       "type": "skill",
@@ -1800,7 +2619,7 @@
     },
     {
       "type": "skill",
-      "classSkill": false,
+      "classSkill": true,
       "pinned": false,
       "ranks": "0",
       "misc": "0",
@@ -1874,7 +2693,7 @@
       "type": "skill",
       "classSkill": true,
       "pinned": true,
-      "ranks": "14",
+      "ranks": "18",
       "misc": "0",
       "index": 49,
       "name": "Truespeak"
@@ -1930,7 +2749,7 @@
       "pinned": false,
       "name": "Custom Skill 2",
       "ability": "NONE",
-      "ranks": "",
+      "ranks": "0",
       "misc": "0"
     },
     {
@@ -1938,7 +2757,7 @@
       "pinned": false,
       "name": "Custom Skill 3",
       "ability": "NONE",
-      "ranks": "",
+      "ranks": "0",
       "misc": "0"
     }
   ]
