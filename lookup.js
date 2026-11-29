@@ -100,11 +100,12 @@
     // for every type in the DB, so a new type without a label fails there.
     magical_location: 'Magical location', touchstone_site: 'Touchstone site',
     trap: 'Trap',
-    // `npc` (2026-09-06) — a NAMED INDIVIDUAL, statted: Elminster,
-    // Draconomicon's per-age sample dragons, Libris Mortis' Thraesus. It
-    // carries the full creature stat block plus an identity line, so it
-    // renders through renderCreatureExtra. A reusable class-levelled sample
-    // build ("Drow Priestess") is NOT an npc and stays a creature.
+    // `npc` (2026-09-06) — a CHARACTER, statted, as against a species: named
+    // individuals (Elminster, Libris Mortis' Thraesus) AND reusable class-levelled
+    // builds ("Drow Priestess", the DMG's sample NPCs), told apart by
+    // `is_unique`. It carries the full creature stat block plus an identity line,
+    // so it renders through renderCreatureExtra. A 1st-level sample of a SPECIES
+    // ("Dwarf, 1st-Level Warrior") stays a creature (Ryan, 2026-11-22).
     npc: 'NPC',
     // Not a DB type: an ability name across creatures (buildCreatureAbilityIndex).
     creature_ability: 'Creature ability',
@@ -712,10 +713,9 @@
     // printed line itself shows (Speed, Space/Reach, AC, Advancement, the
     // Type line, Special Qualities).
     creature: CREATURE_PARSES,
-    // No npc carries `movement` or `advancement_steps` (test_pickers checks
-    // that every hidden field still exists, so a stale entry fails there).
-    npc: Object.fromEntries(Object.entries(CREATURE_PARSES)
-      .filter(([k]) => k !== 'movement' && k !== 'advancement_steps')),
+    // npc carries every one of these since 2026-11-29 (the DB folds the creature
+    // metadata onto it), so it hides the same parses a creature does.
+    npc: CREATURE_PARSES,
     // renderTemplateExtra has its own catch-all and skips these; declared here
     // so the reason is on record where the rest are.
     template: {
@@ -4744,10 +4744,12 @@
         bodyKey,
         featureNames,    // null OR list of preserved-case names
         // Creature facts, pre-parsed once, for the cr:/hd:/size:/align:
-        // filters. null for everything that isn't a creature.
-        // `npc` shares the creature stat block, so it gets the same
-        // pre-parsed facts -- a DM filtering cr:/hd:/size: wants the
-        // named individuals too, not just the monsters.
+        // filters. null for everything that isn't a creature or an npc.
+        // `npc` shares the creature stat block, so it carries the same facts
+        // (the DB fills its typed columns since 2026-11-29). The criteria
+        // filter lets an npc through only when the reader asks for npcs
+        // (the NPC chip or a `type:npc` token); by default a criterion means
+        // creatures (Ryan, 2026-11-27).
         creature: (r.type === 'creature' || r.type === 'npc') ? {
           cr:    parseCRSpan(r.cr),
           hd:    parseHDCount(r.hit_dice),
@@ -5186,6 +5188,14 @@
       // Any creature criterion restricts the search to creatures.
       const c = entry.creature;
       if (!c) return 0;
+      // npcs carry the same facts (the DB folds a creature's derivations onto
+      // them, 2026-11-29) but join a criteria search only when the reader asks
+      // for npcs: the NPC chip, or a typed `type:npc` / `npc:` token. Ryan,
+      // 2026-11-27: "let's have a filter for that so they only show up if
+      // you're looking for them".
+      if (entry.type === 'npc' && !activeTypes.has('npc') && !parsed.types.has('npc')) {
+        return 0;
+      }
       const f = parsed.creature;
       if (f.cr) {
         // Span overlap, not point containment — see parseCRSpan.
@@ -5405,8 +5415,8 @@
   // the chip is active, `creature:` is typed, or a criterion is already in
   // use — and each token is clickable, so it doubles as the filter UI.
   function creatureHintHtml(parsed) {
-    const onCreatures = activeTypes.has('creature') ||
-      parsed.types.has('creature') || !!parsed.creature;
+    const onCreatures = activeTypes.has('creature') || activeTypes.has('npc') ||
+      parsed.types.has('creature') || parsed.types.has('npc') || !!parsed.creature;
     if (!onCreatures) return '';
     const f = parsed.creature || {};
     const bits = [
@@ -5419,7 +5429,22 @@
       `<button type="button" class="lookup-chip lookup-crit-chip` +
       `${on ? ' active' : ''}" data-token="${escapeHtml(tok)}">${label}</button>`
     ).join('');
-    return `<span class="lookup-tag-hint-label">creature filters:</span>` + bits;
+    // npcs carry the creature facts but join a criteria search only when asked
+    // for (Ryan, 2026-11-27); this token is the clickable way to ask (2026-11-29:
+    // "yeah, add it"). It toggles `type:npc`, which shows npcs instead of creatures;
+    // `type:creature type:npc` shows both.
+    const npcOn = parsed.types.has('npc') || activeTypes.has('npc');
+    const npc = `<button type="button" class="lookup-chip lookup-npc-chip` +
+      `${npcOn ? ' active' : ''}" title="npcs: toggle type:npc">npc</button>`;
+    return `<span class="lookup-tag-hint-label">creature filters:</span>` + bits + npc;
+  }
+
+  // Insert or remove the `type:npc` token (the hint line's npc chip).
+  function toggleNpcToken(raw) {
+    const tokens = String(raw || '').trim().split(/\s+/).filter(Boolean);
+    const kept = tokens.filter(t => !/^type:npc$/i.test(t));
+    if (kept.length === tokens.length) kept.push('type:npc');
+    return kept.join(' ');
   }
 
   function renderTagHints(raw) {
@@ -5471,6 +5496,14 @@
     const host = document.getElementById('lookup-tag-hints');
     if (!host) return;
     host.addEventListener('click', (ev) => {
+      // The npc chip toggles the npc opt-in (`type:npc`).
+      const npcChip = ev.target.closest('.lookup-npc-chip');
+      if (npcChip) {
+        inputEl.value = toggleNpcToken(inputEl.value) + ' ';
+        inputEl.focus();
+        render(inputEl.value.trim());
+        return;
+      }
       // A criterion chip drops its token into the query, ready to type a
       // value after (or removes it again when it's already in use).
       const crit = ev.target.closest('.lookup-crit-chip');
@@ -6230,6 +6263,8 @@
     // Headless ranking seam for the usability harness (returns the full
     // score-sorted entry list for a raw query; no DOM). See rankResults.
     rankResults,
+    // The hint line's npc chip, as a pure query transform (for the suite).
+    toggleNpcToken,
     // "Are these two same-named creatures the same creature?" (CR span + Hit
     // Dice count). Used by companion.js; see creatureVariant.
     creatureIdentity,

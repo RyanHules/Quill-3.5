@@ -10308,6 +10308,49 @@ test('lookup: a creature criterion restricts the search to creatures', (db) => {
   for (const e of out) assertEq(e.type, 'creature', `${e.name} leaked through`);
 });
 
+// npcs carry the creature facts (DB, 2026-11-29) but join a criteria search only
+// when asked for (Ryan, 2026-11-27: "let's have a filter for that so they only
+// show up if you're looking for them"). The default above stays creatures-only.
+// The hint line's `npc` token is the clickable form of that request (Ryan,
+// 2026-11-29: "yeah, add it"): it inserts / removes `type:npc`.
+test('lookup: the npc hint token opts npcs into a criterion search', (db) => {
+  const L = loadLookupModule(db);
+  assert(typeof L.toggleNpcToken === 'function', 'Lookup.toggleNpcToken is not exposed');
+  const q = 'cr:<=6';
+  assert(!L.rankResults(q).some(e => e.type === 'npc'), 'default cr:<=6 already returns npcs');
+  const on = L.toggleNpcToken(q);
+  assert(/\btype:npc\b/i.test(on), `toggle did not add type:npc (${on})`);
+  assert(L.rankResults(on).some(e => e.type === 'npc'), `${on} returned no npcs`);
+  assertEq(L.toggleNpcToken(on).trim(), q, 'a second toggle must remove the token');
+});
+
+test('lookup: a creature criterion reaches npcs when npc is asked for', (db) => {
+  const L = loadLookupModule(db);
+  const out = L.rankResults('type:npc cr:<=6');
+  assertNotEmpty(out, 'type:npc cr:<=6 returned nothing');
+  const crOf = (name, source) => execOne(db,
+    "SELECT cr FROM entry WHERE type='npc' AND name = ? AND source = ? LIMIT 1",
+    [name, source]);
+  for (const e of out.slice(0, 40)) {
+    assertEq(e.type, 'npc', `${e.name} is not an npc`);
+    const row = crOf(e.name, e.source);
+    assert(row && row.cr != null, `${e.name} has no cr column`);
+    const n = /^\s*(\d+)\s*\/\s*(\d+)/.test(row.cr)
+      ? 0 : parseInt(String(row.cr), 10);
+    assert(!(n > 6), `${e.name} (CR ${row.cr}) does not match cr:<=6`);
+  }
+});
+
+test('lookup: creature + npc asked for together return both', (db) => {
+  const L = loadLookupModule(db);
+  const out = L.rankResults('type:creature type:npc cr:<=1');
+  const types = new Set(out.map(e => e.type));
+  assert(types.has('creature') && types.has('npc'),
+    `type:creature type:npc cr:<=1 returned types ${[...types].join(', ')}`);
+  for (const e of out) assert(e.type === 'creature' || e.type === 'npc',
+    `${e.name} (${e.type}) leaked through`);
+});
+
 // ---- tests: the lookup picks the same printing the pickers do -------------
 // (report fmsuwe0gw-c0rh)
 
@@ -11827,7 +11870,9 @@ test('lookup: own-name see_also links open their corpus-decided targets', (db) =
     ['feat', 'Tashalatora', 'Secrets of Sarlona', 'region', 'Secrets of Sarlona'],
     // UE L7722: the Monsters chapter's War1 stat block, whose "Volodni
     // Characters" (L7827) restates the PC race of Chapter 1 (L1434, the race)
-    ['npc', 'Volodni', 'Unapproachable East', 'race', 'Unapproachable East'],
+    // A creature since 2026-11-22: Ryan's "the 1st-level sample blocks are
+    // creatures" (DB _npc_retype_overlay_data.TO_CREATURE).
+    ['creature', 'Volodni', 'Unapproachable East', 'race', 'Unapproachable East'],
   ];
   // Every case is checked and reported, not just the first that fails.
   const bad = [];
