@@ -9334,6 +9334,48 @@
     await newCharacter();
   });
 
+  // ---- Report queue round 6 (2026-12-01) ----------------------------------
+
+  // Open the lookup docked (or not), restoring the player's own preference.
+  async function rq6WithLookup(docked, fn) {
+    const saved = localStorage.getItem('dnd35-lookup-dock');
+    localStorage.removeItem('dnd35-lookup-dock');
+    const m = () => $('#lookup-modal');
+    try {
+      $('#lookup-trigger-btn').click();
+      await wait(150);
+      if (m().classList.contains('docked') !== docked) m().querySelector('.lookup-dock').click();
+      await wait(100);
+      await fn(m());
+    } finally {
+      if (m() && m().classList.contains('docked')) m().querySelector('.lookup-dock').click();
+      if (m()) m().querySelector('.lookup-close').click();
+      if (saved === null) localStorage.removeItem('dnd35-lookup-dock');
+      else localStorage.setItem('dnd35-lookup-dock', saved);
+    }
+  }
+
+  regression('RQ69: the Saved toast is not hidden by the lookup, docked or not', async () => {
+    // Report rmwzcrxrx-j4i7: docked, the panel covered the bottom-right toast.
+    await newCharacter();
+    await rq6WithLookup(true, async (m) => {
+      window.App.showNotification('RQ69 toast');
+      await wait(50);
+      const t = $('#notification').getBoundingClientRect();
+      const card = m.querySelector('.lookup-card').getBoundingClientRect();
+      expect(t.width > 0 && t.height > 0, true, 'RQ69: the toast is laid out');
+      expect(t.right <= card.left, true,
+        `RQ69: docked, the toast sits left of the panel (toast right ${Math.round(t.right)}, panel left ${Math.round(card.left)})`);
+    });
+    await rq6WithLookup(false, async (m) => {
+      window.App.showNotification('RQ69 toast');
+      await wait(50);
+      const zt = parseInt(getComputedStyle($('#notification')).zIndex, 10);
+      const zm = parseInt(getComputedStyle(m).zIndex, 10);
+      expect(zt > zm, true, `RQ69: as an overlay, the toast stacks above it (${zt} vs ${zm})`);
+    });
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

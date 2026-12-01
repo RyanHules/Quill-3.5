@@ -13686,6 +13686,31 @@ test('conditions, all-skills notes, companion saves and worn items reach the she
     'worn items\' ability-check rows reach the strip');
 });
 
+// ---- Report queue round 6 (2026-12-01) ------------------------------------
+
+const rq6strip = (s) => s.replace(/\r\n/g, '\n').replace(/\/\/[^\n]*/g, '');
+
+test('notifications: the toast sits above every overlay and left of the docked lookup', () => {
+  // Report rmwzcrxrx-j4i7: docked, the lookup panel (z 9000, opaque, on the
+  // right) covered the bottom-right Saved toast (z 1000).
+  const css = readSource('styles.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const z = (sel) => {
+    const m = css.match(new RegExp(sel.replace(/[.#]/g, '\\$&') + '\\s*\\{[^}]*z-index:\\s*(\\d+)'));
+    return m ? +m[1] : null;
+  };
+  const toast = z('#notification');
+  assert(toast != null, 'styles.css must give #notification its stacking');
+  for (const sel of ['.lookup-modal', '.char-lib-modal', '.book-filter-modal', '.errata-popover']) {
+    const other = z(sel);
+    assert(other == null || toast > other, `the toast (z ${toast}) must stack above ${sel} (z ${other})`);
+  }
+  assert(/body\.lookup-docked #notification\s*\{[^}]*right:\s*calc\(var\(--lookup-dock-w/.test(css),
+    'docked, the toast moves left of the panel');
+  const fn = extractFunctionBody(readSource('app.js'), 'showNotification') || '';
+  assert(!/right:\s*1rem/.test(fn) && !/z-index/.test(fn),
+    'no inline right / z-index in showNotification: an inline right beats the docked rule');
+});
+
 (async function main() {
   let db;
   try {

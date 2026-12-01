@@ -3485,6 +3485,20 @@ tr.gear-stowed .gear-weight {
 .lookup-modal.docked .lookup-dock-resizer:hover { background: rgba(var(--accent-rgb), 0.35); }
 body.lookup-docked { margin-right: var(--lookup-dock-w, 460px); }
 
+/* Notifications sit over the SHEET, never under the docked panel (report
+   rmwzcrxrx-j4i7: the Saved toast was hidden behind it). The toast is above
+   every overlay (it is pointer-events:none and gone in 2.5 s); the migration
+   banner has buttons, so it is only moved, not raised. */
+#notification {
+  position: fixed; bottom: 1rem; right: 1rem;
+  padding: 0.75rem 1.25rem; border-radius: 6px;
+  font-size: 0.85rem; font-weight: 600;
+  z-index: 10050; transition: opacity 0.3s; pointer-events: none;
+}
+body.lookup-docked #notification { right: calc(var(--lookup-dock-w, 460px) + 1rem); }
+#save-migration-banner { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); }
+body.lookup-docked #save-migration-banner { left: calc((100% - var(--lookup-dock-w, 460px)) / 2); }
+
 .lookup-chips {
   display: flex;
   flex-wrap: wrap;
