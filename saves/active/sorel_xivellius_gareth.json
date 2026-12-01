@@ -219,9 +219,23 @@
   "shield-worn": false,
   "armor-touch-ac": false,
   "shield-touch-ac": false,
-  "magicItems": [],
+  "magicItems": [
+    {
+      "name": "Magic Hat?",
+      "weight": "",
+      "special": "",
+      "slot": "head",
+      "worn": true,
+      "isProtective": false,
+      "hasAbilityBonuses": false,
+      "acBonuses": [],
+      "hasSkillBonuses": false,
+      "hasSaveBonuses": false,
+      "hasGrappleBonus": false
+    }
+  ],
   "slotSoulmelds": {},
-  "slot-head": "",
+  "slot-head": "Magic Hat?",
   "slot-eyes": "",
   "slot-neck": "",
   "slot-shoulders": "",
@@ -265,6 +279,11 @@
     },
     {
       "name": "Artificer Power Component (Broken)",
+      "location": "",
+      "weight": ""
+    },
+    {
+      "name": "Rₓ-Caine bag",
       "location": "",
       "weight": ""
     }
@@ -1256,16 +1275,6 @@
       "index": 38,
       "baseName": "Profession",
       "subtypeName": "Tailor"
-    },
-    {
-      "type": "subtype",
-      "classSkill": true,
-      "pinned": false,
-      "ranks": "0",
-      "misc": "0",
-      "index": 38,
-      "baseName": "Profession",
-      "subtypeName": ""
     },
     {
       "type": "skill",

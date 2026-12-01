@@ -16,7 +16,7 @@
   "char-hair": "",
   "char-skin": "",
   "char-campaign": "Quall's Magnificent Multiversal Gourmet Tour",
-  "char-xp": "106000",
+  "char-xp": "110500",
   "damage-reduction": "",
   "speed-land": "60",
   "speed-fly": "70",
@@ -57,7 +57,7 @@
   "hp-total": "141",
   "hp-current": "141",
   "hp-temp": "",
-  "hp-nonlethal": "",
+  "hp-nonlethal": "92",
   "ac-natural": "9",
   "ac-misc": "3",
   "ac-miss-chance": "",
@@ -73,15 +73,15 @@
   "fly-encumbered-ok": false,
   "fort-base": "7",
   "fort-magic": "0",
-  "fort-misc": "12",
+  "fort-misc": "2",
   "fort-temp": "0",
   "ref-base": "7",
   "ref-magic": "0",
-  "ref-misc": "13",
+  "ref-misc": "3",
   "ref-temp": "0",
   "will-base": "9",
   "will-magic": "0",
-  "will-misc": "12",
+  "will-misc": "2",
   "will-temp": "0",
   "save-conditional": "+5 to disarm\n",
   "init-misc": "",
@@ -92,12 +92,15 @@
     "INT"
   ],
   "fort-abilities": [
-    "CON"
+    "CON",
+    "CHA"
   ],
   "ref-abilities": [
-    "DEX"
+    "DEX",
+    "CHA"
   ],
   "will-abilities": [
+    "CHA",
     "CHA"
   ],
   "spell-resistance": "26",
@@ -557,6 +560,19 @@
       "hasSkillBonuses": false,
       "hasSaveBonuses": false,
       "hasGrappleBonus": false
+    },
+    {
+      "name": "Tattoo of +1 caster level",
+      "weight": "",
+      "special": "",
+      "slot": "",
+      "worn": true,
+      "isProtective": false,
+      "hasAbilityBonuses": false,
+      "acBonuses": [],
+      "hasSkillBonuses": false,
+      "hasSaveBonuses": false,
+      "hasGrappleBonus": false
     }
   ],
   "slotSoulmelds": {},
@@ -746,7 +762,7 @@
       "followClass": "Cleric",
       "followLevel": "4",
       "followOpen": true,
-      "casterLevel": "4",
+      "casterLevel": "21",
       "clCountsAlt": false,
       "ability": "WIS",
       "quickenedThisRound": "0",
@@ -887,7 +903,7 @@
       "perDay-2": "2",
       "bonus-2": "3",
       "extra-2": "7",
-      "used-2": "0",
+      "used-2": "2",
       "knownList-2": [],
       "preparedList-2": [
         {
@@ -923,12 +939,12 @@
         {
           "baseName": "Shield Other",
           "metamagic": [],
-          "used": false
+          "used": true
         },
         {
           "baseName": "Shield Other",
           "metamagic": [],
-          "used": false
+          "used": true
         },
         {
           "baseName": "Shield Other",
@@ -1006,7 +1022,7 @@
           "used": false
         },
         {
-          "baseName": "Refreshment",
+          "baseName": "Antidragon Aura",
           "metamagic": [],
           "used": false
         }
@@ -1066,16 +1082,6 @@
       "knownList-5": [],
       "preparedList-5": [
         {
-          "baseName": "Righteous Might",
-          "metamagic": [],
-          "used": false
-        },
-        {
-          "baseName": "Revivify",
-          "metamagic": [],
-          "used": false
-        },
-        {
           "baseName": "Resonating Resistance",
           "metamagic": [],
           "used": false
@@ -1092,6 +1098,16 @@
         },
         {
           "baseName": "Dimensional Lock",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Investiture of the Orthon",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Investiture of the Orthon",
           "metamagic": [],
           "used": false
         },
@@ -1181,7 +1197,7 @@
       "perDay-9": "",
       "bonus-9": "1",
       "extra-9": "1",
-      "used-9": "1",
+      "used-9": "0",
       "knownList-9": [],
       "preparedList-9": [
         {
@@ -1192,7 +1208,7 @@
         {
           "baseName": "gate",
           "metamagic": [],
-          "used": true
+          "used": false
         }
       ],
       "domain-9": "",
@@ -1205,7 +1221,7 @@
       "followClass": "",
       "followLevel": "",
       "followOpen": false,
-      "casterLevel": "13",
+      "casterLevel": "14",
       "clCountsAlt": false,
       "ability": "INT",
       "quickenedThisRound": "0",
@@ -1239,7 +1255,7 @@
       "known-1": "",
       "perDay-1": "8",
       "bonus-1": "3",
-      "extra-1": "4",
+      "extra-1": "5",
       "used-1": "0",
       "knownList-1": [
         {
@@ -1292,7 +1308,7 @@
       "known-2": "",
       "perDay-2": "6",
       "bonus-2": "3",
-      "extra-2": "4",
+      "extra-2": "5",
       "used-2": "0",
       "knownList-2": [
         {
@@ -1328,7 +1344,7 @@
       "known-3": "",
       "perDay-3": "6",
       "bonus-3": "3",
-      "extra-3": "3",
+      "extra-3": "4",
       "used-3": "0",
       "knownList-3": [
         {
@@ -1365,7 +1381,7 @@
       "known-4": "",
       "perDay-4": "3",
       "bonus-4": "3",
-      "extra-4": "3",
+      "extra-4": "4",
       "used-4": "0",
       "knownList-4": [
         {
@@ -1379,11 +1395,20 @@
         {
           "name": "Voice of the Dragon",
           "locked": true
+        },
+        {
+          "name": "Ray Deflection",
+          "locked": true
         }
       ],
       "preparedList-4": [
         {
           "baseName": "Mirror Image, Greater",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Celerity",
           "metamagic": [],
           "used": false
         }
@@ -1393,7 +1418,7 @@
       "known-5": "",
       "perDay-5": "1",
       "bonus-5": "2",
-      "extra-5": "3",
+      "extra-5": "4",
       "used-5": "0",
       "knownList-5": [
         {
@@ -1417,7 +1442,7 @@
       "known-6": "",
       "perDay-6": "1",
       "bonus-6": "2",
-      "extra-6": "2",
+      "extra-6": "3",
       "used-6": "0",
       "knownList-6": [
         {
@@ -1593,6 +1618,105 @@
           "source": "",
           "fromSource": "",
           "used": 0
+        },
+        {
+          "spell": "Ego Whip",
+          "freq": "at will",
+          "casterLevel": "7",
+          "ability": "CHA",
+          "dc": "22",
+          "dcAuto": true,
+          "source": "",
+          "fromSource": "",
+          "used": 0
+        },
+        {
+          "spell": "Detect Psionics",
+          "freq": "at will",
+          "casterLevel": "7",
+          "ability": "CHA",
+          "dc": "21",
+          "dcAuto": true,
+          "source": "",
+          "fromSource": "",
+          "used": 0
+        },
+        {
+          "spell": "Compression",
+          "freq": "at will",
+          "casterLevel": "7",
+          "ability": "CHA",
+          "dc": "21",
+          "dcAuto": true,
+          "source": "",
+          "fromSource": "",
+          "used": 0
+        },
+        {
+          "spell": "Cloud Mind",
+          "freq": "at will",
+          "casterLevel": "7",
+          "ability": "CHA",
+          "dc": "22",
+          "dcAuto": true,
+          "source": "",
+          "fromSource": "",
+          "used": 0
+        },
+        {
+          "spell": "Empty Mind",
+          "freq": "at will",
+          "casterLevel": "7",
+          "ability": "CHA",
+          "dc": "21",
+          "dcAuto": true,
+          "source": "",
+          "fromSource": "",
+          "used": 0
+        },
+        {
+          "spell": "Id Insinuation",
+          "freq": "at will",
+          "casterLevel": "7",
+          "ability": "CHA",
+          "dc": "22",
+          "dcAuto": true,
+          "source": "",
+          "fromSource": "",
+          "used": 0
+        },
+        {
+          "spell": "Body Adjustment",
+          "freq": "3",
+          "casterLevel": "7",
+          "ability": "CHA",
+          "dc": "23",
+          "dcAuto": true,
+          "source": "",
+          "fromSource": "",
+          "used": 0
+        },
+        {
+          "spell": "Intellect Fortress",
+          "freq": "3",
+          "casterLevel": "7",
+          "ability": "CHA",
+          "dc": "24",
+          "dcAuto": true,
+          "source": "",
+          "fromSource": "",
+          "used": 0
+        },
+        {
+          "spell": "Painful Strike",
+          "freq": "3",
+          "casterLevel": "7",
+          "ability": "CHA",
+          "dc": "22",
+          "dcAuto": true,
+          "source": "",
+          "fromSource": "",
+          "used": 0
         }
       ]
     }
@@ -1620,6 +1744,8 @@
     "Extend Spell",
     "Quicken Spell",
     "Empower Spell",
+    "Maximize Spell",
+    "Eschew Materials",
     "Extended Reach",
     "Diehard",
     "Spell Focus (Evocation)",
@@ -1655,10 +1781,18 @@
   ],
   "specialAbilities": [
     "Consume Spell",
-    "Knowledge Is Power\n(Ex): You add your int mod in combat maneuver checks and to your cmb. You also add your int mod to strength checks to break or lift objects",
-    "Arcane Reservoir (4/4)\n(Su): You get a magical reservoir to enhance your spells. It can hold a maximum amount of points equal to 3+your arcanist level, and replenishes an amount equal to 3 + 1/2 your arcanist level when you prepare spells, losing any excess from the previous day. In addition to fueling class features, you can expend 1 point from your arcane reservoir as a free action whenever you cast an arcanist spell to increase either the save DC or caster level by 1",
-    "Arcanist Spellcasting: You prepare spells like a wizard, but cast like a sorcerer from those prepared spells (use spells known for number of spells prepared per day)",
-    "[Runehound] Uncanny Blindsight",
+    {
+      "text": "Knowledge Is Power",
+      "desc": "(Ex): You add your int mod in combat maneuver checks and to your cmb. You also add your int mod to strength checks to break or lift objects"
+    },
+    {
+      "text": "Arcane Reservoir (4/4)",
+      "desc": "(Su): You get a magical reservoir to enhance your spells. It can hold a maximum amount of points equal to 3+your arcanist level, and replenishes an amount equal to 3 + 1/2 your arcanist level when you prepare spells, losing any excess from the previous day. In addition to fueling class features, you can expend 1 point from your arcane reservoir as a free action whenever you cast an arcanist spell to increase either the save DC or caster level by 1"
+    },
+    {
+      "text": "Arcanist Spellcasting",
+      "desc": "You prepare spells like a wizard, but cast like a sorcerer from those prepared spells (use spells known for number of spells prepared per day)"
+    },
     {
       "text": "[Swashbuckler 1] Weapon Finesse",
       "fromClass": "Swashbuckler"
@@ -1675,7 +1809,6 @@
       "text": "[Walker in the Waste 1] Improved Heat Endurance",
       "fromClass": "Walker in the Waste"
     },
-    "[Mindshredder Zenthal] Shield of Force",
     {
       "text": "[Chaos Monk 1] flailing strike -2",
       "fromClass": "Chaos Monk"
@@ -1688,18 +1821,10 @@
       "text": "[Spellthief 1] trapfinding",
       "fromClass": "Spellthief"
     },
-    "[Rogue 1] Trapfinding",
-    {
-      "text": "[Spellthief 1] Sneak attack +1d6",
-      "fromClass": "Spellthief"
-    },
-    "[Rogue 5] Sneak Attack (+3d6)",
     {
       "text": "[Spellthief 1] steal spell (0 or 1st)",
       "fromClass": "Spellthief"
     },
-    "[Soulknife 4] +1 Mind Blade",
-    "[Soulknife 1] Mind Blade",
     {
       "text": "[Illithid Savant 5] Acquire special attack or special quality 1",
       "fromClass": "Illithid Savant"
@@ -1717,12 +1842,12 @@
       "fromClass": "Illithid Savant"
     },
     {
-      "text": "[Illithid Savant 7] Acquire class feature 2",
-      "fromClass": "Illithid Savant"
-    },
-    {
       "text": "[Walker in the Waste 2] The wasting",
       "fromClass": "Walker in the Waste"
+    },
+    {
+      "text": "[Illithid Savant 7] Acquire class feature 2",
+      "fromClass": "Illithid Savant"
     },
     {
       "text": "[Walker in the Waste 5] Desiccating touch 3d6",
@@ -1744,19 +1869,173 @@
       "text": "[Mind Flayer (Psionic, Crunched) 4] power resistance",
       "fromClass": "Mind Flayer (Psionic, Crunched)"
     },
-    "~~COMBAT DEFENSE~~",
-    "[Knight of the Chalice 2] Courage of Heaven (fear)",
+    {
+      "text": "[Mindshredder Zenthal] Shield of Force (Su)",
+      "ref": {
+        "kind": "creature",
+        "owner": "Mindshredder Zenthal",
+        "ownerType": "creature",
+        "source": "Monster Manual III",
+        "version": "3.5",
+        "name": "Shield of Force",
+        "lead": "a magical shield of force protects a mindshredder zenthal at"
+      }
+    },
+    {
+      "text": "[Runehound] Uncanny Blindsight (Su)",
+      "ref": {
+        "kind": "creature",
+        "owner": "Runehound",
+        "ownerType": "creature",
+        "source": "Monster Manual III",
+        "version": "3.5",
+        "name": "Uncanny Blindsight",
+        "lead": "runehounds are blind but perceive their surroundings with th"
+      }
+    },
+    {
+      "text": "[Soulknife, class feature] +1 Mind Blade (progression)",
+      "ref": {
+        "kind": "feature",
+        "owner": "Soulknife",
+        "ownerType": "class",
+        "source": "Expanded Psionics Handbook",
+        "version": "3.5",
+        "name": "+1 Mind Blade",
+        "level": 4,
+        "lead": "the mind blade gains a cumulative +1 enhancement bonus on at"
+      }
+    },
+    {
+      "text": "[Soulknife, class feature] Mind Blade",
+      "ref": {
+        "kind": "feature",
+        "owner": "Soulknife",
+        "ownerType": "class",
+        "source": "Expanded Psionics Handbook",
+        "version": "3.5",
+        "name": "Mind Blade (Su)",
+        "level": 1,
+        "lead": "as a move action, a soulknife can create a semisolid blade o"
+      }
+    },
     "[Elan] Elan Resilience",
     "[Sharn] Fixed Shape",
-    "[Solar] Protective Aura",
-    "[Rogue 2] Evasion",
-    "[Whisper Demon] Madness",
-    "[Crusader 12] Steely Resolve",
-    "[Crusader 13] Mettle",
-    "[Paladin 2] Divine Grace",
-    "[Paladin 2] Divine Health",
-    "[Varoot] Reflective Spell Resistance",
-    "~~COMBAT OFFENSE~~",
+    {
+      "text": "[Whisper Demon] Madness (Ex)",
+      "ref": {
+        "kind": "creature",
+        "owner": "Whisper Demon",
+        "ownerType": "creature",
+        "source": "Monster Manual IV",
+        "version": "3.5",
+        "name": "Madness",
+        "lead": "whisper demons use their charisma modifier on will saves ins"
+      }
+    },
+    {
+      "text": "[Varoot] Reflective Spell Resistance (Sp)",
+      "ref": {
+        "kind": "creature",
+        "owner": "Varoot",
+        "ownerType": "creature",
+        "source": "Fiend Folio",
+        "version": "3.0",
+        "name": "Reflective Spell Resistance",
+        "lead": "a nerra has a special type of spell resistance that causes a"
+      }
+    },
+    {
+      "text": "[Knight of the Chalice, class feature] Courage of Heaven",
+      "ref": {
+        "kind": "feature",
+        "owner": "Knight of the Chalice",
+        "ownerType": "prc",
+        "source": "Complete Warrior",
+        "version": "3.5",
+        "name": "Courage of Heaven",
+        "level": 2,
+        "lead": "(su) a knight of the chalice of 2nd level or higher is immun"
+      }
+    },
+    {
+      "text": "[Ghaele] Protective Aura (Su)",
+      "ref": {
+        "kind": "creature",
+        "owner": "Ghaele",
+        "ownerType": "creature",
+        "source": "Monster Manual",
+        "version": "3.5",
+        "name": "Protective Aura",
+        "lead": "against attacks made or effects created by evil creatures, t"
+      },
+      "desc": "actually from a solar, but the mechanics are identical"
+    },
+    {
+      "text": "[Rogue, class feature] Evasion",
+      "ref": {
+        "kind": "feature",
+        "owner": "Rogue",
+        "ownerType": "class",
+        "source": "Player's Handbook (Premium Edition)",
+        "version": "3.5",
+        "name": "Evasion",
+        "level": 2,
+        "lead": "at 2nd level and higher, a rogue can avoid even magical and "
+      }
+    },
+    {
+      "text": "[Crusader, class feature] Steely Resolve",
+      "ref": {
+        "kind": "feature",
+        "owner": "Crusader",
+        "ownerType": "class",
+        "source": "Tome of Battle: The Book of Nine Swords",
+        "version": "3.5",
+        "name": "Steely Resolve (Ex)",
+        "level": 1,
+        "lead": "steely resolve (ex): your supreme dedication and intense foc"
+      }
+    },
+    {
+      "text": "[Crusader, class feature] Mettle",
+      "ref": {
+        "kind": "feature",
+        "owner": "Crusader",
+        "ownerType": "class",
+        "source": "Tome of Battle: The Book of Nine Swords",
+        "version": "3.5",
+        "name": "Mettle (Ex)",
+        "level": 13,
+        "lead": "mettle (ex): you can resist magical attacks with greater eff"
+      }
+    },
+    {
+      "text": "[Paladin, class feature] Divine Grace",
+      "ref": {
+        "kind": "feature",
+        "owner": "Paladin",
+        "ownerType": "class",
+        "source": "Player's Handbook (Premium Edition)",
+        "version": "3.5",
+        "name": "Divine Grace",
+        "level": 2,
+        "lead": "at 2nd level, a paladin gains a bonus equal to her charisma "
+      }
+    },
+    {
+      "text": "[Paladin, class feature] Divine Health",
+      "ref": {
+        "kind": "feature",
+        "owner": "Paladin",
+        "ownerType": "class",
+        "source": "Player's Handbook (Premium Edition)",
+        "version": "3.5",
+        "name": "Divine Health",
+        "level": 3,
+        "lead": "at 3rd level, a paladin gains immunity to all diseases, incl"
+      }
+    },
     {
       "text": "[Mind Flayer (Psionic, Crunched) 6] Improved grab",
       "fromClass": "Mind Flayer (Psionic, Crunched)"
@@ -1769,25 +2048,218 @@
       "text": "[Mind Flayer (Psionic, Crunched) 10] mind blast",
       "fromClass": "Mind Flayer (Psionic, Crunched)"
     },
-    "[Knight of the Chalice 1] Fiendslaying",
-    "[Knight of the Chalice 2] Censure Demons",
+    {
+      "text": "[Spellthief 1] Sneak attack +1d6",
+      "fromClass": "Spellthief"
+    },
+    "[Rogue 5] Sneak Attack (+3d6)",
     "[Sharn] Hex Portals",
     "[Sharn] Haste",
-    "[Loquasphinx] Truespeech Interrogation",
-    "[Balor] Flaming Body",
-    "[Ephemeral Hangman] Slow",
-    "[Spirrax] Void Blast",
-    "[Spirrax] Consumption",
-    "~~COMBAT MOBILITY~~",
-    "[Ethereal Filcher] Ethereal Jaunt",
-    "[Varoot] Mirror jump",
-    "[Ephemeral Hangman] Shadow Pocket",
-    "[Blink Dog] Dimension Door",
-    "[Blink Dog] Blink",
-    "~~UTILITY~~",
-    "Frightful Presence",
-    "[Temporal Filcher] Time Filch",
-    "[Sunwyrm] Energy Form"
+    {
+      "text": "[Knight of the Chalice, class feature] Fiendslaying",
+      "ref": {
+        "kind": "feature",
+        "owner": "Knight of the Chalice",
+        "ownerType": "prc",
+        "source": "Complete Warrior",
+        "version": "3.5",
+        "name": "Fiendslaying",
+        "level": 1,
+        "lead": "(ex) knights of the chalice gain a number of special benefit"
+      }
+    },
+    {
+      "text": "[Knight of the Chalice, class feature] Censure Demons",
+      "ref": {
+        "kind": "feature",
+        "owner": "Knight of the Chalice",
+        "ownerType": "prc",
+        "source": "Complete Warrior",
+        "version": "3.5",
+        "name": "Censure Demons",
+        "level": 2,
+        "lead": "(su) knights of the chalice can censure demons, much as cler"
+      }
+    },
+    {
+      "text": "[Loquasphinx] Truespeech Interrogation (Su)",
+      "ref": {
+        "kind": "creature",
+        "owner": "Loquasphinx",
+        "ownerType": "creature",
+        "source": "Tome of Magic",
+        "version": "3.5",
+        "name": "Truespeech Interrogation",
+        "lead": "a loquasphinx is a master of truespeech, and bombards its pr"
+      }
+    },
+    {
+      "text": "[Balor] Flaming Body (Su)",
+      "ref": {
+        "kind": "creature",
+        "owner": "Balor",
+        "ownerType": "creature",
+        "source": "Monster Manual",
+        "version": "3.5",
+        "name": "Flaming Body",
+        "lead": "the body of a balor is wreathed in flame. anyone grappling a"
+      }
+    },
+    {
+      "text": "[Ephemeral Hangman] Slow (Su)",
+      "ref": {
+        "kind": "creature",
+        "owner": "Ephemeral Hangman",
+        "ownerType": "creature",
+        "source": "Tome of Magic",
+        "version": "3.5",
+        "name": "Slow",
+        "lead": "anyone who is struck or grappled by an ephemeral hangman mus"
+      }
+    },
+    {
+      "text": "[Spirrax] Void Blast (Su)",
+      "ref": {
+        "kind": "creature",
+        "owner": "Spirrax",
+        "ownerType": "creature",
+        "source": "Monster Manual V",
+        "version": "3.5",
+        "name": "Void Blast",
+        "lead": "120-foot line or 30-foot-radius burst, once every 1d4 rounds"
+      }
+    },
+    {
+      "text": "[Spirrax] Consumption (Su)",
+      "ref": {
+        "kind": "creature",
+        "owner": "Spirrax",
+        "ownerType": "creature",
+        "source": "Monster Manual V",
+        "version": "3.5",
+        "name": "Consumption",
+        "lead": "living creatures successfully grappled by a spirrax take 1d6"
+      }
+    },
+    {
+      "text": "[Ethereal Filcher] Ethereal Jaunt (Su)",
+      "ref": {
+        "kind": "creature",
+        "owner": "Ethereal Filcher",
+        "ownerType": "creature",
+        "source": "Monster Manual",
+        "version": "3.5",
+        "name": "Ethereal Jaunt",
+        "lead": "an ethereal filcher can shift from the ethereal plane to the"
+      }
+    },
+    {
+      "text": "[Varoot] Mirror Jump (Su)",
+      "ref": {
+        "kind": "creature",
+        "owner": "Varoot",
+        "ownerType": "creature",
+        "source": "Fiend Folio",
+        "version": "3.0",
+        "name": "Mirror Jump",
+        "lead": "nerras can move through mirrored and reflective surfaces at "
+      }
+    },
+    {
+      "text": "[Ephemeral Hangman] Shadow Pocket (Su)",
+      "ref": {
+        "kind": "creature",
+        "owner": "Ephemeral Hangman",
+        "ownerType": "creature",
+        "source": "Tome of Magic",
+        "version": "3.5",
+        "name": "Shadow Pocket",
+        "lead": "in areas of darkness or shadowy illumination, an ephemeral h"
+      }
+    },
+    {
+      "text": "[Blink Dog] Dimension Door (Su)",
+      "ref": {
+        "kind": "creature",
+        "owner": "Blink Dog",
+        "ownerType": "creature",
+        "source": "Monster Manual",
+        "version": "3.5",
+        "name": "Dimension Door",
+        "lead": "a blink dog can teleport, as dimension door (caster level 8t"
+      }
+    },
+    {
+      "text": "[Blink Dog] Blink (Su)",
+      "ref": {
+        "kind": "creature",
+        "owner": "Blink Dog",
+        "ownerType": "creature",
+        "source": "Monster Manual",
+        "version": "3.5",
+        "name": "Blink",
+        "lead": "a blink dog can use blink as the spell (caster level 8th), a"
+      }
+    },
+    "Frightful Presence (Rules)",
+    {
+      "text": "[Temporal Filcher] Time Filch (Su)",
+      "ref": {
+        "kind": "creature",
+        "owner": "Temporal Filcher",
+        "ownerType": "creature",
+        "source": "Expanded Psionics Handbook",
+        "version": "3.5",
+        "name": "Time Filch",
+        "lead": "if a temporal filcher successfully grapples a large or small"
+      }
+    },
+    {
+      "text": "[Sunwyrm] Energy Form (Su)",
+      "ref": {
+        "kind": "creature",
+        "owner": "Sunwyrm",
+        "ownerType": "creature",
+        "source": "Fiend Folio",
+        "version": "3.0",
+        "name": "Energy Form",
+        "lead": "as a move action, a sunwyrm can transform its entire body in"
+      }
+    },
+    {
+      "text": "[Neh-Thalggu (Brain Collector)] Extract Brains (Sp)",
+      "ref": {
+        "kind": "creature",
+        "owner": "Neh-Thalggu (Brain Collector)",
+        "ownerType": "creature",
+        "source": "Epic Level Handbook",
+        "version": "3.0",
+        "name": "Extract Brains",
+        "lead": "once every 1d4 rounds, as a full-round action, a brain colle"
+      }
+    }
+  ],
+  "specialAbilitySections": [
+    {
+      "name": "General/Sheet-Integrated",
+      "at": 0
+    },
+    {
+      "name": "COMBAT DEFENSE",
+      "at": 27
+    },
+    {
+      "name": "COMBAT OFFENSE",
+      "at": 38
+    },
+    {
+      "name": "COMBAT MOBILITY",
+      "at": 52
+    },
+    {
+      "name": "UTILITY",
+      "at": 57
+    }
   ],
   "languages": "Undercommon, Common, Elven, Truespeak, Aquan, Infernal",
   "companions": [
@@ -1825,7 +2297,7 @@
   "rage-used": "",
   "rage-rounds": "",
   "rage-active": false,
-  "notes": "Steal Spell (Su): When you hit an opponent with a successful sneak attack, you can choose to forgo 1d6 points of sneak attack to steal a spell up to the listed level. The target loses one spell of the chosen level from memory if they prepare spells ahead of time, or one spell slot of the chosen level if they are a spontaneous caster. A spontaneous caster also loses the ability to cast the stolen spell for 1 minute. You can choose which spell to steal; otherwise, the DM determines tho stolen spell randomly. If you try to steal a spell that isn't available, the stolen spell is determined randomly from among those the target has available. After stealing a spell, you can cast it on a subsequent turn. Treat the spell as if cast by the original owner for the purpose of determining variables. You can cast the spell even if you don't have the minimum ability score to cast a spell of that level. You must supply the components of the spell as normal. You must cast a stolen spell w/in one hour of stealing it or the energy fades. Against a psionic character, you can instead steal a number of power points equal to the highest level of spell you can steal minus one, to a maximum of the target's manifester level. You can use these power points to manifest a power you already know; you must use these power points w/in one hour of gaining them, or they fade away.\n\nPlanned Progression: \nMind Flayer 1/ Unchained Chaos Monk 1 (take scorpion stance for bonus feat) ->\nMind Flayer 4/ Swashbuckler 3 ->\nMind Flayer 5/ Arcanist 1 (exploit -> discovery -> knowledge is power) ->\nMind Flayer 10/ Illithid Savant 5 ->\nMind Flayer 11/ WitW 1 ->\nPsithief 1/ WitW 2 ->\nIllithid Savant 9/ WitW 6 ->\nUlitharid 4/ WitW 10\n\nBecoming Ulitharid - +4 RHD, +2 NA, +2 Int, +4 Cha, +4 Con, +4 Str, +4 Psion, Large (No stat adjustments), 2 Longer Tentacles, 200 ft telepathy, +2 PR\n\nFeats (to get): Grapple Stuff, Practiced Manifester, Deflect Arrows -> Deft Maneuvers -> Grappling Block, consider Expanded Knowledge (Grip of Iron), consider Expanded Knowledge (Adamant Grasp), Master Spellthief, Stand Still, Robilar's Gambit\n\nFlaws: Solitary Paragon (-4 when flanking instead of normal bonus), Metal Intolerance (take 1 addn'l damage from metal weapons)\nItems (to get): Scorpion Claws (Sand, check to buy whenever seems pertinent)\nTraits: Brawler, Absent-Minded\nNeed 1 brain/month minimum, ideally at least 1/week\n\nHex Portals (Su): You can maintain up to 3 miniature portals that you can reach through (with 5-ft reach) to attack or cast spells. As a result, you threaten squares around your portals. You can form 1-3 portals w/in 20 ft of you as a full-round action, and can direct them to move up to 20 ft /rnd as a free action. Portals do not block movement, line of sight, or missile fire, and characters can occupy the same space as a portal with no adverse effect other than proximity to your touch and attacks. You can cause one or more portals to disappear as a free action, but cannot re-form them until you use a full-round action to do so. If you move more than 100 ft from a portal, that portal disappears. Opponents cannot normally attack you through a portal, nor cast a spell through a portal, but they can ready an action to cast a spell or attack. You are assumed to have 9/10 cover against such an attack or spell, granting a +10 bonus to AC and a +4 bonus on Ref saves. Hex portals can be dispelled, but you can re-form them as normal. Portals do not function or appear inside AMF. As force effects, portals cannot, themselves, be turned invisible.\nHaste (Ex): You always act as if affected by the haste spell. Additionally, you can cast two spells as a standard action, but they must be of two different casting disciplines\nFixed Shape (Ex): You cannot polymorph yourself, shapechange yourself, or be changed in shape by others.\nWisdom Damage (Su): The touch of your tentacle deals 1d4 temporary Wis damage. A creature reduced to 0 Wis falls into a deep sleep filled with nightmares and is completely helpless. If the creature is a ghost, it succumbs to your consume ghost ability\nConsume Ghost (Ex): If you reduce a ghost to 0 or less Wis with one of your touch attacks, you automatically absorb its body as if you had the swallow whole ability. A consumed ghost takes d4 points of Wis damage and d4 points of damage every round. If the ghost somehow becomes no longer helpless while it is being consumed, it can attempt to cut itself free with natural slashing weapons or a light slashing weapon by dealing 15 points of damage to your stomach (AC 10 + natural armor). You can only hold one ghost at a time.\nGhost Touch (Su): You deal damage normally against incorporeal creatures. Your natural armor bonus becomes a deflection bonus against an incorporeal opponent\n\nTo Eat: \nNice to have\neven more angels\nIllurien (x2) (CR 15, MM V p. 90)\nAvolakia (CR 10, MM II p. 28, energy drain immunity)\nWild Hunt (CR 22, MM V p. 203, total freedom, moon eye) + Hound of the Hunt (CR 18, total freedom, dimensional anchor)\nFrostwind Virago (CR 16, MM V p. 58, frostbite touch, mind freeze aura)\nGarngrath (CR 20, MM V p. 60, Dimensional shield)\nDream Larva (CR 31, ELH p. 161, worst nightmare, sending)\nBlack Ethergaunt (maybe 2, if spell immunity is still something i want) (CR 17, FF p. 66)\nArchon (MM I p. 16, at-will greater teleport, tongues)\nEarth Glider (CR 12, Und p. 85, earth glide)\nElder Brain (CR 25, LoM p. 144, manifesting, telepathic awareness)\nLaraken (CR 14, SS p. 67, absorb magic, sense magic)\nCamelopardel (CR 3, Sand p. 141, Haboob at will, Aura of Protection from Dessication)\nChillblain (CR 18, Fb p. 114, cold aura, frost touch)\nBalhannoth (MM IV, Dweomersight, Dimensional Lock, Antimagic Grapple)\nDarkweaver (Fiend Folio, Shadow Strands, Shadow Jump, Strength Damage, Shadowstuff Armor)\nSouleater (Magic of Incarnum, Soulless Aura, Consume Soul)\nShaedling (MM V, Shadow Gossamer)\nNethersight Mastiff (MM II, Wrenching Bite)\nXorn (MM, Earth Glide)\nGravorg (MM II, Reverse Gravity)\nFiendwurm (MM II, Tremorsense)\n\nIncorporeal\nNeh-Thalggu (CR 26, ELH p. 206, extract brain, dimensional travel)\nTrilloch (CR 8, MM III p. 176, immunity to magic, natural invisibility)\nSpectral Lurker (CR 17, FF p. 159, dexterity drain)\nPhane (CR 25, ELH p. 166, stasis touch, chronal blast, time leech, null time field, summon past time duplicate, time regression)\nUnbodied (CR 5, EPH p. 216, hide mind, telekinetic force)\n\nIncorporeal Undead\nDeathshrieker (CR 15, MM III p. 33, scream of the dying, death's grace, charisma drain, death rattle, despair)\nDream Vestige (x4) (CR 16, LM p. 96, desecrating aura, form consumption, dream travel, deflection aura)\nShadow of the Void (CR 26, ELH p. 214, cold aura, blightfire)\nShape of Fire (CR 26, ELH p. 215, heat aura, blazefire)\nDread Wraith (MM, Lifesense)\n\nPowers (to get): \n5th - Stygian Dominion\n6th - Mind Switch, Temporal Acceleration, Inconstant Location\n7th - Crisis of Life, Divert Teleport, Decerebrate (depends on ruling)\n8th - Psionic Dimension Lock, Psionic Mind Blank, Recall Death\n9th - Reality Revision, Microcosm, Stygian Conflagration, Timeless Body, Psychic Chirurgery, +1 (considering tap mantle for better selection; good options are creation, elements, fate, natural world, time)\n\nEpic Progression (Tentative):\nBarb 1/ Diamond Dragon 1 ->\nBlack Blood Cultist 8/ Diamond Dragon 9 ->\nDiamond Dragon 10/ ??? 1",
+  "notes": "Steal Spell (Su): When you hit an opponent with a successful sneak attack, you can choose to forgo 1d6 points of sneak attack to steal a spell up to the listed level. The target loses one spell of the chosen level from memory if they prepare spells ahead of time, or one spell slot of the chosen level if they are a spontaneous caster. A spontaneous caster also loses the ability to cast the stolen spell for 1 minute. You can choose which spell to steal; otherwise, the DM determines tho stolen spell randomly. If you try to steal a spell that isn't available, the stolen spell is determined randomly from among those the target has available. After stealing a spell, you can cast it on a subsequent turn. Treat the spell as if cast by the original owner for the purpose of determining variables. You can cast the spell even if you don't have the minimum ability score to cast a spell of that level. You must supply the components of the spell as normal. You must cast a stolen spell w/in one hour of stealing it or the energy fades. Against a psionic character, you can instead steal a number of power points equal to the highest level of spell you can steal minus one, to a maximum of the target's manifester level. You can use these power points to manifest a power you already know; you must use these power points w/in one hour of gaining them, or they fade away.\n\nPlanned Progression: \nMind Flayer 1/ Unchained Chaos Monk 1 (take scorpion stance for bonus feat) ->\nMind Flayer 4/ Swashbuckler 3 ->\nMind Flayer 5/ Arcanist 1 (exploit -> discovery -> knowledge is power) ->\nMind Flayer 10/ Illithid Savant 5 ->\nMind Flayer 11/ WitW 1 ->\nPsithief 1/ WitW 2 ->\nIllithid Savant 9/ WitW 6 ->\nUlitharid 4/ WitW 10\n\nBecoming Ulitharid - +4 RHD, +2 NA, +2 Int, +4 Cha, +4 Con, +4 Str, +4 Psion, Large (No stat adjustments), 2 Longer Tentacles, 200 ft telepathy, +2 PR\n\nFeats (to get): Grapple Stuff, Practiced Manifester, Deflect Arrows -> Deft Maneuvers -> Grappling Block, consider Expanded Knowledge (Grip of Iron), consider Expanded Knowledge (Adamant Grasp), Master Spellthief, Stand Still, Robilar's Gambit\n\nFlaws: Solitary Paragon (-4 when flanking instead of normal bonus), Metal Intolerance (take 1 addn'l damage from metal weapons)\nItems (to get): Scorpion Claws (Sand, check to buy whenever seems pertinent)\nTraits: Brawler, Absent-Minded\nNeed 1 brain/month minimum, ideally at least 1/week\n\nHex Portals (Su): You can maintain up to 3 miniature portals that you can reach through (with 5-ft reach) to attack or cast spells. As a result, you threaten squares around your portals. You can form 1-3 portals w/in 20 ft of you as a full-round action, and can direct them to move up to 20 ft /rnd as a free action. Portals do not block movement, line of sight, or missile fire, and characters can occupy the same space as a portal with no adverse effect other than proximity to your touch and attacks. You can cause one or more portals to disappear as a free action, but cannot re-form them until you use a full-round action to do so. If you move more than 100 ft from a portal, that portal disappears. Opponents cannot normally attack you through a portal, nor cast a spell through a portal, but they can ready an action to cast a spell or attack. You are assumed to have 9/10 cover against such an attack or spell, granting a +10 bonus to AC and a +4 bonus on Ref saves. Hex portals can be dispelled, but you can re-form them as normal. Portals do not function or appear inside AMF. As force effects, portals cannot, themselves, be turned invisible.\nHaste (Ex): You always act as if affected by the haste spell. Additionally, you can cast two spells as a standard action, but they must be of two different casting disciplines\nFixed Shape (Ex): You cannot polymorph yourself, shapechange yourself, or be changed in shape by others.\nWisdom Damage (Su): The touch of your tentacle deals 1d4 temporary Wis damage. A creature reduced to 0 Wis falls into a deep sleep filled with nightmares and is completely helpless. If the creature is a ghost, it succumbs to your consume ghost ability\nConsume Ghost (Ex): If you reduce a ghost to 0 or less Wis with one of your touch attacks, you automatically absorb its body as if you had the swallow whole ability. A consumed ghost takes d4 points of Wis damage and d4 points of damage every round. If the ghost somehow becomes no longer helpless while it is being consumed, it can attempt to cut itself free with natural slashing weapons or a light slashing weapon by dealing 15 points of damage to your stomach (AC 10 + natural armor). You can only hold one ghost at a time.\nGhost Touch (Su): You deal damage normally against incorporeal creatures. Your natural armor bonus becomes a deflection bonus against an incorporeal opponent\n\nTo Eat: \nNice to have\neven more angels\nIllurien (x2) (CR 15, MM V p. 90)\nAvolakia (CR 10, MM II p. 28, energy drain immunity)\nWild Hunt (CR 22, MM V p. 203, total freedom, moon eye) + Hound of the Hunt (CR 18, total freedom, dimensional anchor)\nFrostwind Virago (CR 16, MM V p. 58, frostbite touch, mind freeze aura)\nGarngrath (CR 20, MM V p. 60, Dimensional shield)\nDream Larva (CR 31, ELH p. 161, worst nightmare, sending)\nBlack Ethergaunt (maybe 2, if spell immunity is still something i want) (CR 17, FF p. 66)\nArchon (MM I p. 16, at-will greater teleport, tongues)\nEarth Glider (CR 12, Und p. 85, earth glide)\nElder Brain (CR 25, LoM p. 144, manifesting, telepathic awareness)\nLaraken (CR 14, SS p. 67, absorb magic, sense magic)\nCamelopardel (CR 3, Sand p. 141, Haboob at will, Aura of Protection from Dessication)\nChillblain (CR 18, Fb p. 114, cold aura, frost touch)\nBalhannoth (MM IV, Dweomersight, Dimensional Lock, Antimagic Grapple)\nDarkweaver (Fiend Folio, Shadow Strands, Shadow Jump, Strength Damage, Shadowstuff Armor)\nSouleater (Magic of Incarnum, Soulless Aura, Consume Soul)\nShaedling (MM V, Shadow Gossamer)\nNethersight Mastiff (MM II, Wrenching Bite)\nXorn (MM, Earth Glide)\nGravorg (MM II, Reverse Gravity)\nFiendwurm (MM II, Tremorsense)\n\nIncorporeal\nNeh-Thalggu (CR 26, ELH p. 206, dimensional travel)\nTrilloch (CR 8, MM III p. 176, immunity to magic, natural invisibility)\nSpectral Lurker (CR 17, FF p. 159, dexterity drain)\nPhane (CR 25, ELH p. 166, stasis touch, chronal blast, time leech, null time field, summon past time duplicate, time regression)\nUnbodied (CR 5, EPH p. 216, hide mind, telekinetic force)\n\nIncorporeal Undead\nDeathshrieker (CR 15, MM III p. 33, scream of the dying, death's grace, charisma drain, death rattle, despair)\nDream Vestige (x4) (CR 16, LM p. 96, desecrating aura, form consumption, dream travel, deflection aura)\nShadow of the Void (CR 26, ELH p. 214, cold aura, blightfire)\nShape of Fire (CR 26, ELH p. 215, heat aura, blazefire)\nDread Wraith (MM, Lifesense)\n\nPowers (to get): \n5th - Stygian Dominion\n6th - Mind Switch, Temporal Acceleration, Inconstant Location\n7th - Crisis of Life, Divert Teleport, Decerebrate (depends on ruling)\n8th - Psionic Dimension Lock, Psionic Mind Blank, Recall Death\n9th - Reality Revision, Microcosm, Stygian Conflagration, Timeless Body, Psychic Chirurgery, +1 (considering tap mantle for better selection; good options are creation, elements, fate, natural world, time)\n\nEpic Progression (Tentative):\nBarb 1/ Diamond Dragon 1 ->\nBlack Blood Cultist 8/ Diamond Dragon 9 ->\nDiamond Dragon 10/ ??? 1",
   "customizations": [],
   "_bloodlines": null,
   "activeConditions": [],
@@ -1889,6 +2361,12 @@
     {
       "amount": 10,
       "bypass": "Evil",
+      "stacks_with": "none",
+      "from": null
+    },
+    {
+      "amount": 10,
+      "bypass": "adamantine",
       "stacks_with": "none",
       "from": null
     }
