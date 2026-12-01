@@ -9409,6 +9409,31 @@
     }
   });
 
+  regression('RQ71: a new lookup search starts at the top; show-more keeps the place', async () => {
+    // Report rmx3z201r-9423: typing kept the old scroll position.
+    await newCharacter();
+    await rq6WithLookup(false, async (m) => {
+      const input = $('#lookup-input');
+      const results = $('#lookup-results');
+      const type = async (q) => { input.value = q; input.dispatchEvent(new Event('input', { bubbles: true })); await wait(120); };
+      await type('fire');
+      results.scrollTop = 400;
+      await wait(30);
+      expect(results.scrollTop > 0, true, 'RQ71: the list can scroll (enough results)');
+      await type('fireb');
+      expect(results.scrollTop, 0, 'RQ71: a changed query starts at the top');
+      await type('fire');
+      const more = document.getElementById('lookup-more');
+      expect(!!more, true, 'RQ71: "fire" has more than one page');
+      results.scrollTop = 300;
+      await wait(30);
+      const before = results.scrollTop;
+      more.click();
+      await wait(120);
+      expect(results.scrollTop, before, 'RQ71: show more keeps the place');
+    });
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

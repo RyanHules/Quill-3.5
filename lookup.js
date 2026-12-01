@@ -5799,7 +5799,23 @@
     return rankParsed(parseQuery(query));
   }
 
+  // A NEW search starts at the top of its results (report rmx3z201r-9423:
+  // typing kept the old scroll position, so the best matches were above the
+  // fold). New = the query or the filters changed. A re-render of the SAME
+  // search (show more, a flag toggled, the book filter re-scoring) keeps the
+  // player's place.
+  let lastSearchKey = null;
+  function searchKey(query) {
+    return `${query}\u0000${[...activeTypes].sort().join(',')}`;
+  }
   function render(query, keepLimit) {
+    const key = searchKey(query);
+    const isNewSearch = key !== lastSearchKey;
+    lastSearchKey = key;
+    try { renderResults(query, keepLimit); }
+    finally { if (isNewSearch && resultsEl) resultsEl.scrollTop = 0; }
+  }
+  function renderResults(query, keepLimit) {
     if (!keepLimit) resultLimit = MAX_RESULTS;
     if (!resultsEl) return;
     if (!DB.isLoaded()) {

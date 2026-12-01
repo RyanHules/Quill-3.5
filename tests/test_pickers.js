@@ -13720,6 +13720,17 @@ test('notifications: the toast sits above every overlay and left of the docked l
     'no inline right / z-index in showNotification: an inline right beats the docked rule');
 });
 
+test('lookup: a new search starts at the top; the same search re-rendered keeps its place', () => {
+  // Report rmx3z201r-9423.
+  const src = rq6strip(readSource('lookup.js'));
+  const body = extractFunctionBody(src, 'render') || '';
+  assert(/const isNewSearch = key !== lastSearchKey;/.test(body) && /resultsEl\.scrollTop = 0/.test(body),
+    'render() must reset the results scroll when the search key changes');
+  const key = extractFunctionBody(src, 'searchKey') || '';
+  assert(/activeTypes/.test(key),
+    'the search key covers the type filters, not just the text');
+});
+
 (async function main() {
   let db;
   try {
