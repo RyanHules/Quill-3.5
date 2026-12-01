@@ -8919,17 +8919,19 @@
     name.value = 'Evasion'; name.dispatchEvent(new Event('input', { bubbles: true }));
     pickPrinting(/^Monk 2 — /);
     $('#sap-lookup-add').click();
+    // Since round 6 (report rmx3ypa7x-j3zs) the row is the NAME only, pinned to
+    // the printing; the printing's text is behind the ⓘ.
     const rows = $$('#special-abilities-container .special-ability-entry').map(t => t.value);
-    expect(rows[0].split('\n')[0], '[Kraken] Improved Grab (Ex)', 'RQ54: the creature row names its creature');
-    expectIncludes(rows[0], 'the kraken must hit with an arm or tentacle', "RQ54: with the kraken's own text");
-    expect(rows[1].split('\n')[0], '[Monk, class feature] Evasion', 'RQ54: the class row names its class');
-    expectIncludes(rows[1], 'A monk of 2nd level', "RQ54: with the monk's own text");
-    // Each row's ⓘ opens its own printing.
-    for (const [i, want] of [[0, 'Kraken'], [1, 'Monk']]) {
+    expect(rows[0], '[Kraken] Improved Grab (Ex)', 'RQ54: the creature row names its creature, and only that');
+    expect(rows[1], '[Monk, class feature] Evasion', 'RQ54: the class row names its class');
+    // Each row's ⓘ opens its own printing, with that printing's text.
+    for (const [i, want, text] of [[0, 'Kraken', 'the kraken must hit with an arm or tentacle'],
+                                   [1, 'Monk', 'A monk of 2nd level']]) {
       const row = $$('#special-abilities-container .feat-row')[i];
       row.querySelector('.btn-feat-info').click();
       await wait(50);
       expectIncludes(row.querySelector('.feat-rules').textContent, want, `RQ54: row ${i} ⓘ reads the ${want} printing`);
+      expectIncludes(row.querySelector('.feat-rules').textContent, text, `RQ54: row ${i} ⓘ shows its own text`);
     }
     // A Rogue level-up rewrites "[Rogue N]" rows; a picked Rogue feature is not one.
     kind.value = 'feature'; kind.dispatchEvent(new Event('change', { bubbles: true }));
@@ -9432,6 +9434,197 @@
       await wait(120);
       expect(results.scrollTop, before, 'RQ71: show more keeps the place');
     });
+  });
+
+  const rq6Specials = () => $$('#special-abilities-container .special-ability-entry').map(t => t.value);
+  const rq6Row = (start) => $$('#special-abilities-container .feat-row')
+    .find(r => r.querySelector('.special-ability-entry').value.startsWith(start));
+  async function rq6Info(row) {
+    if (row.querySelector('.feat-rules')) row.querySelector('.btn-feat-info').click();
+    row.querySelector('.btn-feat-info').click();
+    await wait(40);
+    return row.querySelector('.feat-rules').textContent;
+  }
+
+  regression('RQ72: a [Creature] row resolves to that creature, not to the race\'s same-named ability', async () => {
+    // Report rmx3yln5y-n64, Ryan's own row on Quall (race Mind Flayer): the
+    // bracket was never read, and "extract" matched the race's Extract.
+    await newCharacter();
+    set('char-race', 'Mind Flayer');
+    await wait(300);
+    Feats.addSpecialAbility('[Neh-Thalggu (Brain Collector)] Extract Brains');
+    const info = await rq6Info(rq6Row('[Neh-Thalggu'));
+    expectIncludes(info, 'Neh-Thalggu (Brain Collector) creature ability', 'RQ72: the bracket\'s creature answers');
+    expectIncludes(info, 'Once every 1d4 rounds', 'RQ72: with its own Extract Brains text');
+    expect(/Mind Flayer/.test(info), false, 'RQ72: and nothing of the Mind Flayer\'s Extract');
+    // An npc owner resolves too (the picker offers 2,688 npc abilities).
+    Feats.addSpecialAbility('[Neanderthal Barbarian 1] Rage (Ex)');
+    expectIncludes(await rq6Info(rq6Row('[Neanderthal')), 'npc ability', 'RQ72: an npc\'s ability, not "class not found"');
+    // An exact name beats a longer one containing it.
+    Feats.addSpecialAbility('[Alabaster Aerial] Deflection (Ex)');
+    const defl = await rq6Info(rq6Row('[Alabaster'));
+    expect(/Heavy Deflection/.test(defl), false, 'RQ72: "Deflection" is not "Heavy Deflection"');
+    await newCharacter();
+  });
+
+  regression('RQ73: sheet-written Special Abilities rows are read-only, pinned, and keep their owners through a save', async () => {
+    // Reports rmx3ypa7x-j3zs (picker adds the name; rows read-only; force the
+    // printing) and the finding beside it: race / template rows lost their
+    // owner on every save, so a race change after a reload kept the old traits.
+    await newCharacter();
+    $('.tab[data-tab="tab-feats"]').click();
+    const kind = $('#sap-lookup-kind'), name = $('#sap-lookup'), pr = $('#sap-printing');
+    kind.value = 'creature'; kind.dispatchEvent(new Event('change', { bubbles: true }));
+    name.value = 'Regeneration'; name.dispatchEvent(new Event('input', { bubbles: true }));
+    const i = [...pr.options].findIndex(o => /^Amnizu — Fiendish Codex II$/.test(o.textContent));
+    expect(i >= 0, true, 'RQ73: Amnizu prints Regeneration in two books; the FC II one is offered');
+    pr.value = String(i); pr.dispatchEvent(new Event('change', { bubbles: true }));
+    $('#sap-lookup-add').click();
+    const row = rq6Row('[Amnizu]');
+    expect(row.querySelector('.special-ability-entry').value, '[Amnizu] Regeneration (Ex)', 'RQ73: the name only');
+    expect(row.classList.contains('sa-locked'), true, 'RQ73: read-only');
+    expect(getComputedStyle(row.querySelector('.special-ability-entry')).display, 'none', 'RQ73: no editable box');
+    expectIncludes(row.querySelector('.feat-namebox').textContent, 'Amnizu', 'RQ73: the owner shows as a tag');
+    expectIncludes(await rq6Info(row), 'Fiendish Codex II', 'RQ73: the ⓘ reads the printing picked, not the first');
+    // Elf, save, load, Dwarf: no Elf trait survives.
+    set('char-race', 'Elf');
+    await wait(300);
+    expect(rq6Row('Trance').classList.contains('sa-locked'), true, 'RQ73: a race trait row is read-only');
+    const blob = appCollect();
+    expect((blob.specialAbilities || []).some(a => a && a.fromRace && a.text === 'Trance'), true,
+      'RQ73: the race owner is saved');
+    appLoad(blob);
+    await wait(300);
+    set('char-race', 'Dwarf');
+    await wait(300);
+    expect(rq6Specials().includes('Trance'), false, 'RQ73: after a reload, a race change removes the old race\'s traits');
+    expect(rq6Specials().includes('Stonecunning'), true, 'RQ73: and adds the new one\'s');
+    expectIncludes(await rq6Info(rq6Row('[Amnizu]')), 'Fiendish Codex II', 'RQ73: the pin survived the reload');
+    // A template's rows: name only, the trait text behind the ⓘ.
+    await newCharacter();
+    TemplatePicker.apply('Lich', document.createElement('div'));
+    await wait(300);
+    const fear = rq6Row('[Lich] Fear Aura');
+    expect(!!fear, true, 'RQ73: the Lich\'s Fear Aura row');
+    expect(fear.querySelector('.special-ability-entry').value, '[Lich] Fear Aura (Su)', 'RQ73: name only');
+    expectIncludes(await rq6Info(fear), 'Lich template', 'RQ73: the ⓘ reads the template, not "Creature not found"');
+    TemplatePicker.remove('Lich');
+    await wait(150);
+    expect(rq6Specials().length, 0, 'RQ73: removing the template removes its rows');
+    await newCharacter();
+  });
+
+  regression('RQ74: a Special Abilities row has its own description (custom) or notes, saved with the character', async () => {
+    // Report rmx3yv2im-jcfv.
+    await newCharacter();
+    Feats.addSpecialAbility('Knowledge Is Power');
+    Feats.addSpecialAbility('[Paladin 2] Divine Grace');
+    const kip = rq6Row('Knowledge Is Power');
+    await rq6Info(kip);
+    kip.querySelector('.sa-desc-add').click();
+    const box = kip.querySelector('.sa-desc');
+    box.value = 'Add Int to CMB and CMD.';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    const dg = rq6Row('[Paladin 2]');
+    await rq6Info(dg);
+    expectIncludes(dg.querySelector('.sa-desc-add').textContent, 'note', 'RQ74: a resolved row offers notes');
+    dg.querySelector('.sa-desc-add').click();
+    const nb = dg.querySelector('.sa-desc');
+    nb.value = 'stacks with my cloak';
+    nb.dispatchEvent(new Event('input', { bubbles: true }));
+    const blob = appCollect();
+    appLoad(blob);
+    await wait(200);
+    const kip2 = rq6Row('Knowledge Is Power');
+    const t = await rq6Info(kip2);
+    expect(/No rules text found/.test(t), false, 'RQ74: the custom description takes the not-found note\'s place');
+    expectIncludes(kip2.querySelector('.sa-custom-badge').textContent, 'custom', 'RQ74: marked custom');
+    expect(kip2.querySelector('.sa-desc').value, 'Add Int to CMB and CMD.', 'RQ74: the description survived a save');
+    const dg2 = rq6Row('[Paladin 2]');
+    const dgt = await rq6Info(dg2);
+    expectIncludes(dgt, 'Charisma bonus', 'RQ74: a resolved row still shows its rules');
+    expect(dg2.querySelector('.sa-notes .sa-desc').value, 'stacks with my cloak', 'RQ74: and its notes under them');
+    expect(dg2.querySelector('.btn-feat-info').classList.contains('has-desc'), true, 'RQ74: the ⓘ marks a row with notes');
+    await newCharacter();
+  });
+
+  regression('RQ75: named sections in Feats and Special Abilities: saved beside the lists, ~~X~~ rows lifted, auto rows on top', async () => {
+    // Report rmx3ywr4n-jgtx; Ryan's rulings: convert "~~NAME~~" rows, and a row
+    // the sheet adds lands at the end of the unsectioned block.
+    await newCharacter();
+    const shape = (id, sel) => [...document.getElementById(id).children].map(el =>
+      el.classList.contains('list-section') ? '§' + el.querySelector('.list-section-name').value
+        : el.querySelector(sel).value.split('\n')[0]);
+    const sa = () => shape('special-abilities-container', '.special-ability-entry');
+    appLoad({ feats: ['Power Attack', '~~MELEE~~', 'Cleave'],
+      specialAbilities: ['Frightful Presence', '~~COMBAT DEFENSE~~', '[Rogue 2] Evasion', '~~UTILITY~~', 'Scent'] });
+    await wait(200);
+    expect(JSON.stringify(sa()), JSON.stringify(['Frightful Presence', '§COMBAT DEFENSE', '[Rogue 2] Evasion', '§UTILITY', 'Scent']),
+      'RQ75: ~~X~~ rows become section headers');
+    expect(JSON.stringify(shape('feats-container', '.feat-entry')), JSON.stringify(['Power Attack', '§MELEE', 'Cleave']),
+      'RQ75: in Feats too');
+    const blob = appCollect();
+    expect(JSON.stringify(blob.specialAbilities), JSON.stringify(['Frightful Presence', '[Rogue 2] Evasion', 'Scent']),
+      'RQ75: the list keeps its shape, no header rows in it');
+    expect(JSON.stringify(blob.specialAbilitySections),
+      JSON.stringify([{ name: 'COMBAT DEFENSE', at: 1 }, { name: 'UTILITY', at: 2 }]), 'RQ75: sections saved beside it');
+    appLoad(blob);
+    await wait(200);
+    expect(JSON.stringify(appCollect().specialAbilitySections), JSON.stringify(blob.specialAbilitySections),
+      'RQ75: and they round-trip');
+    set('char-race', 'Elf');
+    await wait(300);
+    const s = sa();
+    expect(s.indexOf('Trance') < s.indexOf('§COMBAT DEFENSE') && s.indexOf('Trance') > 0, true,
+      'RQ75: a race\'s rows land at the end of the unsectioned block');
+    // The picker adds into a chosen section.
+    $('.tab[data-tab="tab-feats"]').click();
+    const kind = $('#sap-lookup-kind'), name = $('#sap-lookup'), sel = $('#sap-section');
+    kind.value = 'creature'; kind.dispatchEvent(new Event('change', { bubbles: true }));
+    sel.dispatchEvent(new Event('focus'));
+    expect([...sel.options].map(o => o.value).join('|'), '|COMBAT DEFENSE|UTILITY', 'RQ75: the picker lists the sections');
+    sel.value = 'COMBAT DEFENSE';
+    name.value = 'Blink'; name.dispatchEvent(new Event('input', { bubbles: true }));
+    $('#sap-lookup-add').click();
+    const s2 = sa();
+    const blink = s2.findIndex(x => /\] Blink/.test(x));
+    expect(blink > s2.indexOf('[Rogue 2] Evasion') && blink < s2.indexOf('§UTILITY'), true,
+      'RQ75: into the end of that section');
+    // Alt+Down on a header moves the whole section below the next one.
+    const hdr = $$('#special-abilities-container .list-section')[0];
+    hdr.querySelector('.row-drag').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }));
+    const s3 = sa();
+    expect(s3.indexOf('§UTILITY') < s3.indexOf('§COMBAT DEFENSE') && s3.indexOf('[Rogue 2] Evasion') > s3.indexOf('§COMBAT DEFENSE'),
+      true, 'RQ75: a section moves with its rows');
+    // Removing a header keeps its rows.
+    const n = rq6Specials().length;
+    $$('#special-abilities-container .list-section')[1].querySelector('.btn-remove').click();
+    expect(rq6Specials().length, n, 'RQ75: removing a section keeps its rows');
+    await newCharacter();
+  });
+
+  regression('RQ77: a save from before the owner markers re-owns exactly the rows its pickers wrote', async () => {
+    // A legacy save holds race / template rows as bare strings. Re-owned on
+    // load only where the row is exactly the picker's (a bare trait name, a
+    // "[Template] …" row of an applied template); an edited one stays the
+    // player's.
+    await newCharacter();
+    appLoad({ 'char-race': 'Elf',
+      _templates: [{ name: 'Lich', source: 'Monster Manual', version: '3.5' }],
+      specialAbilities: ['Trance', 'Keen Senses: I added a note here', '[Lich] Fear Aura (Su): old inline text',
+        'My own thing'] });
+    await wait(250);
+    expect(rq6Row('Trance').classList.contains('sa-locked'), true, 'RQ77: a bare Elf trait is the race\'s again');
+    expect(rq6Row('Keen Senses').classList.contains('sa-locked'), false, 'RQ77: an edited one is left editable');
+    expect(rq6Row('[Lich]').classList.contains('sa-locked'), true, 'RQ77: an applied template\'s row is its again');
+    expect(rq6Row('My own thing').classList.contains('sa-locked'), false, 'RQ77: a typed row stays typed');
+    const blob = appCollect();
+    expect(blob.specialAbilities.some(a => a && a.text === 'Trance' && a.fromRace), true, 'RQ77: and saves its owner now');
+    set('char-race', 'Dwarf');
+    await wait(300);
+    expect(rq6Specials().includes('Trance'), false, 'RQ77: so a race change removes it');
+    expect(rq6Specials().some(t => t.startsWith('Keen Senses')), true, 'RQ77: and keeps the edited row');
+    await newCharacter();
   });
 
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {

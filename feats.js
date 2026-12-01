@@ -200,9 +200,15 @@ const Feats = (function () {
     div.appendChild(info);
     div.appendChild(prereq);
     div.appendChild(btn);
-    const target = opts.replaceRow;
-    if (target && target.parentNode) target.replaceWith(div);
-    else container.appendChild(div);
+    // Derived rows (opts.mark: data-from-bloodline / -class-feat / -soulmeld)
+    // are marked on the row and its textarea before placement.
+    for (const [attr, val] of Object.entries(opts.mark || {})) {
+      if (val == null || val === false) continue;
+      div.setAttribute(attr, String(val));
+      ta.setAttribute(attr, String(val));
+    }
+    if (opts.rowClass) div.classList.add(opts.rowClass);
+    placeRow(container, div, opts);
     refreshFeatPrereqBadge(div);
     return div;
   }
@@ -418,7 +424,118 @@ const Feats = (function () {
       .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
 
-  function addSpecialAbility(text = "", fromClass = null) {
+  // ---- Special Abilities rows: owners, pins, locked display ----------------
+  //
+  // OWNER MARKERS. A sheet module that writes a row stamps the textarea so it
+  // can update or remove ITS rows later (a level-up, a race change). Every one
+  // is SAVED, as `{text, <key>: value}` (report rmx3ypa7x-j3zs). Until
+  // 2026-12-01 only fromClass was, so a race / template / creature-race row
+  // lost its owner on reload, and a later race change left the old race's
+  // traits behind (reproduced: Elf, reload, Dwarf kept all six Elf traits).
+  // Soulmeld rows are derived and rebuilt on load, so they are never saved.
+  const SA_MARKS = {
+    fromClass: "data-from-class",
+    fromRace: "data-from-race",
+    fromTemplate: "data-from-template",
+    fromCreatureRace: "data-from-creature-race",
+  };
+  const SA_DERIVED = "data-from-soulmeld";
+
+  // A PIN names the exact printing a picker added: { kind, owner, ownerType,
+  // source, name } (kind: creature | feature | trick | template |
+  // race-optional). The ⓘ reads that printing first, so "[Neh-Thalggu (Brain
+  // Collector)] Extract Brains" can never resolve to the Mind Flayer race's
+  // Extract (report rmx3yln5y-n64). Name + source, never an entry id (ids
+  // renumber on every DB rebuild, save-stability #7). Saved as `ref`.
+  function readRef(ta) {
+    if (!ta || !ta.dataset.ref) return null;
+    try { const r = JSON.parse(ta.dataset.ref); return r && typeof r === "object" ? r : null; }
+    catch (e) { return null; }
+  }
+
+  // A row the sheet wrote is READ-ONLY, like a structured feat (Ryan's ruling,
+  // 2026-12-01: every sheet-written row): its text shows as a name + source
+  // tag, the rules live behind the ⓘ, and the canonical textarea stays in the
+  // row, hidden, so every module that reads `.special-ability-entry` keeps
+  // working. A row the player typed stays an editable textarea.
+  function isLockedAbility(ta) {
+    if (!ta) return false;
+    if (readRef(ta) || ta.hasAttribute(SA_DERIVED)) return true;
+    return Object.values(SA_MARKS).some(a => ta.hasAttribute(a));
+  }
+
+  // "[Owner] Name" -> { name, tag: Owner }. A row without a bracket takes its
+  // tag from its owner marker.
+  function lockedLabel(ta) {
+    const first = String(ta.value || "").split(/\r?\n/)[0].trim();
+    const m = first.match(/^\[([^\]]+)\]\s*(.+)$/);
+    if (m) return { name: m[2].trim(), tag: m[1].trim() };
+    const ref = readRef(ta);
+    let tag = "";
+    if (ref && ref.owner) tag = ref.owner;
+    else if (ta.hasAttribute("data-from-template")) tag = ta.getAttribute("data-from-template");
+    else if (ta.hasAttribute("data-from-race") || ta.hasAttribute("data-from-creature-race")) {
+      tag = (($("#char-race") && $("#char-race").value) || "race").trim();
+    }
+    return { name: first, tag };
+  }
+
+  // Build (or rebuild) a row's locked name box from its textarea. Called when
+  // the row is made and whenever its owner rewrites the text in place.
+  function renderAbilityLock(row) {
+    const ta = row.querySelector(".special-ability-entry");
+    if (!ta) return;
+    const locked = isLockedAbility(ta);
+    row.classList.toggle("feat-structured", locked);
+    row.classList.toggle("sa-locked", locked);
+    let box = row.querySelector(":scope > .feat-namebox");
+    if (!locked) {
+      if (box) box.remove();
+      ta.style.display = "";
+      return;
+    }
+    ta.style.display = "none";
+    if (!box) {
+      box = document.createElement("div");
+      box.className = "feat-namebox";
+      ta.after(box);
+    }
+    let { name, tag } = lockedLabel(ta);
+    const pin = readRef(ta);
+    if (pin && pin.kind === "trick" && !tag) tag = "skill trick";
+    if (pin && pin.kind === "race-optional" && tag) tag = `${tag}, optional`;
+    box.textContent = "";
+    const nameEl = document.createElement("span");
+    nameEl.className = "feat-name-display";
+    nameEl.textContent = name;
+    box.appendChild(nameEl);
+    if (tag) {
+      const t = document.createElement("span");
+      t.className = "feat-source-tag";
+      t.textContent = tag;
+      const ref = readRef(ta);
+      if (ref && ref.source) t.title = ref.source;
+      box.appendChild(t);
+    }
+  }
+
+  // The owner of a row rewrites its text (class-picker on a level-up). Keeps
+  // the locked box, the ⓘ and the size in step with the new text.
+  // Also re-reads the owner markers, so a caller that stamps one on an
+  // existing row (class-picker claiming a legacy "[Rogue 3] …" row) calls this
+  // after stamping, with the text unchanged.
+  function setSpecialAbilityText(row, text) {
+    const ta = row && row.querySelector(".special-ability-entry");
+    if (!ta) return;
+    if (ta.value !== text) {
+      ta.value = text;
+      collapseAbilityRules(row);
+      if (typeof window.autoExpand === "function") window.autoExpand(ta);
+    }
+    renderAbilityLock(row);
+  }
+
+  function addSpecialAbility(text = "", fromClass = null, opts = {}) {
     const container = $("#special-abilities-container");
     wireReorder(container);
     const div = document.createElement("div");
@@ -434,6 +551,16 @@ const Feats = (function () {
     // lose the tag and the next class apply re-adds the whole cumulative set
     // on top (the "applying a class re-adds all features" duplication bug).
     if (fromClass) ta.dataset.fromClass = String(fromClass);
+    // Every other owner marker comes in through opts.mark ({attribute: value}),
+    // stamped BEFORE the row is laid out, so it renders locked from the start.
+    for (const [attr, val] of Object.entries(opts.mark || {})) {
+      if (val == null || val === false) continue;
+      ta.setAttribute(attr, String(val));
+      // A derived soulmeld row is marked on the row too (isDerivedRow).
+      if (attr === SA_DERIVED) div.setAttribute(attr, String(val));
+    }
+    if (opts.ref) ta.dataset.ref = JSON.stringify(opts.ref);
+    if (opts.desc) ta.dataset.desc = String(opts.desc);
     // ⓘ button toggles a collapsible panel below the row showing the
     // class-feature's full rules text from the DB. Class-picker stamps
     // entries as `[ClassName Level] AbilityName` — we parse that prefix
@@ -455,7 +582,207 @@ const Feats = (function () {
     div.appendChild(ta);
     div.appendChild(info);
     div.appendChild(btn);
-    container.appendChild(div);
+    renderAbilityLock(div);
+    refreshDescMark(div);
+    placeRow(container, div, opts);
+    return div;
+  }
+
+  // ---- Where a new row goes (sections, report rmx3ywr4n-jgtx) -------------
+  //
+  // Ryan's ruling (2026-12-01): a row the sheet adds on its own (a class
+  // level-up, a race, a derived bonus feat, a picker with no section chosen)
+  // lands at the end of the UNSECTIONED block at the top, just before the
+  // first section header. `opts.section` puts it at the end of that section.
+  // A loaded row and a blank "+ Add" row go to the end of the list
+  // (`opts.atEnd`). Callers use the row this returns: "the last .feat-row" is
+  // no longer the new one once a list has sections.
+  function isSectionHeader(el) {
+    return !!el && el.classList && el.classList.contains("list-section");
+  }
+  function sectionNameOf(h) {
+    const i = h && h.querySelector(".list-section-name");
+    return i ? String(i.value || "").trim() : "";
+  }
+  // ---- Named sections (report rmx3ywr4n-jgtx) ------------------------------
+  //
+  // A section is a HEADER ROW in the list (.list-section: drag handle, name,
+  // X); the rows below it, up to the next header, are in it. Rows above the
+  // first header are unsectioned. Saved BESIDE the lists, as
+  // `featSections` / `specialAbilitySections`: [{name, at}], `at` = how many
+  // of the list's saved (non-blank) rows come before the header. So `feats`
+  // and `specialAbilities` keep their shapes for every other reader.
+  // Dragging a header moves its whole section; removing one keeps its rows
+  // (they join the section above). A row that is exactly "~~NAME~~" (Quall's
+  // hand-made headers) becomes a section on load (Ryan's ruling, 2026-12-01).
+  const SECTION_KEYS = { "feats-container": "featSections",
+    "special-abilities-container": "specialAbilitySections" };
+  const TILDE_SECTION = /^\s*~~\s*([^\s~][^\n]*?)\s*~~\s*$/;
+  function sectionsChanged(container) {
+    document.dispatchEvent(new CustomEvent("feat-sections-changed",
+      { detail: { list: container && container.id } }));
+  }
+  function makeSectionHeader(container, name) {
+    const h = document.createElement("div");
+    h.className = "list-section";
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "list-section-name";
+    input.value = name || "";
+    input.placeholder = "Section name";
+    input.setAttribute("aria-label", "Section name");
+    input.addEventListener("input", () => sectionsChanged(container));
+    const rm = document.createElement("button");
+    rm.type = "button";
+    rm.className = "btn-remove";
+    rm.textContent = "X";
+    rm.title = "Remove this section header (its rows stay, under the section above)";
+    rm.addEventListener("click", () => { h.remove(); sectionsChanged(container); });
+    h.append(makeDragHandle(), input, rm);
+    return h;
+  }
+  // "+ Add Section": a new header at the end of the list, name ready to type.
+  function addSection(listId, name = "", opts = {}) {
+    const container = document.getElementById(listId);
+    if (!container) return null;
+    wireReorder(container);
+    const h = makeSectionHeader(container, name);
+    container.appendChild(h);
+    sectionsChanged(container);
+    if (opts.focus) h.querySelector(".list-section-name").focus();
+    return h;
+  }
+  function sectionNames(listId) {
+    const container = document.getElementById(listId);
+    if (!container) return [];
+    return [...container.children].filter(isSectionHeader).map(sectionNameOf).filter(Boolean);
+  }
+  // A picker's "Section" <select>: (no section) + this list's named sections,
+  // keeping the current choice while it still exists.
+  function fillSectionSelect(select, listId) {
+    if (!select) return;
+    const keep = select.value;
+    const names = sectionNames(listId);
+    select.textContent = "";
+    const none = document.createElement("option");
+    none.value = "";
+    none.textContent = names.length ? "(no section)" : "(no sections yet)";
+    select.appendChild(none);
+    for (const n of names) {
+      const o = document.createElement("option");
+      o.value = n;
+      o.textContent = n;
+      select.appendChild(o);
+    }
+    select.value = names.includes(keep) ? keep : "";
+    select.disabled = !names.length;
+  }
+  // [{name, at}] for the list, counting only the rows `isSaved` says the
+  // collector writes (and loadData rebuilds).
+  function collectSections(container, isSaved) {
+    const out = [];
+    let n = 0;
+    for (const el of container.children) {
+      if (isSectionHeader(el)) out.push({ name: sectionNameOf(el), at: n });
+      else if (el.classList.contains("feat-row") && isSaved(el)) n++;
+    }
+    return out;
+  }
+  // Put saved headers back among the loaded rows (all rows are loaded first).
+  function restoreSections(container, sections) {
+    if (!Array.isArray(sections) || !sections.length) return;
+    const rows = [...container.children].filter(el => el.classList.contains("feat-row"));
+    const list = sections
+      .filter(s => s && typeof s === "object")
+      .map((s, i) => ({ name: String(s.name || ""), at: Number.isFinite(+s.at) ? +s.at : rows.length, i }))
+      .sort((a, b) => a.at - b.at || a.i - b.i);
+    for (const s of list) {
+      container.insertBefore(makeSectionHeader(container, s.name), rows[s.at] || null);
+    }
+  }
+  // Pull "~~NAME~~" rows out of a list being loaded, as sections. Only a row
+  // whose WHOLE text is that shape; returns the remaining rows and the
+  // sections found, `at` counted among the remaining rows.
+  function liftTildeSections(entries, textOf) {
+    const rows = [];
+    const sections = [];
+    const lifted = [];     // original positions of the lifted rows
+    entries.forEach((e, i) => {
+      const m = String(textOf(e) || "").match(TILDE_SECTION);
+      if (m && (typeof e === "string" || !e.fromClass)) {
+        sections.push({ name: m[1].trim(), at: rows.length });
+        lifted.push(i);
+      } else rows.push(e);
+    });
+    return { rows, sections, lifted };
+  }
+  // Saved sections plus lifted ones. A saved `at` counted the lifted rows as
+  // rows, so it moves back by the lifted rows before it.
+  function mergedSections(saved, lift) {
+    const own = (Array.isArray(saved) ? saved : []).filter(s => s && typeof s === "object")
+      .map(s => ({ name: s.name, at: (+s.at || 0) - lift.lifted.filter(p => p < (+s.at || 0)).length }));
+    return own.concat(lift.sections);
+  }
+  // A save from before 2026-12-01 holds a picker's rows as bare strings (only
+  // fromClass was saved), so they load unowned: a race change can't remove
+  // them and they stay editable. Re-own a bare row on load where it is EXACTLY
+  // what that picker writes, the way class-picker re-claims its "[Class N] …"
+  // rows: "[Template] …" / "[Template, from …] …" for a template the save
+  // still has applied, and a row that is NOTHING BUT a trait name of the race
+  // in #char-race (Character loads before Feats). Not the older "Name:
+  // description" rows: locking hides a row's own text, and a player may have
+  // edited it. Each save heals the next time it is saved; nothing rewrites
+  // the files. With the DB not loaded yet the race half finds no names and
+  // leaves rows as they were.
+  function legacyOwnerFinder(data) {
+    const tpls = (data && Array.isArray(data._templates) ? data._templates : [])
+      .map(t => t && t.name).filter(Boolean);
+    let traits = null;
+    const traitNames = () => {
+      if (!traits) {
+        let names = [];
+        try { names = (window.RacePicker && RacePicker.traitRowNames) ? RacePicker.traitRowNames() : []; }
+        catch (e) { names = []; }
+        traits = new Set(names.map(n => n.trim().toLowerCase()));
+      }
+      return traits;
+    };
+    return (text) => {
+      const first = String(text || "").split(/\r?\n/)[0];
+      for (const n of tpls) {
+        if (first.startsWith(`[${n}] `) || first.startsWith(`[${n}, from `)) return { "data-from-template": n };
+      }
+      if (first.startsWith("[") || /\n/.test(String(text))) return null;
+      const name = first.trim().toLowerCase();
+      return name && traitNames().has(name) ? { "data-from-race": "1" } : null;
+    };
+  }
+
+  function isSavedFeatRow(row) {
+    const ta = row.querySelector(".feat-entry");
+    if (!ta || !String(ta.value || "").trim()) return false;
+    return !(ta.dataset.fromBloodline === "1" || ta.dataset.fromClassFeat === "1"
+      || ta.dataset.fromSoulmeld === "1");
+  }
+  function isSavedAbilityRow(row) {
+    const ta = row.querySelector(".special-ability-entry");
+    return !!ta && ta.dataset.fromSoulmeld !== "1" && !!String(ta.value || "").trim();
+  }
+
+  function placeRow(container, row, opts = {}) {
+    const target = opts.replaceRow;
+    if (target && target.parentNode === container) { target.replaceWith(row); return; }
+    if (opts.atEnd) { container.appendChild(row); return; }
+    const headers = [...container.children].filter(isSectionHeader);
+    if (opts.section) {
+      const want = String(opts.section).trim().toLowerCase();
+      const h = headers.find(x => sectionNameOf(x).toLowerCase() === want);
+      if (h) {
+        container.insertBefore(row, headers[headers.indexOf(h) + 1] || null);
+        return;
+      }
+    }
+    container.insertBefore(row, headers[0] || null);
   }
 
   // ---- Reordering (report rmwvb64xt-b2gd; Ryan, 2026-11-26: a drag handle) ----
@@ -485,13 +812,33 @@ const Feats = (function () {
     if (!container || container.dataset.reorderWired) return;
     container.dataset.reorderWired = "1";
     let dragging = null;
-    const rowsOf = () => [...container.children].filter(r => r.classList.contains("feat-row"));
+    // Rows and section headers both move. A HEADER carries its section: the
+    // rows under it, up to the next header, move with it, and it lands only
+    // in front of another header or at the end (between two rows it would
+    // split someone else's section).
+    const rowsOf = () => [...container.children].filter(r =>
+      r.classList.contains("feat-row") || isSectionHeader(r));
+    const blockOf = (el) => {
+      if (!isSectionHeader(el)) return [el];
+      const out = [el];
+      let n = el.nextElementSibling;
+      while (n && !isSectionHeader(n)) { out.push(n); n = n.nextElementSibling; }
+      return out;
+    };
     const clearMarks = () => container.querySelectorAll(".drop-before, .drop-after")
       .forEach(r => r.classList.remove("drop-before", "drop-after"));
     // The row the dragged one goes in front of: the first whose middle is
     // below the pointer. None means the end of the list.
-    const targetFor = (y) => rowsOf().find(r => r !== dragging
-      && y < r.getBoundingClientRect().top + r.getBoundingClientRect().height / 2) || null;
+    const targetFor = (y) => {
+      const moving = dragging ? blockOf(dragging) : [];
+      const pool = rowsOf().filter(r => !moving.includes(r)
+        && (!isSectionHeader(dragging) || isSectionHeader(r)));
+      return pool.find(r => y < r.getBoundingClientRect().top
+        + r.getBoundingClientRect().height / 2) || null;
+    };
+    const moveBlock = (el, before) => {
+      for (const r of blockOf(el)) container.insertBefore(r, before);
+    };
     const moved = () => document.dispatchEvent(
       new CustomEvent("feats-reordered", { detail: { list: container.id } }));
     const finish = () => {
@@ -502,7 +849,7 @@ const Feats = (function () {
     container.addEventListener("dragstart", (e) => {
       const h = e.target.closest && e.target.closest(".row-drag");
       if (!h) return;
-      const row = h.closest(".feat-row");
+      const row = h.closest(".feat-row, .list-section");
       if (!row || isDerivedRow(row)) { e.preventDefault(); return; }
       dragging = row;
       row.classList.add("row-dragging");
@@ -527,17 +874,32 @@ const Feats = (function () {
     container.addEventListener("drop", (e) => {
       if (!dragging) return;
       e.preventDefault();
-      container.insertBefore(dragging, targetFor(e.clientY));
+      moveBlock(dragging, targetFor(e.clientY));
+      const wasHeader = isSectionHeader(dragging);
       finish();
       moved();
+      if (wasHeader) sectionsChanged(container);
     });
     container.addEventListener("dragend", finish);
     container.addEventListener("keydown", (e) => {
       const h = e.target.closest && e.target.closest(".row-drag");
       if (!h || !e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
-      const row = h.closest(".feat-row");
+      const row = h.closest(".feat-row, .list-section");
       if (!row || isDerivedRow(row)) return;
       e.preventDefault();
+      if (isSectionHeader(row)) {
+        // A section swaps with the section above / below it.
+        const headers = [...container.children].filter(isSectionHeader);
+        const i = headers.indexOf(row);
+        if (e.key === "ArrowUp" && i > 0) moveBlock(row, headers[i - 1]);
+        else if (e.key === "ArrowDown" && i < headers.length - 1) {
+          moveBlock(row, headers[i + 2] || null);
+        }
+        h.focus();
+        moved();
+        sectionsChanged(container);
+        return;
+      }
       if (e.key === "ArrowUp") {
         const prev = row.previousElementSibling;
         if (prev) container.insertBefore(row, prev);
@@ -565,9 +927,13 @@ const Feats = (function () {
       panel.innerHTML = '<i style="opacity:.7">Type an ability first.</i>';
     } else if (!(window.DB && DB.isLoaded())) {
       panel.innerHTML = '<i style="opacity:.7">Database not loaded — rules text unavailable.</i>';
+      if (hasDesc(ta)) appendAbilityDesc(panel, row, ta, false);
     } else {
-      const rendered = renderAbilityRules(text);
-      panel.innerHTML = rendered.html;
+      const rendered = renderAbilityRules(text, readRef(ta));
+      const resolved = rendered.resolved !== false;
+      // A row the DB doesn't know, with the player's own description: that
+      // description IS its rules text, so it takes the not-found note's place.
+      panel.innerHTML = (!resolved && hasDesc(ta)) ? "" : rendered.html;
       // Tack on the errata badge when the lookup resolved to a real,
       // self-contained entry (skill tricks). Class features / racial
       // traits live inside their parent class/race blob, whose errata
@@ -576,10 +942,77 @@ const Feats = (function () {
       if (rendered.entryId && window.ErrataBadge) {
         ErrataBadge.attach(panel, rendered.entryId);
       }
+      appendAbilityDesc(panel, row, ta, resolved);
     }
     row.appendChild(panel);
     btn.setAttribute("aria-expanded", "true");
     btn.classList.add("active");
+  }
+
+  // ---- The row's own text in its ⓘ (report rmx3yv2im-jcfv) ----------------
+  //
+  // Ryan's ruling (2026-12-01): ONE editable box per row, kept on the row's
+  // textarea as data-desc and saved as `desc`. A row with no DB match shows it
+  // as its CUSTOM DESCRIPTION, laid out like rules text and marked custom; a
+  // row that resolves shows it as NOTES under the rules. Empty, it is a
+  // "+ Add description" / "+ Add note" button. Rows typed with their text
+  // inline (27 in 9 saves) are left exactly as they are.
+  function hasDesc(ta) {
+    return !!(ta && ta.dataset.desc && ta.dataset.desc.trim());
+  }
+  function refreshDescMark(row) {
+    const ta = row.querySelector(".special-ability-entry");
+    const btn = row.querySelector(".btn-feat-info");
+    if (btn) {
+      btn.classList.toggle("has-desc", hasDesc(ta));
+      btn.title = hasDesc(ta) ? "Show rules text and your description / notes" : "Show rules text";
+    }
+  }
+  function appendAbilityDesc(panel, row, ta, resolved) {
+    const wrap = document.createElement("div");
+    wrap.className = "sa-desc-wrap " + (resolved ? "sa-notes" : "sa-custom");
+    const open = (focus) => {
+      wrap.textContent = "";
+      const head = document.createElement("div");
+      head.className = "sa-desc-head";
+      if (resolved) {
+        head.textContent = "Notes";
+      } else {
+        const b = document.createElement("b");
+        b.textContent = lockedLabel(ta).name || String(ta.value || "").split(/\r?\n/)[0];
+        const badge = document.createElement("span");
+        badge.className = "sa-custom-badge";
+        badge.textContent = "custom";
+        badge.title = "Your description: saved with the character, not in the database";
+        head.append(b, " ", badge);
+      }
+      const box = document.createElement("textarea");
+      box.className = "sa-desc";
+      box.rows = 2;
+      box.value = ta.dataset.desc || "";
+      box.placeholder = resolved
+        ? "Your notes on this ability (saved with the character)"
+        : "Describe this ability (saved with the character; not in the database)";
+      box.setAttribute("aria-label", resolved ? "Notes" : "Custom description");
+      box.addEventListener("input", () => {
+        if (box.value.trim()) ta.dataset.desc = box.value;
+        else delete ta.dataset.desc;
+        refreshDescMark(row);
+      });
+      wrap.append(head, box);
+      if (typeof window.autoExpand === "function") requestAnimationFrame(() => window.autoExpand(box));
+      if (focus) box.focus();
+    };
+    if (hasDesc(ta)) open(false);
+    else {
+      const add = document.createElement("button");
+      add.type = "button";
+      add.className = "sa-desc-add";
+      add.textContent = resolved ? "+ Add note" : "+ Add description";
+      add.addEventListener("click", () => open(true));
+      wrap.appendChild(add);
+    }
+    panel.appendChild(wrap);
   }
 
   function collapseAbilityRules(row) {
@@ -637,65 +1070,195 @@ const Feats = (function () {
   // race trait wins on overlapping ability names — acceptable, since the
   // text is near-identical and non-overlapping creature abilities still
   // resolve via the creature resolver.
-  function renderAbilityRules(text) {
-    // 1. Class-prefixed class feature.
+  //
+  // Every renderer returns { html, entryId, resolved }: `resolved: false`
+  // marks a "not found" answer, which the ⓘ follows with the row's own custom
+  // description box (report rmx3yv2im-jcfv), and which a PINNED lookup treats
+  // as a miss so the unpinned chain gets its turn.
+  function renderAbilityRules(text, ref) {
+    // 0. A pinned printing (special-ability picker, template, optional racial
+    //    feature): exactly that printing, never a same-named lookalike.
+    if (ref) {
+      const pinned = renderPinnedRules(ref);
+      if (pinned && pinned.resolved !== false) return pinned;
+    }
+    const first = String(text || "").split(/\r?\n/)[0];
+    // 1. Class-prefixed class feature, of a class the DB has. A creature whose
+    //    own name ends in a number ("[Neanderthal Barbarian 1] Rage") is not
+    //    one; it goes to the bracket resolver below.
     const parsed = parseAbilityPrefix(text);
-    if (parsed) return renderClassFeatureRules(parsed);
-    // 2. Racial trait — scoped to the character's current race so a
-    //    trait name can't false-match a same-named entry elsewhere.
-    const racial = renderRacialTraitRules(text);
-    if (racial) return racial;
-    // 3. Creature-as-race ability (creature name in #char-race).
-    const creature = renderCreatureAbilityRules(text);
-    if (creature) return creature;
-    // 4. Skill trick (a real, self-contained `entry` row).
-    const trick = renderSkillTrickRules(text);
-    if (trick) return trick;
-    // 4b. A class feature the special-ability picker added: `[Rogue, class
-    //     feature] Evasion (Ex)`, its source on the last line ("— Player's
-    //     Handbook"). No level, so class-picker's own "[Rogue 3]" rows never
-    //     claim it (report rmwvb6vkn-hs0e).
-    const picked = String(text || "").split(/\r?\n/)[0]
-      .match(/^\[([^\]]+?), class feature\]\s*(.+)$/);
+    if (parsed && classExists(parsed.className)) return renderClassFeatureRules(parsed);
+    // 2. A class feature the special-ability picker added: `[Rogue, class
+    //    feature] Evasion (Ex)`. No level, so class-picker's own "[Rogue 3]"
+    //    rows never claim it (report rmwvb6vkn-hs0e). Rows from before
+    //    2026-12-01 carry their source on the last line ("— Player's
+    //    Handbook"); newer ones carry a pin instead.
+    const picked = first.match(/^\[([^\]]+?), class feature\]\s*(.+)$/);
     if (picked) {
       const src = (String(text).match(/\n—\s*([^\n]+)\s*$/) || [])[1] || null;
       return renderClassFeatureRules({ className: picked[1].trim(),
         abilityName: picked[2].replace(/\s*\((?:Ex|Su|Sp|Ps|Psi)\)\s*$/i, "").trim(), source: src });
     }
-    // 5. An ability BORROWED from a named creature: `[Umber Hulk] Confusing
-    //    Gaze`. Same bracket idiom the class-picker stamps, minus the level —
-    //    an Illithid Savant's devoured abilities, a polymorph's, a DM's
-    //    grant. Runs after the race-scoped resolvers so a race that is also a
-    //    creature keeps its own text.
-    const borrowed = renderBorrowedCreatureRules(text);
-    if (borrowed) return borrowed;
-    // 6. A named RULE: "Tremorsense 60 ft." is the Tremorsense rule, and a
+    // 3. `[Owner] Ability`: the bracket names whose ability it is (a creature
+    //    or npc, a template, a race). Resolved against THAT owner, and against
+    //    the character's race only when the bracket IS the race. Report
+    //    rmx3yln5y-n64: with race Mind Flayer, "[Neh-Thalggu (Brain
+    //    Collector)] Extract Brains" substring-matched the race's own Extract,
+    //    because the race-scoped resolvers ran first on the whole line.
+    const br = first.match(/^\[([^\]]+?)\]\s*(.+)$/);
+    if (br && br[1].trim() && br[2].trim()) {
+      return renderBracketedRules(br[1].trim(), br[2].trim());
+    }
+    // 4. Racial trait — scoped to the character's current race so a
+    //    trait name can't false-match a same-named entry elsewhere.
+    const racial = renderRacialTraitRules(text);
+    if (racial) return racial;
+    // 5. Creature-as-race ability (creature name in #char-race).
+    const creature = renderCreatureAbilityRules(text);
+    if (creature) return creature;
+    // 6. Skill trick (a real, self-contained `entry` row).
+    const trick = renderSkillTrickRules(text);
+    if (trick) return trick;
+    // 7. A named RULE: "Tremorsense 60 ft." is the Tremorsense rule, and a
     //    special quality copied out of a stat block is usually one of the
     //    ~50 MM/DMG glossary rules.
     const rule = renderRuleAbilityRules(text);
     if (rule) return rule;
-    // 7. Fallback for custom / homebrew abilities with no DB match.
+    // 8. Fallback for custom / homebrew abilities with no DB match.
     return {
       html: '<i style="opacity:.7">No rules text found in database — this ' +
         'looks like a custom or homebrew ability. (Class features, racial ' +
         'traits, creature abilities, skill tricks, glossary rules, and ' +
         '<b>[Creature] Ability</b> all resolve automatically.)</i>',
       entryId: null,
+      resolved: false,
     };
   }
 
-  // `[Umber Hulk] Confusing Gaze` → that creature's own special ability.
+  function classExists(name) {
+    return !!DB.queryOne(
+      "SELECT 1 AS ok FROM entry WHERE type IN ('class','prc') AND name = ? LIMIT 1", [name]);
+  }
+
+  // The character's race as typed, less an edition suffix.
+  function currentRaceName() {
+    const raceInput = document.getElementById("char-race");
+    return (raceInput && raceInput.value || "").trim()
+      .replace(/\s*\(3\.0\)\s*$/, "")
+      .replace(/\s*\(3\.5\)\s*$/, "");
+  }
+
+  // `[Owner] Ability` → that owner's own ability. An Illithid Savant's
+  // devoured abilities, a polymorph's, a template's trait, a DM's grant.
   // Deliberately NOT the same parse as parseAbilityPrefix: that one requires
   // a level (`[Wizard 5] Bonus feat`) because a class feature is always
-  // acquired at one. A creature grant has no level.
-  function renderBorrowedCreatureRules(text) {
-    const m = String(text || "").split(/\r?\n/)[0]
-      .match(/^\[([^\]]+?)\]\s*(.+)$/);
-    if (!m) return null;
-    const creature = m[1].trim();
-    const ability = m[2].trim();
-    if (!creature || !ability) return null;
-    return renderCreatureAbilityRules(ability, { creature, explicit: true });
+  // acquired at one. A template row may say whose parent the trait came from:
+  // `[Half-Fiend, from Fiendish] …`.
+  function renderBracketedRules(owner, ability) {
+    const ownerName = owner.replace(/,\s*from\s+.+$/i, "").trim();
+    const race = currentRaceName();
+    // a. The character's own race: the race-scoped resolvers, on the ability.
+    if (race && race.toLowerCase() === ownerName.toLowerCase()) {
+      const own = renderRacialTraitRules(ability) || renderCreatureAbilityRules(ability);
+      if (own) return own;
+    }
+    // b. A template's trait.
+    const label = ability.split(/:\s/)[0].trim();
+    const tpl = renderTemplateTraitRules({ owner: ownerName, name: label });
+    if (tpl) return tpl;
+    // c. Another race's trait or optional feature.
+    const raceTrait = renderRacialTraitRules(ability, { race: ownerName });
+    if (raceTrait) return raceTrait;
+    // d. A creature's or npc's ability (says what failed: the player named it).
+    return renderCreatureAbilityRules(ability, { creature: ownerName, explicit: true });
+  }
+
+  // ---- Pinned printings ----------------------------------------------------
+  function renderPinnedRules(ref) {
+    if (!ref || !ref.kind || !ref.name) return null;
+    switch (ref.kind) {
+      case "creature": return renderPinnedCreatureRules(ref);
+      case "feature":
+        return renderClassFeatureRules({ className: ref.owner, abilityName: ref.name,
+          source: ref.source || null, level: ref.level != null ? ref.level : null });
+      case "trick": return renderSkillTrickRules(ref.name, { source: ref.source || null });
+      case "template": return renderTemplateTraitRules(ref);
+      case "race-optional":
+        return renderRacialTraitRules(ref.name, { race: ref.owner, source: ref.source || null,
+          optionalOnly: true });
+      default: return null;
+    }
+  }
+
+  // One creature's or npc's printing of one ability: the owner by name and
+  // type, its book preferred, the ability by its name with the (Ex)/(Su) set
+  // aside. That printing's own text, not a longer one from elsewhere.
+  function renderPinnedCreatureRules(ref) {
+    const type = ref.ownerType === "npc" ? "npc" : "creature";
+    const rows = DB.query(
+      "SELECT name, type, source, version, json_extract(data, '$.special_abilities') AS sa " +
+      "FROM entry WHERE type = ? AND name = ? " +
+      "ORDER BY CASE WHEN source = ? THEN 0 ELSE 1 END, " +
+      "  CASE version WHEN '3.5' THEN 0 ELSE 1 END", [type, ref.owner, ref.source || ""]) || [];
+    const want = normAbility(ref.name);
+    const raw = String(ref.name).trim().toLowerCase();
+    const leadOf = (x) => String(x.description || "").replace(/\s+/g, " ").trim().toLowerCase();
+    for (const row of rows) {
+      let list = [];
+      try { list = JSON.parse(row.sa || "[]") || []; } catch (e) { list = []; }
+      if (!Array.isArray(list)) continue;
+      // The printed name exactly (parentheticals count: "Spell-Like Abilities
+      // (Belial)" is not "(Fierna)"), else the name with them set aside. Among
+      // same-named abilities, the one whose text the pin starts with.
+      let cands = list.filter(x => x && x.name && String(x.name).trim().toLowerCase() === raw);
+      if (!cands.length) cands = list.filter(x => x && x.name && normAbility(x.name) === want);
+      if (!cands.length) continue;
+      const a = (ref.lead && cands.find(x => leadOf(x).startsWith(ref.lead))) || cands[0];
+      const kind = (a.kind || "").trim();
+      const verBadge = (window.VersionBadge ? VersionBadge.html(row.version) : "");
+      const bits = [`<b>${escapeHtml(a.name)}</b>` +
+        (kind ? ` <span style="opacity:.7">[${escapeHtml(kind)}]</span>` : "") + verBadge +
+        ` <span style="opacity:.7">(${escapeHtml(row.name)} ${row.type} ability` +
+        (row.source ? ` — ${escapeHtml(row.source)}` : "") + `)</span>`];
+      if (a.description && String(a.description).trim()) {
+        bits.push(window.RichText
+          ? RichText.formatFeatureText(String(a.description), { collapseAt: Infinity })
+          : escapeHtml(a.description));
+      } else {
+        bits.push('<i style="opacity:.6">This printing has no text of its own.</i>');
+      }
+      return { html: bits.join("<br>"), entryId: null, resolved: true };
+    }
+    return null;
+  }
+
+  // A template's trait, from the template itself (TemplatePicker.traitsOf):
+  // the pin's printing when there is one, else the template by name. Null
+  // when the owner is no template, so the caller tries the next kind.
+  function renderTemplateTraitRules(ref) {
+    if (!ref || !ref.owner || !window.TemplatePicker || !TemplatePicker.traitsOf) return null;
+    const t = TemplatePicker.traitsOf(ref);
+    if (!t) return null;
+    const want = normAbility(ref.name);
+    const trait = (t.traits || []).find(x => x && normAbility(x.name) === want);
+    const verBadge = (window.VersionBadge ? VersionBadge.html(t.version) : "");
+    if (!trait) {
+      return {
+        html: `<i style="opacity:.7">No trait "${escapeHtml(ref.name)}" on the ` +
+          `${escapeHtml(t.name)} template.</i>`,
+        entryId: null, resolved: false,
+      };
+    }
+    const bits = [`<b>${escapeHtml(trait.name)}</b>${verBadge}` +
+      ` <span style="opacity:.7">(${escapeHtml(t.name)} template` +
+      (trait.from ? `, from ${escapeHtml(trait.from)}` : "") +
+      (t.source ? ` — ${escapeHtml(t.source)}` : "") + `)</span>`];
+    if (trait.description && trait.description.trim()) {
+      bits.push(window.RichText
+        ? RichText.formatFeatureText(trait.description, { collapseAt: Infinity })
+        : escapeHtml(trait.description));
+    }
+    return { html: bits.join("<br>"), entryId: null, resolved: true };
   }
 
   // A special quality copied out of a stat block ("Tremorsense 60 ft.",
@@ -767,7 +1330,7 @@ const Feats = (function () {
       bits.push(window.RichText
         ? RichText.formatFeatureText(bodyText) : escapeHtml(bodyText));
     }
-    return { html: bits.join("<br>"), entryId: row2.id };
+    return { html: bits.join("<br>"), entryId: row2.id, resolved: true };
   }
 
   // Normalize an ability label for fuzzy name matching: lowercase, drop
@@ -783,7 +1346,7 @@ const Feats = (function () {
       .trim();
   }
 
-  function renderClassFeatureRules({ className, abilityName, source = null }) {
+  function renderClassFeatureRules({ className, abilityName, source = null, level = null }) {
     // A row that names its printing's book (the special-ability picker's)
     // reads that printing; otherwise 3.5 first, as before.
     const row = DB.queryOne(
@@ -799,13 +1362,18 @@ const Feats = (function () {
         html: `<i style="opacity:.7">Class "${escapeHtml(className)}" not ` +
           `found in database.</i>`,
         entryId: null,
+        resolved: false,
       };
     }
     let features = [];
     try { features = JSON.parse(row.f) || []; } catch (e) {}
     const targetStem = stemAbilityName(abilityName);
     // Try exact name match first; fall back to stem-against-stem.
-    let feat = features.find(f => (f.name || "").toLowerCase() === abilityName.toLowerCase());
+    // A pin names the level too: a class can print one name at several
+    // (Hexblade's Bonus Feat at 5, 10, 15 and 20), each with its own text.
+    const exact = (f) => (f.name || "").toLowerCase() === abilityName.toLowerCase();
+    let feat = (level != null && features.find(f => exact(f) && String(f.level_acquired) === String(level)))
+      || features.find(exact);
     if (!feat) feat = features.find(f => stemAbilityName(f.name) === targetStem);
     if (!feat) {
       return {
@@ -813,6 +1381,7 @@ const Feats = (function () {
           `"${escapeHtml(abilityName)}" found in ${escapeHtml(className)}'s ` +
           `class_features.</i>`,
         entryId: null,
+        resolved: false,
       };
     }
     const verBadge = (window.VersionBadge ? VersionBadge.html(row.version) : "");
@@ -834,7 +1403,7 @@ const Feats = (function () {
     }
     // Class features live inside the class blob — their errata doesn't
     // map to a single feature, so no badge (entryId: null).
-    return { html: bits.join("<br>"), entryId: null };
+    return { html: bits.join("<br>"), entryId: null, resolved: true };
   }
 
   // Resolve a racial-trait row against the character's CURRENT race
@@ -843,34 +1412,63 @@ const Feats = (function () {
   // no description), so we recover the name as the text up to the first
   // ": " and match it exactly against the race's `traits` list. Scoping
   // to the chosen race avoids false matches and survives save/reload
-  // (the race input persists; the data-from-race marker does not).
+  // (the race input persists; since 2026-12-01 so does data-from-race).
   // Returns null when there's no current race or no matching trait, so
   // the dispatcher can fall through to the next resolver.
-  function renderRacialTraitRules(text) {
-    const raceInput = document.getElementById("char-race");
-    const raceName = (raceInput && raceInput.value || "").trim()
-      .replace(/\s*\(3\.0\)\s*$/, "")
-      .replace(/\s*\(3\.5\)\s*$/, "");
+  // opts.race names the race (a `[Elan] …` row, a pin) instead of #char-race;
+  // opts.source prefers that printing; opts.optionalOnly reads only the race's
+  // optional features (a pinned "+ Add" row from the race picker). Optional
+  // features are searched after the traits, so an older row added with its
+  // text inline still resolves by name.
+  function renderRacialTraitRules(text, opts) {
+    opts = opts || {};
+    const raceName = opts.race ? String(opts.race).trim() : currentRaceName();
     if (!raceName) return null;
     const row = DB.queryOne(
       "SELECT name, source, version, " +
       "  json_extract(data, '$.traits') AS t, " +
+      "  json_extract(data, '$.optional_features') AS o, " +
       "  json_extract(data, '$.variant_of') AS variant_of " +
       "FROM entry WHERE type='race' AND name = ? COLLATE NOCASE " +
-      "ORDER BY CASE version WHEN '3.5' THEN 0 ELSE 1 END LIMIT 1",
-      [raceName]
+      "ORDER BY CASE WHEN source = ? THEN 0 ELSE 1 END, " +
+      "  CASE version WHEN '3.5' THEN 0 ELSE 1 END LIMIT 1",
+      [raceName, opts.source || ""]
     );
-    if (!row || !row.t) return null;
-    let traits = [];
-    try { traits = JSON.parse(row.t) || []; } catch (e) { return null; }
-    if (!Array.isArray(traits) || !traits.length) return null;
+    if (!row) return null;
+    const listOf = (s) => {
+      try { const v = JSON.parse(s || "[]"); return Array.isArray(v) ? v : []; }
+      catch (e) { return []; }
+    };
+    let traits = opts.optionalOnly ? [] : listOf(row.t);
     // Recover the trait name: first line, up to the first ": " separator.
     const firstLine = text.split(/\r?\n/)[0];
     const candidate = firstLine.split(/:\s/)[0].trim().toLowerCase();
     if (!candidate) return null;
-    let trait = traits.find(
-      t => (t && t.name || "").trim().toLowerCase() === candidate
-    );
+    const named = (list) => list.find(
+      t => (t && t.name || "").trim().toLowerCase() === candidate);
+    let trait = named(traits);
+    let optional = false;
+    if (!trait) {
+      // The race's optional features, or its base race's for a variant (the
+      // base prints them; race-picker's "+ Add" chips offer the same list).
+      let opt = listOf(row.o);
+      if (!opt.length) {
+        const baseName = (row.variant_of && String(row.variant_of).trim())
+          || ((window.RacePicker && RacePicker.variantBaseName)
+            ? RacePicker.variantBaseName(listOf(row.t)) : null);
+        if (baseName) {
+          const b = DB.queryOne(
+            "SELECT json_extract(data, '$.optional_features') AS o FROM entry " +
+            "WHERE type='race' AND name = ? COLLATE NOCASE " +
+            "ORDER BY CASE version WHEN '3.5' THEN 0 ELSE 1 END LIMIT 1", [baseName]);
+          opt = listOf(b && b.o);
+        }
+      }
+      const o = named(opt);
+      if (o) { trait = o; optional = true; }
+    }
+    if (!trait && opts.optionalOnly) return null;
+    if (!trait && !traits.length) return null;
     // Label the trait by the race that actually owns it — for an
     // environmental variant (Arctic Kobold, …) the row may be one of the
     // BASE race's traits that race-picker folded in at pick time, which
@@ -905,9 +1503,18 @@ const Feats = (function () {
     const verBadge = (window.VersionBadge ? VersionBadge.html(row.version) : "");
     const bits = [];
     bits.push(`<b>${escapeHtml(trait.name)}</b>${tagHtml}${verBadge}` +
-      ` <span style="opacity:.7">(${escapeHtml(sourceRaceName)} racial trait)</span>`);
-    if (trait.description && trait.description.trim()) {
-      bits.push(escapeHtml(trait.description));
+      ` <span style="opacity:.7">(${escapeHtml(sourceRaceName)} ` +
+      `${optional ? "optional racial feature" : "racial trait"})</span>`);
+    let desc = String(trait.description || "").trim();
+    // The book leads an optional feature's text with its own "Label: …"; drop
+    // it when it repeats the name (moved here from race-picker, which used to
+    // put the text in the row).
+    const lead = optional && desc.match(/^([^:\n]{1,40}):\s+/);
+    if (lead && trait.name.trim().toLowerCase().startsWith(lead[1].trim().toLowerCase())) {
+      desc = desc.slice(lead[0].length);
+    }
+    if (desc) {
+      bits.push(escapeHtml(desc));
     } else {
       bits.push('<i style="opacity:.6">Racial trait — see the race info ' +
         'panel on the Character tab for full details.</i>');
@@ -915,7 +1522,7 @@ const Feats = (function () {
     // Racial traits live inside the race blob; race-level errata doesn't
     // map to a single trait, so no badge here (it's surfaced on the
     // Character-tab race info panel instead).
-    return { html: bits.join("<br>"), entryId: null };
+    return { html: bits.join("<br>"), entryId: null, resolved: true };
   }
 
   // Resolve a creature-as-race ability row. The creature-race-picker
@@ -961,10 +1568,7 @@ const Feats = (function () {
     // from something that isn't your race (`[Umber Hulk] Confusing Gaze`, an
     // Illithid Savant's devoured knowledge). Without it we resolve against
     // the character's own race, as before.
-    const raceInput = document.getElementById("char-race");
-    const crName = opts.creature || (raceInput && raceInput.value || "").trim()
-      .replace(/\s*\(3\.0\)\s*$/, "")
-      .replace(/\s*\(3\.5\)\s*$/, "");
+    const crName = opts.creature || currentRaceName();
     if (!crName) return null;
     // No `as_character IS NOT NULL` gate any more: the v3 WALK migrates a
     // book's "X as Characters" sidebars to standalone type=race entries and
@@ -972,26 +1576,35 @@ const Feats = (function () {
     // Hound Archon, …) resolve against the creature's TOP-LEVEL
     // special_abilities / special_attacks / special_qualities. Legacy
     // (not-yet-walked) creatures still carry as_character — read both.
-    const row = DB.queryOne(
-      "SELECT name, source, version, " +
+    //
+    // EVERY printing of the name, creature and npc (report rmx3yln5y-n64,
+    // 2026-12-01): 72 names are printed by two or more entries (Amnizu in MM II
+    // and Fiendish Codex II), and the special-ability picker offers 2,688 npc
+    // abilities; reading one creature printing left those unresolvable. The
+    // printing that HAS the ability wins; creature before npc, 3.5 first,
+    // breaks ties.
+    const rows = DB.query(
+      "SELECT name, type, source, version, " +
       "  json_extract(data, '$.special_abilities') AS detail, " +
       "  json_extract(data, '$.as_character.special_attacks') AS ac_sa, " +
       "  json_extract(data, '$.as_character.special_qualities') AS ac_sq, " +
       "  json_extract(data, '$.special_attacks') AS sa, " +
       "  json_extract(data, '$.special_qualities') AS sq, " +
       "  json_extract(data, '$.type') AS ctype " +
-      "FROM entry WHERE type='creature' AND name = ? COLLATE NOCASE " +
-      "ORDER BY CASE version WHEN '3.5' THEN 0 ELSE 1 END LIMIT 1",
+      "FROM entry WHERE type IN ('creature', 'npc') AND name = ? COLLATE NOCASE " +
+      "ORDER BY CASE type WHEN 'creature' THEN 0 ELSE 1 END, " +
+      "  CASE version WHEN '3.5' THEN 0 ELSE 1 END",
       [crName]
-    );
+    ) || [];
     // Falling through silently is right when we GUESSED the creature from the
     // race field; when the player named it in brackets it is an answer they
     // asked for, so say what failed.
-    if (!row) {
+    if (!rows.length) {
       return opts.explicit ? {
         html: `<i style="opacity:.7">Creature "${escapeHtml(crName)}" not ` +
           `found in the database.</i>`,
         entryId: null,
+        resolved: false,
       } : null;
     }
     const parseArr = (s) => {
@@ -1008,7 +1621,6 @@ const Feats = (function () {
       if (typeof v === "string") return v.split(",").map((x) => x.trim()).filter(Boolean);
       return [];
     };
-    const detail = parseArr(row.detail);
     // Subtype traits: a monster's subtype (Archon, Baatezu, Tanar'ri, …)
     // carries full ability prose in a shared "X Traits" rule. The walk's
     // stat block is terse ("Aura of Menace [Su]: Will DC 16 negates."), so
@@ -1019,94 +1631,104 @@ const Feats = (function () {
     const raceRow = DB.queryOne(
       "SELECT json_extract(data, '$.subtypes') AS subs FROM entry " +
       "WHERE type='race' AND name = ? COLLATE NOCASE LIMIT 1", [crName]);
-    let subtypes = parseArr(raceRow && raceRow.subs);
-    if (!subtypes.length) {
-      const m = String(row.ctype || "").match(/\(([^)]+)\)/);
-      subtypes = m ? m[1].split(",").map((x) => x.trim()).filter(Boolean) : [];
-    }
-    const subtypeAbilities = [];
-    for (const st of subtypes) {
-      if (!st) continue;
-      const rule = DB.queryOne(
-        "SELECT json_extract(data, '$.description') AS d FROM entry " +
-        "WHERE type='rule' AND name LIKE ? ORDER BY length(name) LIMIT 1",
-        [st + "%Trait%"]);
-      if (rule && rule.d) {
-        for (const a of parseSubtypeTraits(rule.d)) subtypeAbilities.push(a);
+    const subtypeAbilitiesFor = (row) => {
+      let subtypes = parseArr(raceRow && raceRow.subs);
+      if (!subtypes.length) {
+        const m = String(row.ctype || "").match(/\(([^)]+)\)/);
+        subtypes = m ? m[1].split(",").map((x) => x.trim()).filter(Boolean) : [];
       }
-    }
-    const detailed = detail.concat(subtypeAbilities);
-    const known = parseList(row.ac_sa).concat(parseList(row.ac_sq))
-      .concat(parseList(row.sa)).concat(parseList(row.sq));
+      const out = [];
+      for (const st of subtypes) {
+        if (!st) continue;
+        const rule = DB.queryOne(
+          "SELECT json_extract(data, '$.description') AS d FROM entry " +
+          "WHERE type='rule' AND name LIKE ? ORDER BY length(name) LIMIT 1",
+          [st + "%Trait%"]);
+        if (rule && rule.d) {
+          for (const a of parseSubtypeTraits(rule.d)) out.push(a);
+        }
+      }
+      return out;
+    };
     const rowNorm = normAbility(text.split(/\r?\n/)[0]);
     if (!rowNorm) return null;
-
-    // Match the row against a candidate list by exact-normalized name,
-    // then by a length-guarded substring match (catches "Regeneration 5"
-    // → "Regeneration" and "Immunity to sleep and charm effects" →
-    // "Immunity to Sleep and Charm"). Returns the best (longest) hit.
-    const matchIn = (items, nameOf) => {
-      let best = null, bestLen = -1;
-      for (const it of items) {
-        const n = normAbility(nameOf(it));
-        if (!n) continue;
-        const hit = n === rowNorm
-          || (n.length >= 4 && rowNorm.includes(n))
-          || (rowNorm.length >= 4 && n.includes(rowNorm));
-        if (hit && n.length > bestLen) { best = it; bestLen = n.length; }
-      }
-      return best;
+    // How well a name fits the row: 2 = the same name, 1 = one contains the
+    // other (length-guarded: "Regeneration 5" -> "Regeneration", "Immunity to
+    // sleep and charm effects" -> "Immunity to Sleep and Charm"), 0 = no.
+    // An exact name ALWAYS beats a containing one: "Deflection" used to land
+    // on "Heavy Deflection", the longer name containing it.
+    const fit = (name) => {
+      const n = normAbility(name);
+      if (!n) return 0;
+      if (n === rowNorm) return 2;
+      return ((n.length >= 4 && rowNorm.includes(n))
+        || (rowNorm.length >= 4 && n.includes(rowNorm))) ? 1 : 0;
     };
 
-    const verBadge = (window.VersionBadge ? VersionBadge.html(row.version) : "");
-    const attribution = ` <span style="opacity:.7">(${escapeHtml(row.name)} ` +
-      `creature ability)</span>`;
-
-    // Tier 1 — structured rules text. Match the row against the creature's
-    // own special_abilities PLUS its subtype-trait abilities, preferring the
-    // FULLEST description (the subtype rule's full prose wins over a terse
-    // stat-block note when an ability appears in both).
-    let block = null, bestDescLen = -1;
-    for (const d of detailed) {
-      if (!d || !d.name) continue;
-      const n = normAbility(d.name);
-      if (!n) continue;
-      const hit = n === rowNorm
-        || (n.length >= 4 && rowNorm.includes(n))
-        || (rowNorm.length >= 4 && n.includes(rowNorm));
-      const dl = (d.description || "").length;
-      if (hit && dl > bestDescLen) { block = d; bestDescLen = dl; }
+    // Tier 1 — structured rules text, across every printing. Best fit first;
+    // within a fit, the FULLEST description (the subtype rule's full prose
+    // wins over a terse stat-block note when an ability appears in both);
+    // then the earlier printing.
+    let best = null;
+    for (const row of rows) {
+      const detailed = parseArr(row.detail).concat(subtypeAbilitiesFor(row));
+      for (const d of detailed) {
+        if (!d || !d.name) continue;
+        const f = fit(d.name);
+        if (!f) continue;
+        const dl = (d.description || "").length;
+        if (!best || f > best.f || (f === best.f && dl > best.dl)) best = { row, block: d, f, dl };
+      }
     }
-    if (block) {
+    const attributionOf = (row) => ` <span style="opacity:.7">(${escapeHtml(row.name)} ` +
+      `${row.type === "npc" ? "npc" : "creature"} ability` +
+      (rows.length > 1 && row.source ? ` — ${escapeHtml(row.source)}` : "") + `)</span>`;
+    if (best) {
+      const { row, block } = best;
+      const verBadge = (window.VersionBadge ? VersionBadge.html(row.version) : "");
       const kind = (block.kind || "").trim();
       const tagHtml = kind
         ? ` <span style="opacity:.7">[${escapeHtml(kind)}]</span>` : "";
       const bits = [];
       bits.push(`<b>${escapeHtml(block.name)}</b>${tagHtml}${verBadge}` +
-        attribution);
+        attributionOf(row));
       if (block.description && block.description.trim()) {
         bits.push(escapeHtml(block.description));
       }
-      return { html: bits.join("<br>"), entryId: null };
+      return { html: bits.join("<br>"), entryId: null, resolved: true };
     }
 
     // Tier 2 — a listed ability with no detail block: be honest.
-    const listed = matchIn(known, (s) => s);
+    let listed = null;
+    for (const row of rows) {
+      const known = parseList(row.ac_sa).concat(parseList(row.ac_sq))
+        .concat(parseList(row.sa)).concat(parseList(row.sq));
+      for (const s of known) {
+        const f = fit(s);
+        if (f && (!listed || f > listed.f || (f === listed.f && s.length > listed.s.length))) {
+          listed = { row, s, f };
+        }
+      }
+    }
     if (listed) {
+      const { row, s } = listed;
+      const verBadge = (window.VersionBadge ? VersionBadge.html(row.version) : "");
       const bits = [];
-      bits.push(`<b>${escapeHtml(listed)}</b>${verBadge}${attribution}`);
+      bits.push(`<b>${escapeHtml(s)}</b>${verBadge}${attributionOf(row)}`);
       bits.push('<i style="opacity:.6">No detailed rules text for this ' +
         'creature ability in the database — see the source book' +
         (row.source ? ` (${escapeHtml(row.source)})` : "") + ".</i>");
-      return { html: bits.join("<br>"), entryId: null };
+      return { html: bits.join("<br>"), entryId: null, resolved: true };
     }
 
     if (opts.explicit) {
       // The creature resolved and the ability did not. Name both, and list
       // what the creature DOES have — the usual cause is a spelling the stat
       // block words differently.
-      const have = detailed.map(d => d && d.name).filter(Boolean)
-        .concat(known).slice(0, 12);
+      const row = rows[0];
+      const have = parseArr(row.detail).map(d => d && d.name).filter(Boolean)
+        .concat(parseList(row.ac_sa), parseList(row.ac_sq), parseList(row.sa), parseList(row.sq))
+        .slice(0, 12);
       return {
         html: `<i style="opacity:.7">No ability matching ` +
           `"${escapeHtml(text.split(/\r?\n/)[0])}" on ` +
@@ -1116,20 +1738,23 @@ const Feats = (function () {
               `${escapeHtml(have.join(", "))}</span>`
             : ""),
         entryId: null,
+        resolved: false,
       };
     }
     return null;
   }
 
-  // Resolve a skill-trick row to its DB entry. The special-ability
-  // picker formats rows as `Name · category skill trick\nbenefit`, so we
-  // take the first line up to the " · " separator (tolerating a bare
-  // name) and look it up directly. Skill tricks ARE self-contained
+  // Resolve a skill-trick row to its DB entry. The special-ability picker
+  // writes the bare name (with a pin) since 2026-12-01; before that it wrote
+  // `Name · category skill trick\nbenefit`, so we take the first line up to
+  // the " · " separator and look it up directly. Skill tricks ARE self-contained
   // `entry` rows, so we return the id and let the caller attach errata.
-  function renderSkillTrickRules(text) {
+  function renderSkillTrickRules(text, opts) {
+    opts = opts || {};
     const firstLine = text.split(/\r?\n/)[0];
     const name = firstLine.split(" · ")[0].trim();
     if (!name) return null;
+    // A pinned row names its book; that printing first.
     const row = DB.queryOne(
       "SELECT id, name, source, version, " +
       "  json_extract(data, '$.category')      AS category, " +
@@ -1137,8 +1762,9 @@ const Feats = (function () {
       "  json_extract(data, '$.benefit')       AS benefit, " +
       "  json_extract(data, '$.description')   AS description " +
       "FROM entry WHERE type='skill_trick' AND name = ? COLLATE NOCASE " +
-      "ORDER BY CASE version WHEN '3.5' THEN 0 ELSE 1 END LIMIT 1",
-      [name]
+      "ORDER BY CASE WHEN source = ? THEN 0 ELSE 1 END, " +
+      "  CASE version WHEN '3.5' THEN 0 ELSE 1 END LIMIT 1",
+      [name, opts.source || ""]
     );
     if (!row) return null;
     const verBadge = (window.VersionBadge ? VersionBadge.html(row.version) : "");
@@ -1151,7 +1777,7 @@ const Feats = (function () {
     if (row.description && row.description !== row.benefit) {
       bits.push(escapeHtml(row.description));
     }
-    return { html: bits.join("<br>"), entryId: row.id };
+    return { html: bits.join("<br>"), entryId: row.id, resolved: true };
   }
 
   function collectData() {
@@ -1190,17 +1816,28 @@ const Feats = (function () {
     if (specRoot) {
       specRoot.querySelectorAll(".special-ability-entry")
         .forEach((input) => {
-          // Preserve the class-origin marker (see addSpecialAbility) so a
-          // later class re-apply can dedupe its own entries. Plain user-typed
-          // abilities stay as bare strings for backward-compat with old saves.
-          // Likewise derived, and for the same reason.
+          // Soulmeld rows are derived: rebuilt on load, never saved.
           if (input.dataset.fromSoulmeld === "1") return;
-          const fromClass = input.dataset.fromClass;
-          data.specialAbilities.push(
-            fromClass ? { text: input.value, fromClass } : input.value
-          );
+          // A row with nothing but its text stays a bare string, as every save
+          // before 2026-12-01 has it. A row with an owner (see SA_MARKS), a pin
+          // or a custom description is `{text, ...}`; the keys are only
+          // present when set.
+          const o = { text: input.value };
+          for (const [key, attr] of Object.entries(SA_MARKS)) {
+            if (input.hasAttribute(attr)) o[key] = input.getAttribute(attr);
+          }
+          const ref = readRef(input);
+          if (ref) o.ref = ref;
+          if (input.dataset.desc) o.desc = input.dataset.desc;
+          data.specialAbilities.push(Object.keys(o).length > 1 ? o : input.value);
         });
     }
+    // Section headers, beside the lists (report rmx3ywr4n-jgtx). Written only
+    // when a list has one, so a save without sections looks as it always did.
+    const fs = featsRoot ? collectSections(featsRoot, isSavedFeatRow) : [];
+    const ss = specRoot ? collectSections(specRoot, isSavedAbilityRow) : [];
+    if (fs.length) data.featSections = fs;
+    if (ss.length) data.specialAbilitySections = ss;
     data.languages = $("#languages").value;
     return data;
   }
@@ -1217,21 +1854,40 @@ const Feats = (function () {
     const realFeats = (data.feats || []).filter(
       (f) => f != null && String(f).trim() !== ""
     );
-    realFeats.forEach((f) => addFeat(f));
+    const featLift = liftTildeSections(realFeats, (f) => f);
+    featLift.rows.forEach((f) => addFeat(f, { atEnd: true }));
+    restoreSections($("#feats-container"), mergedSections(data.featSections, featLift));
+    sectionsChanged($("#feats-container"));
     // NO placeholder row. An empty list is empty — "+ Add Feat" is right
     // there, and a blank row is a row you have to notice is blank, delete,
     // or scroll past (report rms8uiy6j-hvqk).
     $("#special-abilities-container").innerHTML = "";
-    // Entries are either a bare string (user-typed / legacy) or a
-    // { text, fromClass } object (class-derived, carrying its origin marker).
+    // Entries are a bare string (typed / legacy) or `{text, ...}` carrying the
+    // row's owner markers, pin and custom description (see collectData).
     const specText = (a) => (typeof a === "string" ? a : (a && a.text) || "");
     const realSpec = (data.specialAbilities || []).filter(
       (a) => a != null && String(specText(a)).trim() !== ""
     );
-    realSpec.forEach((a) => {
-      if (typeof a === "string") addSpecialAbility(a);
-      else addSpecialAbility(a.text || "", a.fromClass || null);
+    const specLift = liftTildeSections(realSpec, specText);
+    const legacyOwner = legacyOwnerFinder(data);
+    specLift.rows.forEach((a) => {
+      if (typeof a === "string") {
+        addSpecialAbility(a, null, { atEnd: true, mark: legacyOwner(a) || {} });
+        return;
+      }
+      const mark = {};
+      for (const [key, attr] of Object.entries(SA_MARKS)) {
+        if (key !== "fromClass" && a[key] != null && a[key] !== false) mark[attr] = a[key];
+      }
+      addSpecialAbility(a.text || "", a.fromClass || null, {
+        atEnd: true, mark,
+        ref: a.ref && typeof a.ref === "object" ? a.ref : null,
+        desc: typeof a.desc === "string" ? a.desc : null,
+      });
     });
+    restoreSections($("#special-abilities-container"),
+      mergedSections(data.specialAbilitySections, specLift));
+    sectionsChanged($("#special-abilities-container"));
     // (No placeholder row here either — see the feats note above.)
     // Signal "feats changed" so spells.js can re-sync ✨ button
     // visibility on Known rows and the metamagic-reference panel.
@@ -1543,6 +2199,10 @@ const Feats = (function () {
 
   return {
     addFeat, addSpecialAbility, collectData, loadData,
+    // Special Abilities row model (report round 6): an owner rewriting its
+    // row in place; named sections and the pickers' Section choice.
+    setSpecialAbilityText,
+    addSection, sectionNames, fillSectionSelect,
     // Exposed for the Companion tab's feat list — same lookup logic
     // (DB query by feat name + parenthetical-stripping fallback) used
     // by the per-row ⓘ toggle on the main Feats tab.

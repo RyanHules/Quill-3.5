@@ -746,7 +746,7 @@
     }
 
     // 4. Populate Special Abilities with this template's traits.
-    populateTemplateTraits(full.name, detail.traits);
+    populateTemplateTraits(full.name, detail.traits, full);
 
     appliedTemplates.push(reversal);
     // 3 (deferred to here). Recompute creature type from the full stack now
@@ -866,7 +866,13 @@
     tf.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
-  function populateTemplateTraits(templateName, traits) {
+  // NAME ONLY, pinned to this template's printing (report rmx3ypa7x-j3zs,
+  // Ryan's ruling: every sheet-written row is read-only, its text behind the
+  // ⓘ). The row used to carry "Name: description" inline; the ⓘ now reads the
+  // trait from the template itself through traitsOf(). Before this the ⓘ on a
+  // template row said 'Creature "Lich" not found', because "[Lich] …" went to
+  // the borrowed-creature resolver.
+  function populateTemplateTraits(templateName, traits, tpl) {
     const container = document.getElementById('special-abilities-container');
     if (!container || typeof Feats?.addSpecialAbility !== 'function') return;
     const skipNames = new Set(['Darkvision', 'Low-Light Vision']);
@@ -876,16 +882,30 @@
       // An item the DB filled from the parent template says so, so the row can
       // be told from one printed on this template's own page.
       const tag = t.from ? `[${templateName}, from ${t.from}]` : `[${templateName}]`;
-      const text = t.description
-        ? `${tag} ${t.name}: ${t.description}`
-        : `${tag} ${t.name}`;
-      Feats.addSpecialAbility(text);
-      const rows = container.querySelectorAll('.feat-row');
-      const lastTa = rows[rows.length - 1]?.querySelector(
-        '.special-ability-entry'
-      );
-      if (lastTa) lastTa.setAttribute('data-from-template', templateName);
+      const text = t.name ? `${tag} ${t.name}` : `${tag} ${t.description}`;
+      const ref = t.name ? {
+        kind: 'template', owner: templateName, ownerType: 'template',
+        source: tpl && tpl.source || null, version: tpl && tpl.version || null,
+        name: t.name,
+      } : null;
+      Feats.addSpecialAbility(text, null, {
+        mark: { 'data-from-template': templateName }, ref,
+      });
     }
+  }
+
+  // The traits a template prints (special qualities + attacks added, its
+  // parent's inherited ones labelled), for the Special Abilities ⓘ. Resolved
+  // by name + source + version like every other template lookup here.
+  function traitsOf(ref) {
+    if (!ref || !ref.owner) return null;
+    const row = resolveTemplateRow({ name: ref.owner, source: ref.source || null,
+      version: ref.version || null });
+    if (!row) return null;
+    const detail = templateDetail(row.id);
+    if (!detail) return null;
+    return { name: detail.tpl.name, source: detail.tpl.source,
+             version: detail.tpl.version, traits: detail.traits };
   }
 
   function renderAppliedList() {
@@ -1228,5 +1248,6 @@
     getActiveACBonuses,
     getActiveSenses,
     stripsRacialSkillBonuses,
+    traitsOf,
   };
 })();

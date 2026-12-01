@@ -1035,24 +1035,18 @@ const SoulmeldEffects = (function () {
     specRoot.querySelectorAll('.feat-row[data-from-soulmeld="1"]')
       .forEach(r => r.remove());
 
-    const stamp = (root, sel) => {
-      const rows = root.querySelectorAll('.feat-row');
-      const row = rows[rows.length - 1];
-      if (!row) return;
-      row.dataset.fromSoulmeld = '1';
-      const ta = row.querySelector(sel);
-      if (ta) ta.dataset.fromSoulmeld = '1';
-    };
-
+    // Both add functions mark the row and its textarea (data-from-soulmeld)
+    // before placing it, and return it: with sections, a new row is not the
+    // list's last one.
     for (const f of feats) {
       Feats.addFeat(f.name, {
         sourceLabel: `${f.froms.join(', ')} (soulmeld)`,
+        mark: { 'data-from-soulmeld': '1' },
       });
-      stamp(featRoot, '.feat-entry');
     }
     for (const s of specials) {
-      Feats.addSpecialAbility(`${s.name} — ${s.froms.join(', ')} (soulmeld)`);
-      stamp(specRoot, '.special-ability-entry');
+      Feats.addSpecialAbility(`${s.name} — ${s.froms.join(', ')} (soulmeld)`, null,
+        { mark: { 'data-from-soulmeld': '1' } });
     }
   }
 

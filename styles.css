@@ -1635,6 +1635,32 @@ input.atk-bonus-auto { background: var(--calc-bg); color: var(--calc-text); font
 .feat-row.drop-before { box-shadow: 0 -2px 0 var(--accent); }
 .feat-row.drop-after { box-shadow: 0 2px 0 var(--accent); }
 
+/* Named sections in the Feats / Special Abilities lists (report
+   rmx3ywr4n-jgtx): a header row; the rows under it, to the next header, are
+   in it. Dragging the header moves the whole section. */
+.list-section {
+  display: flex; align-items: center; gap: 0.3rem;
+  margin: 0.7rem 0 0.35rem;
+  padding-bottom: 0.15rem;
+  border-bottom: 1px solid rgba(var(--accent-rgb), 0.45);
+}
+.list-section:first-child { margin-top: 0.2rem; }
+.list-section > .row-drag { margin-top: 0; }
+.list-section-name {
+  flex: 1; min-width: 0;
+  background: transparent; border: 1px solid transparent; border-radius: 3px;
+  color: var(--accent); font: inherit; font-weight: 700; letter-spacing: 0.03em;
+  padding: 0.1rem 0.3rem;
+}
+.list-section-name:hover { border-color: rgba(var(--overlay-rgb), 0.15); }
+.list-section-name:focus { border-color: var(--steel); outline: none; }
+.list-section .btn-remove { margin-top: 0; }
+.list-section.row-dragging { opacity: 0.45; }
+.list-section.drop-before { box-shadow: 0 -2px 0 var(--accent); }
+.list-section.drop-after { box-shadow: 0 2px 0 var(--accent); }
+/* Full width like the "+ Add" button above it; a quieter dashed line. */
+.btn-add-section { margin-top: 0.3rem; border-style: dotted; opacity: 0.85; }
+
 .btn-feat-info {
   flex-shrink: 0;
   margin-top: 0.2rem;
@@ -1726,6 +1752,39 @@ input.atk-bonus-auto { background: var(--calc-bg); color: var(--calc-text); font
   overflow-wrap: anywhere;
 }
 .feat-rules b { color: var(--blue-eef); }
+
+/* A Special Abilities row's own text in its ⓘ (report rmx3yv2im-jcfv): the
+   custom description of a row the DB doesn't know, laid out like rules text,
+   or notes under a row that resolves. Editable in place. */
+.sa-desc-wrap { margin-top: 0.35rem; }
+.sa-desc-wrap.sa-notes { padding-top: 0.35rem; border-top: 1px dashed rgba(var(--overlay-rgb), 0.15); }
+.sa-desc-wrap.sa-custom:first-child { margin-top: 0; }
+.sa-desc-head { margin-bottom: 0.15rem; }
+.sa-notes .sa-desc-head { font-size: 0.85em; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.sa-custom-badge {
+  font-size: 0.75em; padding: 0 0.35em; border-radius: 3px;
+  background: rgba(var(--gold-rgb), 0.16); color: var(--gold);
+}
+.sa-desc {
+  display: block; width: 100%; box-sizing: border-box;
+  min-height: 2.6em; resize: vertical;
+  background: transparent; color: inherit; font: inherit; line-height: inherit;
+  border: 1px solid transparent; border-radius: 3px; padding: 0.15rem 0.25rem;
+}
+.sa-desc:hover { border-color: rgba(var(--overlay-rgb), 0.15); }
+.sa-desc:focus { border-color: var(--steel); outline: none; background: rgba(var(--shadow-rgb), 0.2); }
+.sa-desc-add {
+  background: transparent; border: 1px dashed rgba(var(--overlay-rgb), 0.25);
+  color: var(--text-muted); border-radius: 3px; padding: 0.1rem 0.5rem;
+  font-size: 0.85em; cursor: pointer;
+}
+.sa-desc-add:hover { color: var(--accent); border-color: var(--accent); }
+/* The ⓘ of a row that has a description or notes carries a small dot. */
+.btn-feat-info.has-desc { position: relative; }
+.btn-feat-info.has-desc::after {
+  content: ""; position: absolute; top: 1px; right: 1px;
+  width: 5px; height: 5px; border-radius: 50%; background: var(--gold);
+}
 
 /* === Speed indicator (when reduced by load) === */
 .speed-reduced { color: var(--danger); font-weight: bold; }

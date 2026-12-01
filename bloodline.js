@@ -359,15 +359,14 @@ const Bloodline = (function () {
     for (const w of wanted) {
       // sourceLabel: renders a read-only info box (like picker-added feats)
       // with the granting bloodline shown as a tag, not an editable spec.
-      Feats.addFeat(w.feat, { sourceLabel: `${w.bl} bloodline — L${w.level}`, featLevel: w.level });
-      const rows = container.querySelectorAll('.feat-row');
-      const row = rows[rows.length - 1];
+      // Marked and placed by addFeat; use the row it returns (with sections,
+      // a new row is not the list's last one).
+      const row = Feats.addFeat(w.feat, {
+        sourceLabel: `${w.bl} bloodline — L${w.level}`, featLevel: w.level,
+        mark: { 'data-from-bloodline': '1' }, rowClass: 'feat-from-bloodline',
+      });
       if (!row) continue;
-      row.dataset.fromBloodline = '1';
       row.dataset.blFeatKey = `${w.bl}|${w.feat}|${w.level}`;
-      row.classList.add('feat-from-bloodline');
-      const ta = row.querySelector('.feat-entry');
-      if (ta) ta.dataset.fromBloodline = '1';
     }
   }
 

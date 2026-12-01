@@ -5971,13 +5971,16 @@ test('feats: Special Abilities ⓘ resolves creature abilities (renderCreatureAb
   assert(/function renderCreatureAbilityRules/.test(f),
     "feats.js must define renderCreatureAbilityRules.");
   const creatureBody = extractFunctionBody(f, 'renderCreatureAbilityRules');
-  assert(creatureBody && /char-race/.test(creatureBody) &&
-      !/char-creature-race/.test(creatureBody),
+  // Since round 6 it reads the race through currentRaceName(), the one reader
+  // of #char-race the resolvers share.
+  const raceReader = extractFunctionBody(f, 'currentRaceName') || '';
+  assert(creatureBody && /currentRaceName\(\)/.test(creatureBody) &&
+      /char-race/.test(raceReader) && !/char-creature-race/.test(creatureBody + raceReader),
     "renderCreatureAbilityRules must key off #char-race (not the transient " +
     "#char-creature-race input, which the picker clears after apply).");
-  assert(/type='creature'/.test(creatureBody) &&
+  assert(/type IN \('creature', 'npc'\)/.test(creatureBody) &&
       /special_abilities/.test(creatureBody),
-    "renderCreatureAbilityRules must query the creature's special_abilities.");
+    "renderCreatureAbilityRules must query the creature's (and npc's) special_abilities.");
   const dispatch = extractFunctionBody(f, 'renderAbilityRules');
   assert(dispatch, "Couldn't extract renderAbilityRules body");
   const creatureAt = dispatch.indexOf('renderCreatureAbilityRules');
@@ -6286,7 +6289,11 @@ test('save: feats special-ability class-origin marker round-trips', () => {
   // on top. Fix: persist { text, fromClass } + restore the marker, plus a
   // text-prefix dedup backstop in class-picker for pre-fix saves.
   const feats = readSource('feats.js');
-  assert(/dataset\.fromClass/.test(feats) && /fromClass\s*\?\s*\{\s*text/.test(feats),
+  // Round 6 generalised the collector to every owner marker (SA_MARKS); the
+  // fromClass one must still be among them and still be written.
+  const collect = extractFunctionBody(feats, 'collectData') || '';
+  assert(/dataset\.fromClass/.test(feats) && /fromClass: "data-from-class"/.test(feats)
+      && /Object\.entries\(SA_MARKS\)/.test(collect) && /\{ text: input\.value \}/.test(collect),
     'feats.js: collectData no longer persists the special-ability fromClass ' +
     'marker ({ text, fromClass }) — class features will duplicate on re-apply ' +
     'after a save/load.');
@@ -9904,9 +9911,12 @@ test('specials: a borrowed creature ability has structure to show', (db) => {
 
 test('specials: the rule resolver is exact, not a prefix match', () => {
   const src = fs.readFileSync(path.join(ROOT, 'feats.js'), 'utf8');
-  assert(/renderBorrowedCreatureRules/.test(src) &&
+  // renderBorrowedCreatureRules became renderBracketedRules in round 6: a
+  // `[Owner] Ability` row resolves against its owner (creature / npc,
+  // template, race), never the character's race (report rmx3yln5y-n64).
+  assert(/renderBracketedRules/.test(src) &&
          /renderRuleAbilityRules/.test(src),
-    'both new resolvers must be wired into renderAbilityRules');
+    'both resolvers must be wired into renderAbilityRules');
   // A bare `name LIKE 'X (%'` handed "Spell-like abilities" the 3.0
   // "Spell-Like Abilities (Divine)" rule — a different rule about deities.
   assert(/\(\?:Ex\|Su\|Sp\|Ps\)/.test(src),
@@ -13273,8 +13283,9 @@ test('special-ability-picker: creature abilities and class features, by printing
   const formatMember = new Function(`${fm[0]}; return formatMember;`)();
   const creatureRow = formatMember('creature', { name: 'Improved Grab' },
     { owner: 'Kraken', kind: 'Ex', text: 'To use this ability…', source: 'Monster Manual' });
-  assertEq(creatureRow.split('\n')[0], '[Kraken] Improved Grab (Ex)', 'creature head');
-  assertEq(creatureRow.split('\n').pop(), '— Monster Manual', 'the source closes the row');
+  // Round 6 (report rmx3ypa7x-j3zs): the row is the name only; the source is
+  // the pin's (pinFor), and the text is behind the ⓘ.
+  assertEq(creatureRow, '[Kraken] Improved Grab (Ex)', 'the creature row is its name, nothing else');
   const featureRow = formatMember('feature', { name: 'Evasion' },
     { owner: 'Rogue', kind: '', text: 'A rogue…', source: "Player's Handbook" });
   assertEq(featureRow.split('\n')[0], '[Rogue, class feature] Evasion', 'class head');
@@ -13729,6 +13740,116 @@ test('lookup: a new search starts at the top; the same search re-rendered keeps 
   const key = extractFunctionBody(src, 'searchKey') || '';
   assert(/activeTypes/.test(key),
     'the search key covers the type filters, not just the text');
+});
+
+test('specials: every sheet-written row keeps its owner marker through a save (report rmx3ypa7x)', () => {
+  // Elf -> save -> load -> Dwarf kept all six Elf traits: only fromClass was saved.
+  const src = rq6strip(readSource('feats.js'));
+  for (const [key, attr] of [['fromClass', 'data-from-class'], ['fromRace', 'data-from-race'],
+    ['fromTemplate', 'data-from-template'], ['fromCreatureRace', 'data-from-creature-race']]) {
+    assert(new RegExp(`${key}: "${attr}"`).test(src), `SA_MARKS must map ${key} to ${attr}`);
+  }
+  const collect = extractFunctionBody(src, 'collectData') || '';
+  assert(/Object\.entries\(SA_MARKS\)/.test(collect) && /o\.ref = ref/.test(collect) && /o\.desc = /.test(collect),
+    'collectData writes every owner marker, the pin and the description');
+  const load = extractFunctionBody(src, 'loadData') || '';
+  assert(/Object\.entries\(SA_MARKS\)/.test(load) && /ref: a\.ref/.test(load) && /desc: typeof a\.desc/.test(load),
+    'loadData restores them');
+});
+
+test('specials: no module takes "the last row" for the row it just added', () => {
+  // With sections a new row lands before the first header, not at the end, so
+  // stamping rows[rows.length - 1] would mark the wrong row.
+  const offenders = [];
+  for (const f of ['bloodline.js', 'class-picker.js', 'soulmeld-effects.js', 'race-picker.js',
+    'creature-race-picker.js', 'template-picker.js', 'special-ability-picker.js']) {
+    const lines = readSource(f).split(/\r?\n/);
+    lines.forEach((l, i) => {
+      if (!/Feats\.add(Feat|SpecialAbility)\(/.test(l)) return;
+      const next = lines.slice(i, i + 8).join('\n');
+      if (/rows\[rows\.length - 1\]/.test(next)) offenders.push(`${f}:${i + 1}`);
+    });
+  }
+  assert(offenders.length === 0, 'uses the list\'s last row after adding: ' + offenders.join(', '));
+});
+
+test('specials: the picker writes the name only and pins the printing (report rmx3ypa7x)', () => {
+  const src = readSource('special-ability-picker.js');
+  const fm = extractFunctionBody(src, 'formatMember');
+  const pf = extractFunctionBody(src, 'pinFor');
+  const formatMember = new Function('kind', 'g', 'm', fm);
+  const pinFor = new Function('kind', 'g', 'm', pf);
+  const m = { owner: 'Neh-Thalggu (Brain Collector)', ownerType: 'creature', source: 'Epic Level Handbook',
+    version: '3.0', aname: 'Extract Brains', kind: 'Sp', text: 'Once every 1d4 rounds, as a full-round action, ...' };
+  assertEq(formatMember('creature', { name: 'Extract Brains' }, m),
+    '[Neh-Thalggu (Brain Collector)] Extract Brains (Sp)', 'the creature row is its name');
+  assertEq(formatMember('feature', { name: 'Evasion' }, { owner: 'Rogue', kind: 'Ex' }),
+    '[Rogue, class feature] Evasion (Ex)', 'a class feature names its class, no level');
+  const pin = pinFor('creature', { name: 'Extract Brains' }, m);
+  assertEq(JSON.stringify([pin.kind, pin.owner, pin.ownerType, pin.source, pin.name]),
+    JSON.stringify(['creature', m.owner, 'creature', 'Epic Level Handbook', 'Extract Brains']),
+    'the pin is name + source, never an entry id');
+  assert(!('id' in pin) && pin.lead && pin.lead.startsWith('once every 1d4'),
+    'and carries the start of the text, to tell an entry\'s same-named abilities apart');
+});
+
+test('specials: a [Owner] row resolves against its owner before the character\'s race (report rmx3yln5y)', () => {
+  const src = rq6strip(readSource('feats.js'));
+  const body = extractFunctionBody(src, 'renderAbilityRules') || '';
+  const pinned = body.indexOf('renderPinnedRules(ref)');
+  const bracket = body.indexOf('renderBracketedRules(');
+  const racial = body.indexOf('renderRacialTraitRules(text)');
+  assert(pinned >= 0 && bracket > pinned && racial > bracket,
+    'order: the pin, then the bracket\'s owner, then the race-scoped resolvers');
+  assert(/parsed && classExists\(parsed\.className\)/.test(body),
+    'a "[Name 1]" prefix is a class feature only for a class the DB has');
+  const cr = extractFunctionBody(src, 'renderCreatureAbilityRules') || '';
+  assert(/type IN \('creature', 'npc'\)/.test(cr), 'npc owners resolve (the picker offers their abilities)');
+  assert(/if \(n === rowNorm\) return 2;/.test(cr), 'an exact name outranks one that only contains it');
+});
+
+test('specials: a template row is its name, pinned, and its ⓘ reads the template', () => {
+  const tp = rq6strip(readSource('template-picker.js'));
+  const pop = extractFunctionBody(tp, 'populateTemplateTraits') || '';
+  assert(/const text = t\.name \? `\$\{tag\} \$\{t\.name\}`/.test(pop), 'no description inline');
+  assert(/kind: 'template'/.test(pop) && /'data-from-template': templateName/.test(pop),
+    'pinned to the template, owner-marked for removal');
+  assert(/traitsOf,/.test(tp), 'TemplatePicker exposes traitsOf for the ⓘ');
+});
+
+test('sections: "~~NAME~~" rows lift into sections; saved positions move past them', () => {
+  // Report rmx3ywr4n-jgtx; Quall's four hand-made headers.
+  const src = readSource('feats.js');
+  const reSrc = src.match(/const TILDE_SECTION = (\/.+\/);/);
+  assert(reSrc, 'feats.js defines TILDE_SECTION');
+  const TILDE_SECTION = new Function('return ' + reSrc[1])();
+  const lift = new Function('TILDE_SECTION', 'entries', 'textOf',
+    extractFunctionBody(src, 'liftTildeSections')).bind(null, TILDE_SECTION);
+  const merged = new Function('saved', 'lift', extractFunctionBody(src, 'mergedSections'));
+  const l = lift(['A', '~~COMBAT DEFENSE~~', 'B', { text: '~~NOT A HEADER~~', fromClass: 'Rogue' },
+    '~~ ~~', 'C ~~x~~', '~~UTILITY~~'], (e) => (typeof e === 'string' ? e : e.text));
+  assertEq(JSON.stringify(l.sections), JSON.stringify([{ name: 'COMBAT DEFENSE', at: 1 }, { name: 'UTILITY', at: 5 }]),
+    'exactly the whole-row shape, counted among the rows left');
+  assertEq(l.rows.length, 5, 'a class row, a blank "~~ ~~" and text with ~~ inside stay rows');
+  const m = merged([{ name: 'OLD', at: 3 }], l);
+  assertEq(m[0].at, 2, 'a saved section after a lifted row moves back by one');
+  const collect = rq6strip(extractFunctionBody(src, 'collectData') || '');
+  assert(/if \(fs\.length\) data\.featSections = fs;/.test(collect)
+    && /if \(ss\.length\) data\.specialAbilitySections = ss;/.test(collect),
+    'sections are saved beside the lists, only when there are any');
+});
+
+test('library search reads a special-ability row\'s text, not "[object Object]"', () => {
+  const src = readSource('character-library.js');
+  const searchText = new Function('entry', 'full', extractFunctionBody(src, 'searchText'));
+  const t = searchText({ name: 'X', tags: [] }, {
+    specialAbilities: ['Darkvision', { text: '[Rogue 2] Evasion', fromClass: 'Rogue' },
+      { text: 'Knowledge Is Power', desc: 'Int to CMB' }],
+    specialAbilitySections: [{ name: 'Combat Defense', at: 1 }],
+  });
+  assert(t.includes('[rogue 2] evasion') && t.includes('int to cmb') && t.includes('combat defense'),
+    'class rows, descriptions and section names are searchable');
+  assert(!t.includes('[object object]'), 'no object reaches the search text');
 });
 
 (async function main() {

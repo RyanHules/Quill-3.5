@@ -317,6 +317,10 @@
           <label>Tags</label>
           <div id="feat-lookup-tag-host"></div>
         </div>
+        <div class="field" style="flex:1 1 8rem;min-width:7rem">
+          <label>Section</label>
+          <select id="feat-lookup-section" title="Add into one of the Feats list's named sections"></select>
+        </div>
         <button type="button" id="feat-lookup-add" class="btn-add"
                 style="height:2rem">+ Add to Feats</button>
       </div>
@@ -340,6 +344,18 @@
     const addLookupBtn = document.getElementById('feat-lookup-add');
     const info = document.getElementById('feat-info');
     const datalist = document.getElementById('feat-options');
+    // Named sections (report rmx3ywr4n-jgtx): the Feats list's headers.
+    const sectionSelect = document.getElementById('feat-lookup-section');
+    const fillSections = () => {
+      if (typeof Feats !== 'undefined' && Feats.fillSectionSelect) {
+        Feats.fillSectionSelect(sectionSelect, 'feats-container');
+      }
+    };
+    fillSections();
+    sectionSelect.addEventListener('focus', fillSections);
+    document.addEventListener('feat-sections-changed', (e) => {
+      if (!e.detail || e.detail.list === 'feats-container') fillSections();
+    });
 
     // Shared browsing-chip helper — surfaces the current filter's
     // matches as a click-to-pick chip wall below the picker bar.
@@ -589,12 +605,13 @@
       // stays a plain editable box while an appended one renders as the
       // structured read-only name + ⓘ + prereq badge, so the same pick
       // looked different depending on whether a blank row existed.
+      // A chosen Section takes the row to the end of that section instead.
+      const section = sectionSelect && sectionSelect.value ? sectionSelect.value : null;
       const blanks = Array.from(
         document.querySelectorAll('#feats-container .feat-entry')
       ).filter(t => !(t.value || '').trim());
-      const row = Feats.addFeat(text, blanks.length
-        ? { replaceRow: blanks[0].closest('.feat-row') }
-        : {});
+      const row = Feats.addFeat(text, section ? { section }
+        : (blanks.length ? { replaceRow: blanks[0].closest('.feat-row') } : {}));
       // Keep the recalc/audit chain firing the way the old in-place write
       // did — downstream listeners are delegated off `input`.
       row?.querySelector('.feat-entry')

@@ -1116,8 +1116,16 @@
   // can reach the HP fields; Spells.restAll owns the caster half.
   $("#btn-rest")?.addEventListener("click", () => Character.restEightHours(false));
   $("#btn-rest-longterm")?.addEventListener("click", () => Character.restEightHours(true));
-  $("#btn-add-feat").addEventListener("click", () => Feats.addFeat());
-  $("#btn-add-special-ability").addEventListener("click", () => Feats.addSpecialAbility());
+  // A blank row from "+ Add" goes to the end of the list, beside the button,
+  // whatever sections the list has (feats.js#placeRow).
+  $("#btn-add-feat").addEventListener("click", () => Feats.addFeat("", { atEnd: true }));
+  $("#btn-add-special-ability").addEventListener("click",
+    () => Feats.addSpecialAbility("", null, { atEnd: true }));
+  // Named sections (report rmx3ywr4n-jgtx): a header at the end, ready to name.
+  $("#btn-add-feat-section")?.addEventListener("click",
+    () => Feats.addSection("feats-container", "", { focus: true }));
+  $("#btn-add-special-section")?.addEventListener("click",
+    () => Feats.addSection("special-abilities-container", "", { focus: true }));
   $("#btn-add-gear").addEventListener("click", () => Equipment.addGearRow());
   $("#btn-add-magic-item").addEventListener("click", () => Equipment.addMagicItem());
   $("#btn-add-custom-skill").addEventListener("click", () => Skills.addCustomSkill());

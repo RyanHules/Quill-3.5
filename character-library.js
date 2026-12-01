@@ -277,9 +277,20 @@
         full['char-race'], full['char-deity'], full['char-campaign'],
         full['char-alignment'], full['char-gender'], full['notes'],
       );
-      // Feats / specialAbilities are arrays of strings.
+      // Feats are strings. A specialAbilities row is a string, or `{text, …}`
+      // when it carries an owner, a pin or a custom description (feats.js);
+      // search its text and the description. Pushing the object itself made
+      // every class feature unsearchable ("[object Object]").
       if (Array.isArray(full.feats)) bits.push(...full.feats);
-      if (Array.isArray(full.specialAbilities)) bits.push(...full.specialAbilities);
+      if (Array.isArray(full.specialAbilities)) {
+        for (const a of full.specialAbilities) {
+          if (typeof a === 'string') bits.push(a);
+          else if (a && typeof a === 'object') bits.push(a.text, a.desc);
+        }
+      }
+      for (const key of ['featSections', 'specialAbilitySections']) {
+        if (Array.isArray(full[key])) for (const s of full[key]) if (s && s.name) bits.push(s.name);
+      }
       // Attack notes (most attack arrays have a `notes` field).
       if (Array.isArray(full.attacks)) {
         for (const a of full.attacks) if (a && a.notes) bits.push(a.notes);

@@ -425,10 +425,8 @@
     if (!container || typeof Feats?.addSpecialAbility !== 'function') return;
     for (const text of list) {
       if (!text) continue;
-      Feats.addSpecialAbility(String(text));
-      const rows = container.querySelectorAll('.feat-row');
-      const lastTa = rows[rows.length - 1]?.querySelector('.special-ability-entry');
-      if (lastTa) lastTa.setAttribute(SA_MARK, '1');
+      // Marked (and saved, feats.js SA_MARKS) so a creature change can remove it.
+      Feats.addSpecialAbility(String(text), null, { mark: { [SA_MARK]: '1' } });
     }
   }
 

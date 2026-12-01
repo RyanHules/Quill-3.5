@@ -35,6 +35,7 @@
   // a clicked feature to its full text without re-querying. See
   // addOptionalFeatureToCharacter.
   let _currentOptionalFeatures = [];
+  let _currentOptionalOwner = null;
 
   function init() {
     const raceInput = document.getElementById('char-race');
@@ -323,6 +324,11 @@
       : (baseParsed && Array.isArray(baseParsed.data.optional_features)
           ? baseParsed.data.optional_features : []);
     _currentOptionalFeatures = optionalFeatures;
+    // Who prints them: the race itself, or the base race a variant inherits
+    // them from. The added row is pinned to that printing (report rmx3ypa7x).
+    _currentOptionalOwner = Array.isArray(parsed.optional_features)
+      ? { name: row.name, source: row.source, version: row.version }
+      : (baseParsed ? { name: baseParsed.name, source: null, version: null } : null);
 
     // 1. Type field — include subtypes parenthetically ("Humanoid (human,
     //    dragonblood)") so subtypes carried in the data show on the type.
@@ -583,14 +589,9 @@
       if (skipNames.has(t.name) && !t.description) continue;
       if (!t.name || !String(t.name).trim()) continue;
       const text = t.name;
-      Feats.addSpecialAbility(text);
-      // Tag the textarea we just added so we can find/remove it later.
-      // (The textarea is inside the last appended .feat-row.)
-      const rows = container.querySelectorAll('.feat-row');
-      const lastTa = rows[rows.length - 1]?.querySelector(
-        '.special-ability-entry'
-      );
-      if (lastTa) lastTa.setAttribute('data-from-race', '1');
+      // Marked so a race change can find and remove it; the marker is saved
+      // (feats.js SA_MARKS) and makes the row read-only.
+      Feats.addSpecialAbility(text, null, { mark: { 'data-from-race': '1' } });
     }
   }
 
@@ -633,10 +634,7 @@
     });
     for (const text of list) {
       if (!text) continue;
-      Feats.addSpecialAbility(String(text));
-      const rows = container.querySelectorAll('.feat-row');
-      const lastTa = rows[rows.length - 1]?.querySelector('.special-ability-entry');
-      if (lastTa) lastTa.setAttribute('data-from-race', '1');
+      Feats.addSpecialAbility(String(text), null, { mark: { 'data-from-race': '1' } });
     }
   }
 
@@ -729,13 +727,11 @@
     panel.style.display = bits.length ? 'block' : 'none';
   }
 
-  // Apply an optional racial feature onto the character: append it to the
+  // Apply an optional racial feature onto the character: add it to the
   // Feats-tab Special Abilities list. This is OPT-IN — optional features are
   // deliberately NOT part of the auto-populated always-on racial traits. The
-  // full verbatim text goes inline so the row is self-contained; the feats.js
-  // ⓘ resolver does NOT resolve optional features (they live in
-  // `optional_features`, not `traits`), so no confusing cross-lookup surfaces.
-  // De-dupes by feature name.
+  // row is the feature's name, pinned to the race that prints it; the ⓘ shows
+  // its text (feats.js reads `optional_features`). De-dupes by feature name.
   function addOptionalFeatureToCharacter(name) {
     const want = (name || '').trim().toLowerCase();
     const feat = (_currentOptionalFeatures || []).find(
@@ -756,16 +752,16 @@
       return first === feat.name.trim().toLowerCase();
     });
     if (already) { flashOptFeatNote(`${feat.name} already added.`); return; }
-    // The book prints each trait's text leading with its own "Label: …". Drop
-    // that leading label when it duplicates the (possibly disambiguated) feature
-    // name, so the row isn't "Slight Build\nSlight Build: …". Only strips when
-    // the label is a prefix of the name, so unrelated leading clauses survive.
-    let desc = (feat.description || '').trim();
-    const m = desc.match(/^([^:\n]{1,40}):\s+/);
-    if (m && feat.name.trim().toLowerCase().startsWith(m[1].trim().toLowerCase())) {
-      desc = desc.slice(m[0].length);
-    }
-    Feats.addSpecialAbility(`${feat.name}\n${desc}`);
+    // NAME ONLY, pinned to the race that prints it (report rmx3ypa7x-j3zs,
+    // Ryan's ruling: a row the sheet writes is read-only and its text lives
+    // behind the ⓘ). feats.js resolves the pin against `optional_features`.
+    // Not owner-marked: an optional feature is the player's choice, so a race
+    // change leaves it for them to remove, as before.
+    const owner = _currentOptionalOwner || {};
+    Feats.addSpecialAbility(feat.name, null, {
+      ref: { kind: 'race-optional', owner: owner.name || null, ownerType: 'race',
+             source: owner.source || null, version: owner.version || null, name: feat.name },
+    });
     flashOptFeatNote(`Added ${feat.name} to Special Abilities.`);
   }
 
@@ -1734,7 +1730,30 @@
     return m ? m[1].toUpperCase() : 'CHA';
   }
 
+  // The Special Abilities rows populateSpecialAbilities writes for the race in
+  // #char-race: its trait names, a variant's folded together with its base's,
+  // the same skips. feats.js re-owns a legacy save's bare rows by these
+  // (report round 6): before 2026-12-01 the data-from-race marker was not
+  // saved. Empty until the DB is loaded.
+  function traitRowNames() {
+    const raceInput = document.getElementById('char-race');
+    const key = String(raceInput && raceInput.value || '').trim().toLowerCase()
+      .replace(/\s*\(3\.0\)\s*$/, '').replace(/\s*\(3\.5\)\s*$/, '');
+    const raceId = key ? raceIndex.get(key) : undefined;
+    if (raceId === undefined) return [];
+    const row = DB.queryOne('SELECT data FROM entry WHERE id = ?', [raceId]);
+    if (!row) return [];
+    let parsed = {};
+    try { parsed = JSON.parse(row.data || '{}'); } catch (e) { return []; }
+    const baseParsed = resolveVariantBase(parsed);
+    const skipNames = new Set(['Darkvision', 'Low-Light Vision']);
+    return buildTraitList(parsed.traits, baseParsed && baseParsed.data)
+      .filter(t => t && t.name && String(t.name).trim() && !(skipNames.has(t.name) && !t.description))
+      .map(t => String(t.name));
+  }
+
   window.RacePicker = {
+    traitRowNames,
     resetWrites, applyByName: onRaceChosen, variantBaseName, getActiveSkillBonuses,
     getActiveSaveBonuses, getActiveACBonuses, getActiveSpeedBonuses,
     getActiveSenses, formatSenses, racialNaturalArmor, racialSpellResistance,

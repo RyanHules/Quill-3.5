@@ -7190,15 +7190,14 @@
     for (const w of wanted) {
       // sourceLabel: renders a read-only info box (like picker-added feats)
       // with the granting class shown as a tag, not an editable spec.
-      Feats.addFeat(w.feat, { sourceLabel: `${w.cls} bonus feat — L${w.level}`, featLevel: w.level });
-      const rows = container.querySelectorAll('.feat-row');
-      const row = rows[rows.length - 1];
+      // Marked and placed by addFeat (the end of the unsectioned block); use
+      // the row it returns, not the list's last row.
+      const row = Feats.addFeat(w.feat, {
+        sourceLabel: `${w.cls} bonus feat — L${w.level}`, featLevel: w.level,
+        mark: { 'data-from-class-feat': '1' }, rowClass: 'feat-from-class',
+      });
       if (!row) continue;
-      row.dataset.fromClassFeat = '1';
       row.dataset.classFeatKey = w.key;
-      row.classList.add('feat-from-class');
-      const ta = row.querySelector('.feat-entry');
-      if (ta) ta.dataset.fromClassFeat = '1';
     }
   }
 
@@ -7996,23 +7995,18 @@
       const same = (oldByKey.get(featureKey(label)) || []).find(r => !keptRows.has(r));
       if (same) {
         const ta = same.querySelector('.special-ability-entry');
-        if (ta.value !== text) {
-          ta.value = text;
-          same.querySelector('.feat-rules')?.remove();   // its rules were for the old text
-          same.querySelector('.btn-feat-info')?.setAttribute('aria-expanded', 'false');
-          if (typeof window.autoExpand === 'function') window.autoExpand(ta);
-        }
         ta.setAttribute('data-from-class', tag);
+        // Rewrites the text (its rules were for the old text) and the locked
+        // name box the marker gives the row (feats.js, report rmx3ypa7x-j3zs).
+        Feats.setSpecialAbilityText(same, text);
         keptRows.add(same);
         placedAfter = same;
         continue;
       }
       const at = insertionPoint();
-      Feats.addSpecialAbility(text);
-      const rows = container.querySelectorAll('.feat-row');
-      const fresh = rows[rows.length - 1];
-      const lastTa = fresh?.querySelector('.special-ability-entry');
-      if (lastTa) lastTa.setAttribute('data-from-class', tag);
+      // The row addSpecialAbility returns: once the list has sections, a new
+      // row is not the last one (feats.js#placeRow).
+      const fresh = Feats.addSpecialAbility(text, tag);
       if (fresh && at && at !== fresh && at.parentNode === container) {
         container.insertBefore(fresh, at);
       }

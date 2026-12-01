@@ -17,9 +17,14 @@
 // The row text uses the Special Abilities idioms feats.js's ⓘ resolves:
 //   [Kraken] Improved Grab (Ex)                 a creature's ability
 //   [Rogue, class feature] Evasion (Ex)         a class's feature
-// then the printing's text, then "— <source>". A picked class feature is NOT
-// written "[Rogue 3] Evasion": that is the form class-picker stamps on its OWN
-// rows, and a level-up updates or removes every row starting "[Rogue ".
+//   Acrobatic Backstab                          a skill trick
+// and that is ALL the row holds (report rmx3ypa7x-j3zs, 2026-12-01): the row
+// is read-only, and carries a PIN to the printing picked ({kind, owner,
+// ownerType, source, name}), which the ⓘ reads first. Until then the picker
+// dumped the printing's text and "— <source>" into the row. A picked class
+// feature is NOT written "[Rogue 3] Evasion": that is the form class-picker
+// stamps on its OWN rows, and a level-up updates or removes every row starting
+// "[Rogue ".
 //
 // ACFs and substitution levels are class-tied and live in class-variants.js.
 
@@ -117,7 +122,7 @@
       for (const a of list) {
         if (!a || typeof a !== 'object' || !a.name) continue;
         const m = { owner: r.name, ownerType: r.type, source: r.source, version: r.version,
-                    kind: a.kind || '', text: String(a.description || '') };
+                    aname: String(a.name), kind: a.kind || '', text: String(a.description || '') };
         if (!allowed(m)) continue;
         const k = nameKey(a.name);
         if (k) groupInto(index, spellings, k, String(a.name).replace(/\s*\((?:Ex|Su|Sp|Ps|Psi)\)\s*$/i, '').trim(), m);
@@ -148,7 +153,7 @@
         // raw_text is the verbatim printing where description is older
         // shorter prose (feats.js#renderClassFeatureRules reads it first too).
         const m = { owner: r.name, ownerType: r.type, source: r.source, version: r.version,
-                    kind: f.kind || '', level: f.level_acquired || null,
+                    aname: String(f.name), kind: f.kind || '', level: f.level_acquired || null,
                     text: String(f.raw_text || f.description || '') };
         if (!allowed(m)) continue;
         groupInto(index, spellings, k, String(f.name).replace(/\s*\((?:Ex|Su|Sp|Ps|Psi)\)\s*$/i, '').trim(), m);
@@ -164,8 +169,19 @@
     return null;
   }
 
+  // The picker's Section <select>, from the list's current section headers.
+  function fillSapSections() {
+    const sel = document.getElementById('sap-section');
+    if (sel && typeof Feats !== 'undefined' && Feats.fillSectionSelect) {
+      Feats.fillSectionSelect(sel, 'special-abilities-container');
+    }
+  }
+
   function init() {
     rebuildIndex();
+    document.addEventListener('feat-sections-changed', (e) => {
+      if (!e.detail || e.detail.list === 'special-abilities-container') fillSapSections();
+    });
 
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', injectUI);
@@ -228,6 +244,10 @@
         <div class="field sap-printing-field" style="flex:2 1 14rem;min-width:12rem;display:none">
           <label>Printing</label>
           <select id="sap-printing"></select>
+        </div>
+        <div class="field" style="flex:1 1 9rem;min-width:8rem">
+          <label>Section</label>
+          <select id="sap-section" title="Add into one of the list's named sections"></select>
         </div>
         <button type="button" id="sap-lookup-add" class="btn-add"
                 style="height:2rem"
@@ -345,35 +365,46 @@
       info.innerHTML = renderMemberInfo(g, m);
     }
 
+    // Adds the NAME, pinned to the printing picked (report rmx3ypa7x-j3zs):
+    // the ⓘ carries the text, and reads exactly this printing, so a name
+    // shared with your race's own ability can't resolve to it (rmx3yln5y-n64).
     function addToSpecials() {
       const k = kind();
-      let name, text;
+      let text, ref;
       if (k === 'trick') {
         const r = trickIndex.get(nameIn.value.trim().toLowerCase());
         if (!r) { flash('Pick a skill trick first.', '#a66'); return; }
-        name = r.name;
-        text = formatForSpecials(r);
+        text = r.name;
+        ref = { kind: 'trick', owner: null, ownerType: 'skill_trick',
+                source: r.source || null, version: r.version || null, name: r.name };
       } else {
         const g = currentGroup();
         const m = currentMember();
         if (!g || !m) { flash(`Pick a ${KINDS[k].noun} first.`, '#a66'); return; }
         text = formatMember(k, g, m);
-        name = text.split('\n')[0];
+        ref = pinFor(k, g, m);
       }
-      // De-dupe by the row's first line (case-insensitive) so re-adding is a
-      // no-op; a different printing of the same ability is a different row.
-      const existing = Array.from(
-        document.querySelectorAll('#special-abilities-container ' +
-          '.special-ability-entry')
-      ).map(t => (t.value || '').toLowerCase());
-      if (existing.some(s => s.startsWith(name.toLowerCase()))) {
-        flash(`"${name}" already in Special Abilities.`, '#aa8');
+      // De-dupe: the same printing again is a no-op; a different printing of
+      // the same ability is a different row. A typed row (no pin) counts when
+      // its first line is this row's text.
+      const key = refKey(ref);
+      const dup = Array.from(document.querySelectorAll(
+        '#special-abilities-container .special-ability-entry')).some(t => {
+        let r = null;
+        try { r = t.dataset.ref ? JSON.parse(t.dataset.ref) : null; } catch (e) { r = null; }
+        if (r) return refKey(r) === key;
+        return (t.value || '').split('\n')[0].trim().toLowerCase() === text.toLowerCase();
+      });
+      if (dup) {
+        flash(`"${text}" already in Special Abilities.`, '#aa8');
         return;
       }
       if (typeof Feats !== 'undefined' &&
           typeof Feats.addSpecialAbility === 'function') {
-        Feats.addSpecialAbility(text);
-        flash(`Added "${name}".`, '#7a9');
+        const sectionSel = document.getElementById('sap-section');
+        Feats.addSpecialAbility(text, null, { ref,
+          section: sectionSel && sectionSel.value ? sectionSel.value : null });
+        flash(`Added "${text}".`, '#7a9');
       } else {
         flash('Feats module unavailable.', '#a66');
       }
@@ -387,6 +418,11 @@
       info.style.display = 'block';
       setTimeout(() => note.remove(), 3500);
     }
+
+    // The Section list follows the Special Abilities list's headers (the
+    // document listener is installed once, in init).
+    fillSapSections();
+    document.getElementById('sap-section').addEventListener('focus', fillSapSections);
 
     kindSel.addEventListener('change', () => {
       nameIn.value = '';
@@ -404,22 +440,33 @@
     refresh();
   }
 
-  function formatForSpecials(r) {
-    const head = [
-      r.name,
-      r.category && `${r.category} skill trick`,
-    ].filter(Boolean).join(' · ');
-    const body = r.benefit || r.description || '';
-    return body ? `${head}\n${body}` : head;
-  }
-
-  // The Special Abilities row for one printing (see the file header for the
-  // two bracket idioms and why a class feature carries no level).
+  // The Special Abilities row for one printing: its NAME only (see the file
+  // header for the two bracket idioms and why a class feature carries no
+  // level). The text and the book are the pin's job (pinFor), not the row's.
   function formatMember(kind, g, m) {
     const kindTag = m.kind ? ` (${m.kind})` : '';
     const owner = kind === 'feature' ? `${m.owner}, class feature` : m.owner;
-    const head = `[${owner}] ${g.name}${kindTag}`;
-    return [head, m.text.trim(), m.source ? `— ${m.source}` : ''].filter(Boolean).join('\n');
+    return `[${owner}] ${g.name}${kindTag}`;
+  }
+
+  // The pin a printing's row carries: name + source, never an entry id. `lead`
+  // is the start of the printing's text, to tell apart an entry's same-named
+  // abilities (105 creature abilities share a name with a sibling in their own
+  // entry: Common Raggamoffyn prints Control Host five times, Canoloth two
+  // Immunities).
+  function pinFor(kind, g, m) {
+    const lead = String(m.text || '').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 60);
+    return {
+      kind: kind === 'feature' ? 'feature' : 'creature',
+      owner: m.owner, ownerType: m.ownerType,
+      source: m.source || null, version: m.version || null,
+      name: m.aname || g.name,
+      level: kind === 'feature' ? (m.level || null) : undefined,
+      lead: lead || undefined,
+    };
+  }
+  function refKey(r) {
+    return [r.kind, r.owner, r.source, nameKey(r.name)].map(x => String(x || '').toLowerCase()).join('|');
   }
 
   function renderInfo(r) {
@@ -463,8 +510,8 @@
   }
   function escapeAttr(s) { return escapeHtml(s); }
 
-  // Exposed for the suites: the row text a printing becomes.
-  window.SpecialAbilityPicker = { formatMember, nameKey };
+  // Exposed for the suites: the row text and the pin a printing becomes.
+  window.SpecialAbilityPicker = { formatMember, pinFor, nameKey };
 
   DB.ready.then((db) => { if (db) init(); });
 })();
