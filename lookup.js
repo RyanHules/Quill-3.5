@@ -4879,7 +4879,8 @@
           hd:    parseHDCount(r.hit_dice),
           size:  (r.creature_size || '').toLowerCase(),
           ctype: (r.creature_type || '').toLowerCase(),
-          align: (r.alignment || '').toLowerCase(),
+          // Codes read as words ("Always CE" -> "always chaotic evil").
+          align: expandAlignmentCodes(r.alignment).toLowerCase(),
         } : null,
       };
     });
@@ -5041,6 +5042,28 @@
   // `cr:<=6`, `hd:12`, `size:large`, `align:chaotic good`,
   // `type:outsider`.
 
+  // A printed alignment CODE read as its words, for `align:` only; the
+  // printed value is shown as printed. The later books print "CE", "Always
+  // LE" or "LE, NE, or CE" where the Monster Manual spells it out, so a
+  // substring match on the printed text missed 813 creature / npc rows
+  // (DB 20261201-6d85d229). N reads as "neutral", the spelling the stat
+  // blocks print. CASE-SENSITIVE on purpose: the same column prints "n/a".
+  // The DB tags them the same way (tag_inference.expand_alignment_codes), and
+  // test_pickers holds this map equal to deity-picker's ALIGNMENT_BY_CODE.
+  const ALIGNMENT_CODE_WORDS = {
+    LG: 'lawful good',    NG: 'neutral good',    CG: 'chaotic good',
+    LN: 'lawful neutral', N: 'neutral', TN: 'neutral',
+    CN: 'chaotic neutral',
+    LE: 'lawful evil',    NE: 'neutral evil',    CE: 'chaotic evil',
+  };
+  function expandAlignmentCodes(s) {
+    return String(s || '').replace(/\b(LG|NG|CG|LN|TN|CN|LE|NE|CE|N)\b/g,
+      (code) => ALIGNMENT_CODE_WORDS[code]);
+  }
+  // `align:chaotic evil` typed with a space (see parseQuery).
+  const ALIGN_TWO_WORDS_RX =
+    /(^|\s)((?:align|alignment):(?:lawful|neutral|chaotic))\s+(good|neutral|evil)(?=\s|$)/gi;
+
   // "1/2" → 0.5, "13" → 13. Returns null for "—" and other non-numbers.
   function crToNumber(s) {
     const frac = /^(\d+)\s*\/\s*(\d+)$/.exec(s);
@@ -5157,7 +5180,13 @@
       out.creature[k] = v;
     };
     const parts = [];
-    for (const token of String(raw || '').split(/\s+/)) {
+    // `align:chaotic evil` is ONE alignment, the way `align:chaotic-evil`
+    // is. The tokenizer splits on whitespace, so until 2026-12-01 it read as
+    // `align:chaotic` plus a free-text `evil`, which hits any chaotic entry
+    // whose text says "evil". A law/chaos word followed by a good/evil word
+    // joins, as the hyphen would.
+    const src = String(raw || '').replace(ALIGN_TWO_WORDS_RX, '$1$2-$3');
+    for (const token of src.split(/\s+/)) {
       if (!token) continue;
       const m = token.match(/^(@?[a-z_]+):(.*)$/i);
       if (m) {
@@ -5174,7 +5203,12 @@
           continue;
         }
         if ((k === 'size' || k === 'align' || k === 'alignment') && v) {
-          cre(k === 'size' ? 'size' : 'align', asText());
+          // A whole `align:` value that is a code reads as its words, the way
+          // the entry side does, so `align:ce` keeps reaching "CE" rows and
+          // reaches "Always chaotic evil" too.
+          const t = asText();
+          cre(k === 'size' ? 'size' : 'align',
+            k === 'size' ? t : (ALIGNMENT_CODE_WORDS[t.toUpperCase()] || t));
           continue;
         }
         if (k === 'tag' && v)       out.tags.add(v.toLowerCase());

@@ -10373,6 +10373,78 @@ test('lookup: creature + npc asked for together return both', (db) => {
     `${e.name} (${e.type}) leaked through`);
 });
 
+// The later books print the alignment as a code ("CE", "Always LE", "LE, NE, or
+// CE") where the Monster Manual spells it out, and `align:` substring-matched the
+// printed text, so `align:chaotic evil` never reached 813 creature / npc rows
+// (measured on DB 20261201-6d85d229). Each fixture's printed value was checked
+// against its page; the DB tags them the same way (test_db
+// TestAlignmentCodesReachTags).
+const hasPrinting = (list, name, source) =>
+  list.some(e => e.name === name && e.source === source);
+
+test('lookup: align: reaches alignments printed as codes', (db) => {
+  const L = loadLookupModule(db);
+  const out = L.rankResults('align:chaotic evil');
+  assertNotEmpty(out, 'align:chaotic evil returned nothing');
+  assert(hasPrinting(out, 'Abyssal Drake', 'Draconomicon'),
+    'Abyssal Drake ("Always chaotic evil") missing from align:chaotic evil');
+  assert(hasPrinting(out, 'Cesspit Ooze', 'Cityscape'),
+    'Cesspit Ooze ("CE") missing from align:chaotic evil');
+  assert(hasPrinting(out, 'Bladerager Troll', 'Monster Manual V'),
+    'Bladerager Troll ("Always CE") missing from align:chaotic evil');
+  // Every hit prints chaotic evil, as words or as the code.
+  const alignOf = (e) => (execOne(db,
+    'SELECT alignment FROM entry WHERE type = ? AND name = ? AND source = ? LIMIT 1',
+    [e.type, e.name, e.source]) || {}).alignment || '';
+  for (const e of out) {
+    const a = alignOf(e);
+    assert(/chaotic evil/i.test(a) || /\bCE\b/.test(a),
+      `${e.name} (${e.source}) prints ${JSON.stringify(a)}, not chaotic evil`);
+  }
+  const npc = L.rankResults('type:npc align:chaotic evil');
+  assert(hasPrinting(npc, 'Ambraga', 'Stormwrack'),
+    'Ambraga (npc, "CE") missing from type:npc align:chaotic evil');
+  // Typed with a space it is ONE alignment, not `align:chaotic` + text "evil".
+  const key = (list) => list.map(e => `${e.type}|${e.source}|${e.name}`).sort().join('\n');
+  assertEq(key(out), key(L.rankResults('align:chaotic-evil')),
+    'align:chaotic evil and align:chaotic-evil return different rows');
+});
+
+test('lookup: align: takes a code, and "n/a" is not neutral', (db) => {
+  const L = loadLookupModule(db);
+  const ce = L.rankResults('align:ce');
+  assert(hasPrinting(ce, 'Cesspit Ooze', 'Cityscape'),
+    'align:ce lost the rows that print "CE"');
+  assert(hasPrinting(ce, 'Abyssal Drake', 'Draconomicon'),
+    'align:ce must reach "Always chaotic evil" too');
+  const neutral = L.rankResults('align:neutral');
+  assert(hasPrinting(neutral, 'Adamantine Spider', 'Drow of the Underdark'),
+    'Adamantine Spider ("Always N") missing from align:neutral');
+  // The code match is case-sensitive because this column also prints "n/a".
+  assert(!hasPrinting(neutral, 'Living Astral Ship', 'Planar Handbook'),
+    'Living Astral Ship prints "n/a", and align:neutral read it as Neutral');
+});
+
+test('lookup: its alignment-code map agrees with the deity picker', () => {
+  const lk = (readSource('lookup.js')
+    .match(/ALIGNMENT_CODE_WORDS\s*=\s*\{([\s\S]*?)\};/) || [])[1];
+  const dp = (readSource('deity-picker.js')
+    .match(/ALIGNMENT_BY_CODE\s*=\s*\{([\s\S]*?)\};/) || [])[1];
+  assert(lk, 'lookup.js: ALIGNMENT_CODE_WORDS literal not found');
+  assert(dp, 'deity-picker.js: ALIGNMENT_BY_CODE literal not found');
+  const pairs = (block) => Object.fromEntries(
+    [...block.matchAll(/\b([A-Z]{1,2}):\s*'([^']+)'/g)].map(m => [m[1], m[2]]));
+  const words = pairs(lk);
+  const labels = pairs(dp);
+  assertEq(Object.keys(words).sort().join(','), Object.keys(labels).sort().join(','),
+    'lookup.js and deity-picker.js name different alignment codes');
+  // The dropdown says "True Neutral"; the stat blocks print "neutral".
+  for (const [code, label] of Object.entries(labels)) {
+    assertEq(words[code], label.toLowerCase().replace(/^true /, ''),
+      `ALIGNMENT_CODE_WORDS.${code}`);
+  }
+});
+
 // ---- tests: the lookup picks the same printing the pickers do -------------
 // (report fmsuwe0gw-c0rh)
 
