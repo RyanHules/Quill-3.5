@@ -126,7 +126,13 @@
         <div class="lookup-search-row">
           <input id="lookup-input" type="text" autocomplete="off"
                  spellcheck="false"
-                 placeholder="Search anything — feat, spell, rule, item, tag:metamagic, @source:DMG …">
+                 placeholder="${PLACEHOLDER.db}">
+          <span class="lookup-mode" role="group" aria-label="Search the database or this sheet">
+            <button type="button" data-mode="db" aria-pressed="true"
+                    title="Search the rules database">DB</button>
+            <button type="button" data-mode="sheet" aria-pressed="false"
+                    title="Search this character's sheet: every field on every tab">Sheet</button>
+          </span>
           <button type="button" class="lookup-dock" aria-pressed="false"
                   title="Dock beside the sheet: keep the lookup open while you use the sheet and switch tabs">⇥</button>
           <button type="button" class="lookup-close" data-close="1"
@@ -144,7 +150,7 @@
         <div class="lookup-footer" id="lookup-footer">
           <span class="lookup-hint">
             <kbd>↑</kbd><kbd>↓</kbd> navigate &nbsp;
-            <kbd>Enter</kbd> expand &nbsp;
+            <kbd>Enter</kbd> <span class="lookup-hint-enter">expand</span> &nbsp;
             <kbd>Esc</kbd> close
           </span>
           <span class="lookup-count" id="lookup-count"></span>
@@ -171,7 +177,124 @@
     inputEl.addEventListener('input', onInput);
     inputEl.addEventListener('keydown', onInputKey);
     wireDock();
+    wireMode();
     return modalEl;
+  }
+
+  // ---- Search mode: the database, or this sheet ---------------------------
+  //
+  // Report rmx3rg49v-ixoo (Ryan's ruling, 2026-12-01): Sheet mode finds any
+  // field on the sheet and jumps to it (sheet-search.js does the finding and
+  // the jumping). A per-browser preference like the dock, never in a save.
+  const MODE_KEY = 'dnd35-lookup-mode';
+  const PLACEHOLDER = {
+    db: 'Search anything — feat, spell, rule, item, tag:metamagic, @source:DMG …',
+    sheet: 'Search this sheet — any field on any tab: names, notes, feats, spells, items …',
+  };
+  let mode = (() => {
+    try { return localStorage.getItem(MODE_KEY) === 'sheet' ? 'sheet' : 'db'; }
+    catch (e) { return 'db'; }
+  })();
+  function setMode(m) {
+    mode = m === 'sheet' && window.SheetSearch ? 'sheet' : 'db';
+    try {
+      if (mode === 'sheet') localStorage.setItem(MODE_KEY, 'sheet');
+      else localStorage.removeItem(MODE_KEY);
+    } catch (e) { /* private mode */ }
+    applyMode();
+    selectedIdx = 0;
+    render(inputEl.value.trim());
+    inputEl.focus();
+  }
+  function applyMode() {
+    if (!modalEl) return;
+    modalEl.classList.toggle('sheet-mode', mode === 'sheet');
+    modalEl.querySelectorAll('.lookup-mode [data-mode]').forEach(b =>
+      b.setAttribute('aria-pressed', b.dataset.mode === mode ? 'true' : 'false'));
+    inputEl.placeholder = PLACEHOLDER[mode];
+    const hint = modalEl.querySelector('.lookup-hint-enter');
+    if (hint) hint.textContent = mode === 'sheet' ? 'jump to it' : 'expand';
+  }
+  function wireMode() {
+    modalEl.querySelector('.lookup-mode').addEventListener('click', (ev) => {
+      const b = ev.target.closest && ev.target.closest('[data-mode]');
+      if (b && b.dataset.mode !== mode) setMode(b.dataset.mode);
+    });
+    applyMode();
+  }
+
+  // Sheet results: Tab › sub-tab › section, then the field's label and value,
+  // the match marked. Picking one jumps to it (expandSelected).
+  function renderSheetResults(query, keepLimit) {
+    if (!keepLimit) resultLimit = MAX_RESULTS;
+    renderTagHints('');
+    if (!query) {
+      resultsEl.innerHTML =
+        '<div class="lookup-empty">Type to search every field on every tab: ' +
+        'names, notes, feats, special abilities, spells, items, skills. ' +
+        '<b>Enter</b> or a click jumps to it.</div>';
+      setCount('');
+      lastResults = [];
+      return;
+    }
+    const found = SheetSearch.search(query);
+    lastResults = found.results.slice(0, resultLimit);
+    resultsEl.innerHTML = '';
+    if (!lastResults.length) {
+      resultsEl.innerHTML = '<div class="lookup-empty">Nothing on this sheet matches.</div>';
+      setCount('0');
+      return;
+    }
+    const mark = (text) => {
+      const t = String(text);
+      const i = t.toLowerCase().indexOf(query.toLowerCase());
+      if (i < 0) return escapeHtml(t);
+      return escapeHtml(t.slice(0, i)) + '<mark>' + escapeHtml(t.slice(i, i + query.length)) +
+        '</mark>' + escapeHtml(t.slice(i + query.length));
+    };
+    lastResults.forEach((r, i) => {
+      const row = document.createElement('div');
+      row.className = 'lookup-row sheet-row' + (i === selectedIdx ? ' selected' : '');
+      row.setAttribute('role', 'option');
+      row.setAttribute('aria-selected', i === selectedIdx ? 'true' : 'false');
+      const kind = r.kind === 'heading' ? 'Section' : 'Field';
+      const name = r.kind === 'heading' ? mark(r.label)
+        : (r.label ? `<span class="sheet-row-label">${mark(r.label)}</span>` : '') +
+          (r.value ? `<span class="sheet-row-value">${mark(SheetSearch.snippet(r.value, query))}</span>`
+                   : '<span class="sheet-row-empty">(empty)</span>');
+      row.innerHTML =
+        `<span class="lookup-row-type">${kind}</span>` +
+        `<span class="lookup-row-name">${name}</span>` +
+        `<span class="lookup-row-meta">${escapeHtml(r.path.join(' › '))}</span>`;
+      row.addEventListener('click', () => {
+        selectedIdx = i;
+        paintSelection();
+        expandSelected();
+      });
+      resultsEl.appendChild(row);
+    });
+    if (found.total > lastResults.length) {
+      const step = Math.min(MAX_RESULTS, found.total - lastResults.length);
+      setCountHtml(`showing ${lastResults.length} of ${found.total} ` +
+        `<button type="button" id="lookup-more">show ${step} more</button>`);
+      const btn = document.getElementById('lookup-more');
+      if (btn) btn.addEventListener('click', () => {
+        resultLimit += MAX_RESULTS;
+        render(inputEl.value.trim(), true);
+      });
+    } else {
+      setCount(`${found.total} on this sheet`);
+    }
+    if (selectedIdx >= lastResults.length) selectedIdx = 0;
+    paintSelection();
+  }
+
+  // Jump to a Sheet result. As an overlay the lookup covers the sheet, so it
+  // closes; docked, it stays beside it.
+  function jumpToSheetResult(r) {
+    if (!r || !window.SheetSearch) return;
+    if (!dock.docked) close();
+    SheetSearch.jump(r);
   }
 
   // ---- Docked (split view) ------------------------------------------------
@@ -358,6 +481,7 @@
   function expandSelected() {
     const row = resultsEl.querySelectorAll('.lookup-row')[selectedIdx];
     if (!row) return;
+    if (mode === 'sheet') { jumpToSheetResult(lastResults[selectedIdx]); return; }
     if (row.classList.contains('expanded')) {
       row.classList.remove('expanded');
       row.querySelector('.lookup-row-detail')?.remove();
@@ -5806,14 +5930,16 @@
   // player's place.
   let lastSearchKey = null;
   function searchKey(query) {
-    return `${query}\u0000${[...activeTypes].sort().join(',')}`;
+    return `${mode}\u0000${query}\u0000${[...activeTypes].sort().join(',')}`;
   }
   function render(query, keepLimit) {
     const key = searchKey(query);
     const isNewSearch = key !== lastSearchKey;
     lastSearchKey = key;
-    try { renderResults(query, keepLimit); }
-    finally { if (isNewSearch && resultsEl) resultsEl.scrollTop = 0; }
+    try {
+      if (mode === 'sheet' && window.SheetSearch && resultsEl) renderSheetResults(query, keepLimit);
+      else renderResults(query, keepLimit);
+    } finally { if (isNewSearch && resultsEl) resultsEl.scrollTop = 0; }
   }
   function renderResults(query, keepLimit) {
     if (!keepLimit) resultLimit = MAX_RESULTS;

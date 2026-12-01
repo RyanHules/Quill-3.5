@@ -9627,6 +9627,59 @@
     await newCharacter();
   });
 
+  regression('RQ76: the lookup\'s Sheet mode finds a field on any tab and jumps to it', async () => {
+    // Report rmx3rg49v-ixoo; Ryan's ruling: any field, labels too, jump to it.
+    const savedMode = localStorage.getItem('dnd35-lookup-mode');
+    try {
+      await newCharacter();
+      Spells.addCaster('spellcasting', { name: 'Wizard' });
+      await wait(100);
+      const panel = $$('#spells-content > .inner-tab-content').pop();
+      const box = panel.querySelector('textarea');
+      box.value = 'Fireball, Haste';
+      Feats.addSpecialAbility('[Neh-Thalggu (Brain Collector)] Extract Brains (Sp)', null,
+        { ref: { kind: 'creature', owner: 'Neh-Thalggu (Brain Collector)', ownerType: 'creature',
+                 source: 'Epic Level Handbook', name: 'Extract Brains' } });
+      $('.tab[data-tab="tab-character"]').click();
+      await rq6WithLookup(false, async (m) => {
+        m.querySelector('.lookup-mode [data-mode="sheet"]').click();
+        const input = $('#lookup-input');
+        input.value = 'fireball';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        await wait(80);
+        const rows = $$('#lookup-results .lookup-row');
+        expect(rows.length, 1, 'RQ76: the one field holding it, on a tab that is not showing');
+        expectIncludes(rows[0].textContent, 'Spells › Wizard', 'RQ76: named by tab and sub-tab');
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        await wait(120);
+        expect($('.tab.active').dataset.tab, 'tab-spells', 'RQ76: Enter opens its tab');
+        expect(panel.classList.contains('active'), true, 'RQ76: and its sub-tab');
+        expect(document.activeElement, box, 'RQ76: and focuses the field');
+        expect(m.style.display, 'none', 'RQ76: as an overlay, the lookup gets out of the way');
+      });
+      await rq6WithLookup(true, async (m) => {
+        m.querySelector('.lookup-mode [data-mode="sheet"]').click();
+        const input = $('#lookup-input');
+        input.value = 'extract brains';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        await wait(80);
+        $('#lookup-results .lookup-row').click();
+        await wait(120);
+        expect($('.tab.active').dataset.tab, 'tab-feats', 'RQ76: a read-only row is found by its text');
+        expect($('#special-abilities-container .feat-row').classList.contains('sheet-jump-flash'), true,
+          'RQ76: the row it stands in is shown');
+        expect(m.style.display !== 'none', true, 'RQ76: docked, the lookup stays open');
+        m.querySelector('.lookup-mode [data-mode="db"]').click();
+      });
+      expect('dnd35-lookup-mode' in appCollect(), false, 'RQ76: the mode is a browser preference, never saved');
+    } finally {
+      if (savedMode === null) localStorage.removeItem('dnd35-lookup-mode');
+      else localStorage.setItem('dnd35-lookup-mode', savedMode);
+      $('.tab[data-tab="tab-character"]').click();
+      await newCharacter();
+    }
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

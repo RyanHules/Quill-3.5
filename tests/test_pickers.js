@@ -13738,8 +13738,8 @@ test('lookup: a new search starts at the top; the same search re-rendered keeps 
   assert(/const isNewSearch = key !== lastSearchKey;/.test(body) && /resultsEl\.scrollTop = 0/.test(body),
     'render() must reset the results scroll when the search key changes');
   const key = extractFunctionBody(src, 'searchKey') || '';
-  assert(/activeTypes/.test(key),
-    'the search key covers the type filters, not just the text');
+  assert(/mode/.test(key) && /activeTypes/.test(key),
+    'the search key covers the mode and the type filters, not just the text');
 });
 
 test('specials: every sheet-written row keeps its owner marker through a save (report rmx3ypa7x)', () => {
@@ -13850,6 +13850,23 @@ test('library search reads a special-ability row\'s text, not "[object Object]"'
   assert(t.includes('[rogue 2] evasion') && t.includes('int to cmb') && t.includes('combat defense'),
     'class rows, descriptions and section names are searchable');
   assert(!t.includes('[object object]'), 'no object reaches the search text');
+});
+
+test('sheet search: loads before the lookup, and its mode is never character data', () => {
+  // Report rmx3rg49v-ixoo.
+  const html = readSource('index.html');
+  const a = html.indexOf("'sheet-search.js'"), b = html.indexOf("'lookup.js'");
+  assert(a > 0 && a < b, 'sheet-search.js is listed before lookup.js');
+  const offenders = [];
+  for (const f of fs.readdirSync(ROOT).filter(f => f.endsWith('.js'))) {
+    if (f === 'lookup.js') continue;
+    if (readSource(f).includes('dnd35-lookup-mode')) offenders.push(f);
+  }
+  assert(offenders.length === 0, 'the lookup mode key belongs to lookup.js only: ' + offenders.join(', '));
+  const ss = rq6strip(readSource('sheet-search.js'));
+  assert(!/collectData|SaveBackend|localStorage/.test(ss), 'sheet-search.js reads the page and writes nothing');
+  assert(!/placeholder\)/.test(extractFunctionBody(ss, 'labelOf') || ''),
+    'a placeholder is not a label (it made every feat row match "details")');
 });
 
 (async function main() {
