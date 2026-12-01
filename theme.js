@@ -5,7 +5,7 @@
 // per-browser preference in localStorage, and the 🎨 header button + menu.
 //
 //   Theme.list()     -> [{ key, name, desc, swatch }]  (copies)
-//   Theme.get()      -> the active key ('default' when none is set)
+//   Theme.get()      -> the active key (DEFAULT_KEY when none is stored)
 //   Theme.set(key)   -> true if applied, false for an unknown key
 //
 // The choice is a BROWSER preference, not character data: it lives in
@@ -21,11 +21,19 @@ const Theme = (function () {
   'use strict';
 
   const STORAGE_KEY = 'dnd35-theme';
+  // Graphite is the default (report rmx00pwxh-e9kk, 2026-11-28): a browser with
+  // no stored choice gets it. Navy is the original palette, the top of
+  // styles.css with NO data-theme attribute, so the attribute's absence still
+  // renders byte-for-byte what the sheet looked like before themes existed.
+  // Only a non-default choice is stored, so a browser that never picked one
+  // moved to Graphite with this change (the point of the report).
+  const DEFAULT_KEY = 'graphite';
+  const BASE_KEY = 'navy';   // the palette with no attribute
   const THEMES = [
-    { key: 'default', name: 'Default', desc: 'Navy and crimson, the original look',
-      swatch: ['#1a1a2e', '#16213e', '#e94560'] },
-    { key: 'graphite', name: 'Graphite', desc: 'Grays and blacks, steel-blue accent',
+    { key: 'graphite', name: 'Graphite', desc: 'Grays and blacks, steel-blue accent (default)',
       swatch: ['#121212', '#1e1e1e', '#5fa8d8'] },
+    { key: 'navy', name: 'Navy', desc: 'Navy and crimson, the original look',
+      swatch: ['#1a1a2e', '#16213e', '#e94560'] },
   ];
 
   let triggerBtn = null;
@@ -38,16 +46,16 @@ const Theme = (function () {
   }
   function writeStored(key) {
     try {
-      if (key === 'default') localStorage.removeItem(STORAGE_KEY);
+      if (key === DEFAULT_KEY) localStorage.removeItem(STORAGE_KEY);
       else localStorage.setItem(STORAGE_KEY, key);
     } catch (e) { /* private mode / blocked storage: the theme still applies */ }
   }
 
-  // The default theme is the ABSENCE of the attribute, so the default page is
-  // byte-for-byte what it was before themes existed.
+  // Navy is the ABSENCE of the attribute (the base palette); every other theme
+  // is its own :root[data-theme] block.
   function apply(key) {
     const root = document.documentElement;
-    if (key === 'default') root.removeAttribute('data-theme');
+    if (key === BASE_KEY) root.removeAttribute('data-theme');
     else root.setAttribute('data-theme', key);
   }
 
@@ -57,7 +65,8 @@ const Theme = (function () {
 
   function get() {
     const k = document.documentElement.getAttribute('data-theme');
-    return k && known(k) ? k : 'default';
+    if (!k) return BASE_KEY;
+    return known(k) ? k : DEFAULT_KEY;
   }
 
   function set(key) {
@@ -192,12 +201,12 @@ const Theme = (function () {
   // Re-validate what the <head> script applied: a key from a theme that no
   // longer exists falls back to the default instead of a half-styled page.
   const stored = readStored();
-  apply(stored && known(stored) ? stored : 'default');
+  apply(stored && known(stored) ? stored : DEFAULT_KEY);
 
   // Another tab changed the theme: follow it.
   window.addEventListener('storage', e => {
     if (e.key !== STORAGE_KEY) return;
-    const k = e.newValue && known(e.newValue) ? e.newValue : 'default';
+    const k = e.newValue && known(e.newValue) ? e.newValue : DEFAULT_KEY;
     apply(k);
     renderMenu();
   });
@@ -208,6 +217,6 @@ const Theme = (function () {
     insertTrigger();
   }
 
-  return { list, get, set };
+  return { list, get, set, DEFAULT_KEY };
 })();
 window.Theme = Theme;

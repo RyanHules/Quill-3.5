@@ -12752,8 +12752,6 @@ test('gestalt: the same class on both sides at the same level warns; a split doe
 function loadTheme(stored) {
   const attrs = {};
   const store = stored === undefined ? {} : { 'dnd35-theme': stored };
-  // What the <head> inline script does before theme.js runs.
-  if (store['dnd35-theme']) attrs['data-theme'] = store['dnd35-theme'];
   const events = [];
   const root = {
     getAttribute: k => (k in attrs ? attrs[k] : null),
@@ -12772,49 +12770,60 @@ function loadTheme(stored) {
   };
   function CustomEvent(type, init) { this.type = type; this.detail = init && init.detail; }
   const window = { addEventListener() {} };
+  // Run index.html's OWN <head> script first (the line that reads the stored
+  // key), so the test and the page can't disagree about the default.
+  const head = readSource('index.html').split(/\r?\n/)
+    .find(l => l.includes("localStorage.getItem('dnd35-theme')"));
+  assert(head, "index.html must apply the stored theme in a <head> script");
+  new Function('document', 'localStorage', head)(document, localStorage);
   const Theme = new Function('window', 'document', 'localStorage', 'CustomEvent',
     readSource('theme.js') + '\n;return Theme;')(window, document, localStorage, CustomEvent);
   return { Theme, attrs, store, events, window };
 }
 
-test('theme: Theme.list/get/set behave; default theme is the absence of data-theme', () => {
+test('theme: Graphite is the default; Navy (the original palette) is the absence of data-theme', () => {
+  // Report rmx00pwxh-e9kk: "change default theme to graphite".
   const { Theme, attrs, store, events, window } = loadTheme();
   for (const fn of ['list', 'get', 'set']) {
     assert(typeof Theme[fn] === 'function', `theme.js: Theme.${fn} is missing.`);
   }
   assert(window.Theme === Theme, 'theme.js must also publish window.Theme.');
   const keys = Theme.list().map(t => t.key);
-  assert(keys.includes('default') && keys.includes('graphite'),
-    `Theme.list() must include default + graphite (got ${keys.join(', ')}).`);
+  assert(keys.includes('navy') && keys.includes('graphite'),
+    `Theme.list() must include navy + graphite (got ${keys.join(', ')}).`);
   for (const t of Theme.list()) {
     assert(t.name && Array.isArray(t.swatch) && t.swatch.length,
       `Theme.list(): "${t.key}" needs a name and swatch colours for the menu.`);
   }
   Theme.list()[0].key = 'mutated';
-  assert(Theme.list()[0].key === 'default', 'Theme.list() must return copies.');
+  assert(Theme.list()[0].key === 'graphite', 'Theme.list() must return copies, default first.');
 
-  assertEq(Theme.get(), 'default', 'fresh page');
-  assert(!('data-theme' in attrs), 'default theme must not set data-theme.');
+  assertEq(Theme.get(), 'graphite', 'fresh page, nothing stored');
+  assertEq(attrs['data-theme'], 'graphite', 'the default must be applied by the <head> script');
+  assert(!('dnd35-theme' in store), 'the default is not written to storage.');
   assertEq(Theme.set('no-such-theme'), false, 'unknown key must be refused');
-  assertEq(Theme.get(), 'default', 'a refused key changes nothing');
+  assertEq(Theme.get(), 'graphite', 'a refused key changes nothing');
 
-  assertEq(Theme.set('graphite'), true, 'set(graphite)');
-  assertEq(attrs['data-theme'], 'graphite', 'set() writes <html data-theme>');
-  assertEq(store['dnd35-theme'], 'graphite', 'set() persists under dnd35-theme');
-  assertEq(Theme.get(), 'graphite', 'get() after set()');
-  assert(events.some(e => e.type === 'theme-changed' && e.detail.key === 'graphite'),
+  assertEq(Theme.set('navy'), true, 'set(navy)');
+  assert(!('data-theme' in attrs), 'navy is the base palette: no attribute.');
+  assertEq(store['dnd35-theme'], 'navy', 'a non-default choice persists under dnd35-theme');
+  assertEq(Theme.get(), 'navy', 'get() after set(navy)');
+  assert(events.some(e => e.type === 'theme-changed' && e.detail.key === 'navy'),
     'set() must dispatch theme-changed.');
 
-  Theme.set('default');
-  assert(!('data-theme' in attrs), 'back to default removes the attribute.');
-  assert(!('dnd35-theme' in store), 'back to default clears the stored key.');
+  Theme.set('graphite');
+  assertEq(attrs['data-theme'], 'graphite', 'back to the default sets its attribute.');
+  assert(!('dnd35-theme' in store), 'back to the default clears the stored key.');
 });
 
-test('theme: a stored key that names no theme falls back to the default', () => {
+test('theme: a stored key survives a reload; one that names no theme falls back to Graphite', () => {
   const { Theme, attrs } = loadTheme('retired-theme');
-  assertEq(Theme.get(), 'default', 'stale stored key');
-  assert(!('data-theme' in attrs),
-    'theme.js must remove a data-theme the <head> script applied for an unknown key.');
+  assertEq(Theme.get(), 'graphite', 'stale stored key');
+  assertEq(attrs['data-theme'], 'graphite',
+    'theme.js must replace a data-theme the <head> script applied for an unknown key.');
+  const navy = loadTheme('navy');
+  assertEq(navy.Theme.get(), 'navy', 'a stored navy survives the reload');
+  assert(!('data-theme' in navy.attrs), 'a stored navy reloads with no attribute (no flash).');
   const ok = loadTheme('graphite');
   assertEq(ok.Theme.get(), 'graphite', 'a valid stored key survives the reload');
 });
@@ -12824,7 +12833,7 @@ test('theme: every listed theme has a :root[data-theme] block in styles.css', ()
   const css = readSource('styles.css').replace(/\/\*[\s\S]*?\*\//g, '');
   const { Theme } = loadTheme();
   for (const { key } of Theme.list()) {
-    if (key === 'default') continue;
+    if (key === 'navy') continue;   // the base palette: the top of styles.css
     assert(css.includes(`:root[data-theme="${key}"]`),
       `styles.css has no :root[data-theme="${key}"] block: picking "${key}" ` +
       'would silently render the default palette.');

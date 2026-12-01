@@ -5564,9 +5564,10 @@ body.lookup-docked #save-migration-banner { left: calc((100% - var(--lookup-dock
 /* ==================== THEMES ====================
    A theme is an override block on :root. theme.js sets <html data-theme="KEY">
    (an inline script in index.html's <head> applies the stored choice before
-   first paint, so there is no flash of the default palette). No attribute, or
-   data-theme="default", is the original palette defined at the top of this
-   file. To add a theme: copy the Graphite block, change what you want, and add
+   first paint, so there is no flash of the wrong palette). No attribute is
+   Navy, the original palette defined at the top of this file; Graphite is the
+   DEFAULT (a browser with no stored choice gets data-theme="graphite", report
+   rmx00pwxh-e9kk). To add a theme: copy the Graphite block, change what you want, and add
    its key to THEMES in theme.js; tests/test_pickers.js checks that every key
    listed there has a block here.
 

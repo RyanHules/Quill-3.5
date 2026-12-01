@@ -59,9 +59,11 @@
   </script>
   <script>
     // Colour theme, applied before first paint so a reload never flashes the
-    // default palette. theme.js owns the attribute and re-validates the key;
+    // wrong palette. theme.js owns the attribute and re-validates the key;
     // this is a per-browser preference, never part of a character save.
-    (function () { try { var t = localStorage.getItem('dnd35-theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {} })();
+    // No stored choice = Graphite (theme.js DEFAULT_KEY); "navy" is the base
+    // palette, i.e. no attribute.
+    (function () { var t = 'graphite'; try { t = localStorage.getItem('dnd35-theme') || 'graphite'; } catch (e) {} if (t !== 'navy') document.documentElement.setAttribute('data-theme', t); })();
   </script>
   <!-- ====================================================================
        Module load telemetry (LoadTracker). Tracks each module <script>'s

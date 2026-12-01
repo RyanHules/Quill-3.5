@@ -9376,6 +9376,39 @@
     });
   });
 
+  regression('RQ70: a browser with no stored theme gets Graphite; a stored Navy keeps the original palette', async () => {
+    // Report rmx00pwxh-e9kk. Loads the real page in a frame, so the <head> script
+    // and theme.js both run; the player's own preference is put back after.
+    const saved = localStorage.getItem('dnd35-theme');
+    const frame = document.createElement('iframe');
+    frame.style.cssText = 'position:fixed;left:-9999px;width:800px;height:600px';
+    const themeOf = async () => {
+      frame.src = location.pathname + '?rq70=' + Date.now();
+      await new Promise(r => { frame.onload = r; });
+      const de = frame.contentDocument.documentElement;
+      return { attr: de.getAttribute('data-theme'),
+        bg: frame.contentWindow.getComputedStyle(de).getPropertyValue('--bg').trim(),
+        get: frame.contentWindow.Theme && frame.contentWindow.Theme.get() };
+    };
+    try {
+      document.body.appendChild(frame);
+      localStorage.removeItem('dnd35-theme');
+      const fresh = await themeOf();
+      expect(fresh.attr, 'graphite', 'RQ70: nothing stored: Graphite is applied');
+      expect(fresh.get, 'graphite', 'RQ70: and Theme.get() says so');
+      expect(fresh.bg, '#121212', 'RQ70: with Graphite\'s page colour');
+      localStorage.setItem('dnd35-theme', 'navy');
+      const navy = await themeOf();
+      expect(navy.attr, null, 'RQ70: a stored Navy reloads with no attribute');
+      expect(navy.get, 'navy', 'RQ70: and Theme.get() says navy');
+      expect(navy.bg, '#1a1a2e', 'RQ70: the original navy page colour');
+    } finally {
+      frame.remove();
+      if (saved === null) localStorage.removeItem('dnd35-theme');
+      else localStorage.setItem('dnd35-theme', saved);
+    }
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();
