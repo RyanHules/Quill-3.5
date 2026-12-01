@@ -3685,6 +3685,9 @@ test('companion: every relevant class feature has metadata or explicit exclusion
     // a former class's familiar/companion, and now carries metadata instead.
     'Primeval/Primeval Form (Su)',
     'Yuan-Ti Cultist/Second Circle',
+    // 2026-12-01: Champions of Ruin L5656-5662, "as if you had cast a locate object spell and
+    // were FAMILIAR with the items" (the adjective again). Mirrors the None in OVERRIDES.
+    'Shade Hunter/Locate Ancient Magic (Su)',
     // 2026-11-04 (Lords of Madness / Masters of the Wild walks), each read:
     //   Cavefighting: "so FAMILIAR with the terrain features" - the adjective.
     //   Appraise Mount: compares two mounts; grants none.
@@ -7952,6 +7955,15 @@ test('printed cells: a class prints off its label only where the book really doe
     'Stormcaster 2 will': 1, 'Stormcaster 5 will': 1, 'Stormcaster 8 will': 1, // L7576-7582
     'Swordsage 13 bab': 1, 'Swordsage 17 bab': 1,                          // tome_of_battle L1559, L1563
     'Swift Scion 2 fort': 1,                                               // unearthed_arcana L18874
+    // champions_of_ruin L4580-4589 (Table 3-2, read on the page 2026-12-01): Fort and Ref
+    // print one above good at every odd level, Will one above poor at 2nd
+    'Justice of Weald and Woe 1 fort': 1, 'Justice of Weald and Woe 3 fort': 1,
+    'Justice of Weald and Woe 5 fort': 1, 'Justice of Weald and Woe 7 fort': 1,
+    'Justice of Weald and Woe 9 fort': 1,
+    'Justice of Weald and Woe 1 ref': 1, 'Justice of Weald and Woe 3 ref': 1,
+    'Justice of Weald and Woe 5 ref': 1, 'Justice of Weald and Woe 7 ref': 1,
+    'Justice of Weald and Woe 9 ref': 1,
+    'Justice of Weald and Woe 2 will': 1,
   };
   const rows = execAll(db,
     "SELECT name, json_extract(data, '$.bab_progression') AS bab, json_extract(data, '$.fort_progression') AS fort, "
