@@ -9627,6 +9627,26 @@
     await newCharacter();
   });
 
+  regression('RQ78: loading a character recalculates a few times, not once per field', async () => {
+    // Ryan, 2026-12-01: "loading Quall takes 10-15 s". Every synthetic input
+    // event a loader fired ran a full recalcAll and its audit: 27 on Quall.
+    await newCharacter();
+    const blob = {
+      'char-name': 'Load Probe', 'char-race': 'Elf', 'str-score': '14',
+      feats: ['Power Attack', 'Cleave', 'Iron Will', 'Alertness', 'Weapon Focus (longsword)'],
+      specialAbilities: ['Trance', '[Rogue 2] Evasion', 'My own thing'],
+      casters: [{ type: 'spellcasting', name: 'Wizard' }],
+      _homebrew: { if_free_for_jianghu: true },
+    };
+    let n = 0;
+    const real = Character.recalc;
+    Character.recalc = function () { n++; return real.apply(this, arguments); };
+    try { appLoad(blob); } finally { Character.recalc = real; }
+    expect(n <= 3, true, `RQ78: ${n} recalcs during one load (was one per synthetic input event)`);
+    expect($('#char-name').value, 'Load Probe', 'RQ78: and the load still loads');
+    await newCharacter();
+  });
+
   regression('RQ76: the lookup\'s Sheet mode finds a field on any tab and jumps to it', async () => {
     // Report rmx3rg49v-ixoo; Ryan's ruling: any field, labels too, jump to it.
     const savedMode = localStorage.getItem('dnd35-lookup-mode');

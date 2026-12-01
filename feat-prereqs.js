@@ -537,9 +537,7 @@ const FeatPrereqs = (function () {
     if (!has) {
       // "Weapon Proficiency (crossbow type chosen)" names no real feat (it is
       // Simple / Martial / Exotic …), so not holding it proves nothing.
-      if (window.DB && DB.isLoaded() && !DB.queryOne(
-          "SELECT 1 AS x FROM entry WHERE type='feat' AND name = ? COLLATE NOCASE LIMIT 1",
-          [featName])) {
+      if (window.DB && DB.isLoaded() && !isKnownFeatName(featName)) {
         return { status: 'unknown', detail: 'not a known feat name' };
       }
       return { status: 'unmet', detail: `${featName} not taken` };
@@ -705,13 +703,8 @@ const FeatPrereqs = (function () {
         // don't false-fail on free-text class-feature requirements
         // like "skirmish or sneak attack ability".
         if (have) return { status: 'satisfied', detail: 'taken' };
-        if (window.DB && DB.isLoaded()) {
-          const exists = DB.queryOne(
-            "SELECT 1 AS x FROM entry WHERE type='feat' " +
-            "AND name = :n COLLATE NOCASE LIMIT 1", { ':n': a.name });
-          if (!exists) {
-            return { status: 'unknown', detail: 'not a known feat name' };
-          }
+        if (window.DB && DB.isLoaded() && !isKnownFeatName(a.name)) {
+          return { status: 'unknown', detail: 'not a known feat name' };
         }
         return { status: 'unmet', detail: 'not taken' };
       }
@@ -836,10 +829,26 @@ const FeatPrereqs = (function () {
   // skipped every specialized feat. Order is the sheet-wide source-recency
   // rule: 3.5 before 3.0, then the newest book.
   //   → { name, prereq, feat, spec } | null
+  //
+  // CACHED (2026-12-01, Ryan: "loading Quall takes 10-15 s"). The answer
+  // depends only on the DB, which never changes while the page is open, and
+  // not on the book filter; but the audit asks it for every feat on every
+  // recalc, and the planner reads the type index here (every feat, per
+  // call), so a Quall load spent ~2 s in these queries alone. Keyed by the
+  // line folded the way COLLATE NOCASE folds (ASCII only); a copy goes out so
+  // no caller can change the cached answer.
+  const _resolveFeatCache = new Map();
+  const nocase = (s) => String(s).replace(/[A-Z]/g, c => c.toLowerCase());
   function resolveFeat(featLine) {
     if (!(window.DB && DB.isLoaded())) return null;
     const line = String(featLine || '').split(/\r?\n/)[0].trim();
     if (!line) return null;
+    const key = nocase(line);
+    if (!_resolveFeatCache.has(key)) _resolveFeatCache.set(key, resolveFeatUncached(line));
+    const hit = _resolveFeatCache.get(key);
+    return hit ? Object.assign({}, hit) : null;
+  }
+  function resolveFeatUncached(line) {
     const m = line.match(/^(.*?)\s*\(([^)]*)\)\s*$/);
     const tries = m && m[1].trim() ? [[line, null], [m[1].trim(), m[2].trim().toLowerCase()]]
                                    : [[line, null]];
@@ -853,6 +862,17 @@ const FeatPrereqs = (function () {
       if (row) return { name: row.name, prereq: row.p, feat: row.name, spec: spec || null };
     }
     return null;
+  }
+
+  // "Is this a feat the DB has at all?" — the same question two checks asked
+  // with a query each, per prereq atom, per evaluation. One set, built once.
+  let _featNameSet = null;
+  function isKnownFeatName(name) {
+    if (!_featNameSet) {
+      _featNameSet = new Set((DB.query(
+        "SELECT DISTINCT name AS n FROM entry WHERE type='feat'") || []).map(r => nocase(r.n)));
+    }
+    return _featNameSet.has(nocase(name));
   }
 
   // ---- Phase B: history-aware snapshot ------------------------------

@@ -592,58 +592,71 @@
   function loadData(data) {
     if (!data) return;
     renameMonsterClasses(data);
-    resetSavedFields();
-    clearFieldOwnership();
-    clearInfoPanels();
-    if (typeof RaceUnify !== "undefined" && RaceUnify.reset) RaceUnify.reset();
-    Character.loadData(data, getAbilityMod);
-    Equipment.loadData(data);
-    Spells.loadData(data);
-    Feats.loadData(data);
-    Companion.loadData(data);
-    ClassFeatures.loadData(data);
-    if (typeof Bloodline !== "undefined") Bloodline.loadData(data);
-    if (typeof Conditions !== "undefined") Conditions.loadData(data);
-    if (typeof DefenseRiders !== "undefined") DefenseRiders.loadData(data);
-    if (typeof CombatOptions !== "undefined") CombatOptions.loadData(data);
-    if (typeof SoulmeldEffects !== "undefined") SoulmeldEffects.loadData(data);
-    // After Equipment.loadData, whose gear rows it reads.
-    if (typeof StaffUse !== "undefined") StaffUse.loadData(data);
-    if (typeof Senses !== "undefined") Senses.loadData(data);
-    if (typeof Audit !== "undefined") Audit.loadData(data);
-    if (typeof BookFilter !== "undefined") BookFilter.loadData(data);
-    if (typeof HomebrewFilter !== "undefined") HomebrewFilter.loadData(data);
-    if (data.skills) Skills.loadData(data.skills, getAbilityMod);
-    else Skills.build(getAbilityMod);
-    Skills.loadCustomSkills(data.customSkills || [], getAbilityMod);
-    // CharacterHistory runs LAST so it can reconstruct from current
-    // totals if the saved data has no history field (migration path).
-    // The reconstruction inputs (applied classes, current feat names,
-    // per-class hit dies) are read off the now-populated state.
-    if (typeof CharacterHistory !== "undefined") {
-      const pickedClasses = (typeof ClassPicker !== "undefined" &&
-                  typeof ClassPicker.getState === "function")
-        ? ClassPicker.getState() : [];
-      const pickedClassesB = (typeof ClassPicker !== "undefined" &&
-                  typeof ClassPicker.isGestalt === "function" &&
-                  ClassPicker.isGestalt() &&
-                  typeof ClassPicker.getStateB === "function")
-        ? ClassPicker.getStateB() : [];
-      const tlFeats = collectFeatsForTimeline();
-      const opts = {
-        classes: pickedClasses,
-        feats: tlFeats.regular,
-        options: {
-          pathfinderFeats: false,
-          hitDieByClass: collectHitDiceFromDB(pickedClasses.concat(pickedClassesB)),
-          grantsHitDie: ClassPicker.grantsHitDie,
-          classesB: pickedClassesB,
-          bonusFeats: tlFeats.bonus,
-        },
-      };
-      CharacterHistory.loadData(data, opts);
+    // The reset and the loaders fill fields and dispatch synthetic input
+    // events, and every one of those ran a full recalcAll (with its audit)
+    // synchronously: 27 of them on a Quall load (Ryan, 2026-12-01: "loading
+    // Quall takes 10-15 s"). Batched: they run with recalculation suspended,
+    // then ONE recalc, so reconcileClassPillars below reads a fully computed
+    // sheet rather than whatever the last mid-load recalc left. try/finally,
+    // as batchRecalc's note says.
+    suspendRecalc();
+    try {
+      resetSavedFields();
+      clearFieldOwnership();
+      clearInfoPanels();
+      if (typeof RaceUnify !== "undefined" && RaceUnify.reset) RaceUnify.reset();
+      Character.loadData(data, getAbilityMod);
+      Equipment.loadData(data);
+      Spells.loadData(data);
+      Feats.loadData(data);
+      Companion.loadData(data);
+      ClassFeatures.loadData(data);
+      if (typeof Bloodline !== "undefined") Bloodline.loadData(data);
+      if (typeof Conditions !== "undefined") Conditions.loadData(data);
+      if (typeof DefenseRiders !== "undefined") DefenseRiders.loadData(data);
+      if (typeof CombatOptions !== "undefined") CombatOptions.loadData(data);
+      if (typeof SoulmeldEffects !== "undefined") SoulmeldEffects.loadData(data);
+      // After Equipment.loadData, whose gear rows it reads.
+      if (typeof StaffUse !== "undefined") StaffUse.loadData(data);
+      if (typeof Senses !== "undefined") Senses.loadData(data);
+      if (typeof Audit !== "undefined") Audit.loadData(data);
+      if (typeof BookFilter !== "undefined") BookFilter.loadData(data);
+      if (typeof HomebrewFilter !== "undefined") HomebrewFilter.loadData(data);
+      if (data.skills) Skills.loadData(data.skills, getAbilityMod);
+      else Skills.build(getAbilityMod);
+      Skills.loadCustomSkills(data.customSkills || [], getAbilityMod);
+      // CharacterHistory runs LAST so it can reconstruct from current
+      // totals if the saved data has no history field (migration path).
+      // The reconstruction inputs (applied classes, current feat names,
+      // per-class hit dies) are read off the now-populated state.
+      if (typeof CharacterHistory !== "undefined") {
+        const pickedClasses = (typeof ClassPicker !== "undefined" &&
+                    typeof ClassPicker.getState === "function")
+          ? ClassPicker.getState() : [];
+        const pickedClassesB = (typeof ClassPicker !== "undefined" &&
+                    typeof ClassPicker.isGestalt === "function" &&
+                    ClassPicker.isGestalt() &&
+                    typeof ClassPicker.getStateB === "function")
+          ? ClassPicker.getStateB() : [];
+        const tlFeats = collectFeatsForTimeline();
+        const opts = {
+          classes: pickedClasses,
+          feats: tlFeats.regular,
+          options: {
+            pathfinderFeats: false,
+            hitDieByClass: collectHitDiceFromDB(pickedClasses.concat(pickedClassesB)),
+            grantsHitDie: ClassPicker.grantsHitDie,
+            classesB: pickedClassesB,
+            bonusFeats: tlFeats.bonus,
+          },
+        };
+        CharacterHistory.loadData(data, opts);
+      }
+      if (typeof BuildTimeline !== "undefined") BuildTimeline.render();
+    } finally {
+      resumeRecalc(false);
     }
-    if (typeof BuildTimeline !== "undefined") BuildTimeline.render();
+    recalcAll();
     // Now that every caster panel exists (Spells.loadData ran above), re-derive
     // the class-driven count fields so their auto-fill markers get re-stamped
     // (the class hook ran before the panels existed). Without this, a loaded

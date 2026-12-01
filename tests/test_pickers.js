@@ -13869,6 +13869,43 @@ test('sheet search: loads before the lookup, and its mode is never character dat
     'a placeholder is not a label (it made every feat row match "details")');
 });
 
+// ---- Load time (Ryan, 2026-12-01: "loading Quall takes 10-15 s") ---------
+
+test('load: the loaders run with recalculation suspended, then one recalc', () => {
+  // Every synthetic input event a loader dispatched ran a full recalcAll and
+  // its audit synchronously: 27 on a Quall load. Measured 9.7 s -> 1.2 s.
+  const src = rq6strip(readSource('app.js'));
+  const body = extractFunctionBody(src, 'loadData') || '';
+  const s = body.indexOf('suspendRecalc();');
+  const t = body.indexOf('try {', s);
+  const reset = body.indexOf('resetSavedFields();', t);
+  const first = body.indexOf('Character.loadData(data, getAbilityMod);', reset);
+  const last = body.indexOf('BuildTimeline.render();', first);
+  const f = body.indexOf('} finally {', last);
+  const r = body.indexOf('resumeRecalc(false);', f);
+  assert(s >= 0 && t > s && reset > t && first > reset && last > first && f > last && r > f,
+    'loadData: suspendRecalc, then the reset and every loader inside try, resumed in finally');
+  assert(/resumeRecalc\(false\);\s*\}\s*recalcAll\(\);/.test(body),
+    'one recalc after the batch, before reconcileClassPillars reads the sheet');
+});
+
+test('load: feat prerequisite lookups are cached, not one query per feat per audit', () => {
+  // The audit evaluates every feat on every recalc; these two lookups were a
+  // query each (the planner scans the feat type for name = ? COLLATE NOCASE).
+  const src = rq6strip(readSource('feat-prereqs.js'));
+  assert(/const _resolveFeatCache = new Map\(\);/.test(src)
+    && /_resolveFeatCache\.set\(key, resolveFeatUncached\(line\)\)/.test(src),
+    'resolveFeat answers from a cache keyed by the NOCASE-folded line');
+  assert(/return hit \? Object\.assign\(\{\}, hit\) : null;/.test(src),
+    'and hands out a copy, so no caller can change the cached answer');
+  assert(/function isKnownFeatName/.test(src)
+    && !/SELECT 1 AS x FROM entry WHERE type='feat'/.test(src),
+    'the "is it a feat at all" checks use one set, built once');
+  const nocase = new Function(`${src.match(/const nocase = [^;]+;/)[0]}; return nocase;`)();
+  assertEq(nocase('Power Attack'), 'power attack', 'NOCASE folds ASCII');
+  assertEq(nocase('Selûne'), 'selûne', 'and only ASCII, as SQLite does');
+});
+
 (async function main() {
   let db;
   try {
