@@ -324,6 +324,7 @@
   //   { types: ['arcane'|'divine'|'psionic'|'any', …],
   //     advancesAllLevels: bool,
   //     nonAdvancingLevels: [int, …]    // optional
+  //     nonAdvancingLevelsByType: { type: [int, …] }  // optional, per track
   //     perLevelChoice: bool,            // optional — Ultimate Magus
   //     requiresStyles: ['prepared'|'spontaneous', …]  // optional
   //     allowsMultiAdvance: bool         // optional — multi-target/level
@@ -693,6 +694,11 @@
             types: adv.types,
             advancesAllLevels: !!adv.advances_all_levels,
             nonAdvancingLevels: adv.non_advancing_levels,
+            // { type: [PrC levels that do NOT advance that type] }, for a PrC
+            // whose tracks advance on DIFFERENT levels (Dragon #313's Mind
+            // Mage: arcane skips 2 and 4, psionic skips 1 and 3). Absent on
+            // every other spec. See detectSpellAdvancement.
+            nonAdvancingLevelsByType: adv.non_advancing_levels_by_type,
             autoAdvanceLowerLevels: adv.auto_advance_lower_levels,
             perLevelChoice: !!adv.per_level_choice,
             requiresStyles: adv.requires_styles,
@@ -2608,8 +2614,11 @@
         // single-choice. A Mystic Theurge level advances one arcane class AND
         // one divine class — they are not alternatives to each other, so they
         // must not share a radio group.
+        // A per-track schedule shows only the tracks that advance at this
+        // level (a Mind Mage's 1st offers arcane targets, its 2nd psionic).
+        const advancingHere = typesAdvancingAt(adv, slot.prcLevel);
         for (const { type, candidates: cands } of byType) {
-          if (!cands.length) continue;
+          if (!cands.length || !advancingHere.includes(type)) continue;
           const grp = document.createElement('span');
           grp.style.cssText = 'display:inline-flex; gap:0.3rem; align-items:center;';
           const lbl = document.createElement('span');
@@ -3085,6 +3094,7 @@
       advancesOneOf:   e.advancesOneOf,
       perLevelChoice:         e.perLevelChoice,
       advancingLevels:        e.advancingLevels,
+      advancingLevelsByType:  e.advancingLevelsByType,
       autoAdvanceLowerLevels: e.autoAdvanceLowerLevels,
       requiresStyles:         e.requiresStyles,
       allowsMultiAdvance:     e.allowsMultiAdvance,
@@ -3157,6 +3167,7 @@
         advancesOneOf:   stub.advancesOneOf   || undefined,
         perLevelChoice:         stub.perLevelChoice         || undefined,
         advancingLevels:        stub.advancingLevels        || undefined,
+        advancingLevelsByType:  stub.advancingLevelsByType  || undefined,
         autoAdvanceLowerLevels: stub.autoAdvanceLowerLevels || undefined,
         requiresStyles:         stub.requiresStyles         || undefined,
         allowsMultiAdvance:     stub.allowsMultiAdvance     || undefined,
@@ -3190,6 +3201,7 @@
       advancesOneOf:   stub.advancesOneOf   || undefined,
       perLevelChoice:        stub.perLevelChoice         || undefined,
       advancingLevels:        stub.advancingLevels        || undefined,
+      advancingLevelsByType:  stub.advancingLevelsByType  || undefined,
       autoAdvanceLowerLevels: stub.autoAdvanceLowerLevels || undefined,
       requiresStyles:         stub.requiresStyles         || undefined,
       allowsMultiAdvance:     stub.allowsMultiAdvance     || undefined,
@@ -4152,6 +4164,42 @@
         advancingLevels.push(lv);
       }
       out.advancingLevels = advancingLevels;
+      // Per-track schedule (`nonAdvancingLevelsByType`, Dragon #313's Mind Mage:
+      // arcane at 1st, 3rd, 5th-10th; psionic at 2nd, 4th-10th). Each track
+      // gets its OWN list in `advancingLevelsByType`, and everything that
+      // credits a target reads it through advanceLevelsFor / typesAdvancingAt.
+      // The two type-blind values stay, for readers that do not know types:
+      //   advancingLevels  the UNION: the PrC levels at which ANY track
+      //                    advances. It is a set of levels, not a credit, and
+      //                    the per-level allocation needs a slot at each one
+      //                    (a slot then offers only the tracks that advance
+      //                    there).
+      //   levels           the MAX of the per-track counts: it is a per-track
+      //                    CREDIT (Mystic Theurge 5 gives each target +5), so
+      //                    it must not exceed what any one track gets. The
+      //                    union count (10 at Mind Mage 10) is a credit no
+      //                    track ever receives; the max (8) is exact wherever
+      //                    the tracks agree (2nd, 4th and up) and over by one
+      //                    only on the trailing track at 1st and 3rd. It is
+      //                    also what an OLDER sheet, which knows no per-type
+      //                    lists, credits when it loads a save made here.
+      // A one-of advancer (`oneOf`) is one track drawn from alternatives, so a
+      // per-type schedule has nothing to attach to; none exists, and it is left
+      // on the shared list.
+      const byType = hard.nonAdvancingLevelsByType;
+      if (byType && typeof byType === 'object' && !out.oneOf) {
+        const perType = {};
+        for (const t of out.types) {
+          const skip = Array.isArray(byType[t]) ? byType[t] : [];
+          perType[t] = advancingLevels.filter(lv => !skip.includes(lv));
+        }
+        const union = advancingLevels.filter(
+          lv => out.types.some(t => perType[t].includes(lv)));
+        if (!union.length) return null;
+        out.advancingLevelsByType = perType;
+        out.advancingLevels = union;
+        out.levels = Math.max(...out.types.map(t => perType[t].length));
+      }
       if (hard.perLevelChoice) {
         out.perLevelChoice = true;
         out.autoAdvanceLowerLevels = autoLower.filter(lv => lv <= level);
@@ -4161,6 +4209,36 @@
       return out;
     }
     return null;
+  }
+
+  // How many levels an advancer gives the target it advances for `type`: its
+  // own track's count when its tracks advance on different levels
+  // (advancingLevelsByType, Dragon #313's Mind Mage), else the one count every
+  // track shares. Every site that CREDITS a target reads this, never
+  // `advancesLevels` directly.
+  function advanceLevelsFor(e, type) {
+    const lists = e && e.advancingLevelsByType;
+    if (lists && Array.isArray(lists[type])) return lists[type].length;
+    return (e && e.advancesLevels) || 0;
+  }
+  // The tracks an advancer advances at PrC level `prcLevel`: every track it
+  // has, unless its tracks advance on different levels.
+  function typesAdvancingAt(e, prcLevel) {
+    const types = (e && e.advancesTypes) || [];
+    const lists = e && e.advancingLevelsByType;
+    if (!lists) return types;
+    return types.filter(t => !Array.isArray(lists[t]) || lists[t].includes(prcLevel));
+  }
+  // May a per-level slot at `prcLevel` hold target `name`? Always, except on a
+  // per-track schedule, where the target must be of a track that advances at
+  // that level (a Mind Mage's 1st level advances the wizard, not the psion).
+  // A name not in the pool is left to refreshAdvanceTargets, which drops it.
+  function slotTargetAdvancesAt(e, prcLevel, name) {
+    if (!e || !e.advancingLevelsByType) return true;
+    const m = advanceTargetPool().find(x => x.className === name);
+    const ts = m ? targetTypes(m) : null;
+    if (!ts) return true;
+    return typesAdvancingAt(e, prcLevel).some(want => advanceTypeMatches(e, want, ts));
   }
 
   // Pick the first matching class in pickedClasses for an advancer's
@@ -4264,6 +4342,11 @@
     // is 'auto-lower' for levels in autoAdvanceLowerLevels, else
     // 'choice'. Auto-lower slot targets are recomputed later by
     // resolveAutoLowerSlots(); seed them as empty.
+    // A per-track schedule (Mind Mage) seeds each slot with only the defaults of
+    // the tracks that advance at that level; on any other advancer this is the
+    // full default list, as before.
+    const defaultsAt = (lvl) =>
+      defaultChoiceTargets.filter(n => slotTargetAdvancesAt(entry, lvl, n));
     const prev = new Map();
     for (const s of (entry.advancementSlots || [])) prev.set(s.prcLevel, s);
     entry.advancementSlots = entry.advancingLevels.map(lvl => {
@@ -4277,13 +4360,19 @@
           // the user's tiebreaker preference, if any.
           existing.targets = existing.targets || [];
         } else if (!existing.targets) {
-          existing.targets = defaultChoiceTargets.slice();
+          existing.targets = defaultsAt(lvl);
+        } else if (entry.advancingLevelsByType) {
+          // A pick of a track that does not advance here is not a pick the
+          // book allows (a save from before the sheet read per-track
+          // schedules put the psion in a Mind Mage's 1st-level slot).
+          existing.targets = existing.targets.filter(
+            n => slotTargetAdvancesAt(entry, lvl, n));
         }
         return existing;
       }
       return isAuto
         ? { prcLevel: lvl, kind: 'auto-lower', targets: [], tieBreaker: null }
-        : { prcLevel: lvl, kind: 'choice',     targets: defaultChoiceTargets.slice() };
+        : { prcLevel: lvl, kind: 'choice',     targets: defaultsAt(lvl) };
     });
   }
 
@@ -4320,9 +4409,10 @@
           }
         }
       } else if (e.advancesTargets) {
-        for (const t of e.advancesTargets) {
-          if (t in running) running[t] += (e.advancesLevels || 0);
-        }
+        // advancesTargets is parallel to advancesTypes: target i is track i's.
+        e.advancesTargets.forEach((t, i) => {
+          if (t in running) running[t] += advanceLevelsFor(e, (e.advancesTypes || [])[i]);
+        });
       }
     }
     // Add base class level so "effective spell level" comparison uses
@@ -4392,7 +4482,11 @@
     const carried = (entry.advancesTargets || []).filter(Boolean);
     if (carried.length) {
       for (const s of entry.advancementSlots || []) {
-        if (s.kind === 'choice') s.targets = carried.slice();
+        // Only the picks of tracks that advance at this level (all of them,
+        // except on a per-track schedule).
+        if (s.kind === 'choice') {
+          s.targets = carried.filter(n => slotTargetAdvancesAt(entry, s.prcLevel, n));
+        }
       }
     }
     return true;
@@ -4426,8 +4520,10 @@
     if (entry.perLevelChoice) {
       for (const slot of (entry.advancementSlots || [])) {
         const had = (slot.targets || []).length;
+        // Eligible for a track that advances at THIS level: every track, except
+        // on a per-track schedule (typesAdvancingAt).
         slot.targets = (slot.targets || [])
-          .filter(t => t && stillEligible(t, entry.advancesTypes));
+          .filter(t => t && stillEligible(t, typesAdvancingAt(entry, slot.prcLevel)));
         // A choice slot emptied HERE lost its target (the class was removed, the
         // panel re-typed): it takes the default again, as a new slot would
         // (seedAdvancementSlots fills a slot with no `targets`). One the player
@@ -4491,13 +4587,15 @@
         }
         continue;  // Don't also count advancesTargets for this entry.
       }
-      // Shape 1: classic all-at-once.
+      // Shape 1: classic all-at-once. advancesTargets is parallel to
+      // advancesTypes, and each target takes ITS track's count (a Mind Mage 5
+      // gives the wizard +3 and the psion +3, not +5 each).
       if (!e.advancesTargets || !e.advancesTargets.length) continue;
-      for (const tgt of e.advancesTargets) {
+      e.advancesTargets.forEach((tgt, i) => {
         if (tgt && tgt.toLowerCase() === target.className.toLowerCase()) {
-          bonus += e.advancesLevels || 0;
+          bonus += advanceLevelsFor(e, (e.advancesTypes || [])[i]);
         }
-      }
+      });
     }
     // A racial or monster-class casting source that stacks with this class
     // (castingSources) adds its levels to the real class's.
@@ -5089,8 +5187,14 @@
       // really names are in advancesOneOf — "divine or manifesting" must not
       // read as the generic "existing spellcasting class" and stack here.
       const types = e.advancesOneOf || e.advancesTypes || [];
-      if (types.some(t => INVOCATION_STACKING_SPELL_TYPES.has(String(t).toLowerCase()))) {
-        bonus += e.advancesLevels;
+      const stacking = types.filter(
+        t => INVOCATION_STACKING_SPELL_TYPES.has(String(t).toLowerCase()));
+      // Its levels on a stacking track only: a Mind Mage's psionic-only levels
+      // are not "levels of existing arcane spellcasting class". Still counted
+      // once (the max over its stacking tracks, which is advancesLevels on
+      // every advancer without a per-track schedule).
+      if (stacking.length) {
+        bonus += Math.max(...stacking.map(t => advanceLevelsFor(e, t)));
       }
     }
     return Math.min(20, target.level + bonus);
@@ -6022,8 +6126,8 @@
   // all its levels, through the entry that speaks for it (classSpansOf). Writes onto
   // `entry`, which may be that class's view (classView); its writes land on the entry.
   const ADVANCEMENT_STAMP_KEYS = [
-    'advancesTypes', 'advancesLevels', 'advancingLevels', 'advancesOneOf',
-    'perLevelChoice', 'perLevelAuto', 'autoAdvanceLowerLevels', 'requiresStyles',
+    'advancesTypes', 'advancesLevels', 'advancingLevels', 'advancingLevelsByType',
+    'advancesOneOf', 'perLevelChoice', 'perLevelAuto', 'autoAdvanceLowerLevels', 'requiresStyles',
     'allowsMultiAdvance', 'advancementSlots', 'advancesTargets',
     'invocationAdvancesLevels', 'invocationAdvancingLevels', 'invocationAdvancesTarget',
     'mysteryAdvancesLevels', 'mysteryAdvancingLevels', 'mysteryAdvancesTarget',
@@ -6049,6 +6153,9 @@
       // allocation once a second eligible target appears, and it cannot do
       // that without knowing which PrC levels advance.
       if (adv.advancingLevels) entry.advancingLevels = adv.advancingLevels;
+      // A per-track schedule (Mind Mage): which levels advance which track.
+      // Saved with the entry, because a load does not re-stamp.
+      if (adv.advancingLevelsByType) entry.advancingLevelsByType = adv.advancingLevelsByType;
       // One-of advancer: advancesTypes is ['any'] and this narrows it.
       if (adv.oneOf) entry.advancesOneOf = adv.oneOf;
       if (adv.perLevelChoice) {
@@ -6200,6 +6307,15 @@
   // for it (withOtherSideChoices brings the other entry's allocation along). Idempotent:
   // a class already stamped at its level is skipped, and a loaded class on both sides is
   // re-stamped once, to the values its save already holds. Model only, no field written.
+  // An advancer whose class now declares a per-track schedule but whose entry
+  // carries none: a save made by a sheet that predates per-track schedules (or
+  // against a DB that did), which credits every track the one shared count.
+  // syncClassStamps re-stamps it once, its choices carried, like a level move.
+  function lacksPerTrackStamp(e) {
+    if (!e.advancesTypes || e.advancingLevelsByType || e.advancesOneOf) return false;
+    const spec = getAdvancementSpec(e.className);
+    return !!(spec && spec.nonAdvancingLevelsByType);
+  }
   function syncClassStamps() {
     const spans = currentSpans();
     for (const raw of entryPool()) {
@@ -6207,7 +6323,7 @@
       if (!s || s.primary !== raw) continue;
       if (!raw.classId || raw.racialHD || raw._unhydrated) continue;
       const have = raw._stampLevel != null ? raw._stampLevel : raw.level;
-      if (have === s.total) continue;
+      if (have === s.total && !lacksPerTrackStamp(raw)) continue;
       if (s.count > 1) stampAdvancement(classView(raw), s.total, withOtherSideChoices(raw, raw, spans));
       else stampAdvancement(raw, s.total, raw);
     }

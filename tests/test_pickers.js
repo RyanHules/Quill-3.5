@@ -6963,22 +6963,37 @@ function loadAdvancement(specs, pool, opts = {}) {
   };
   const fn = (name) =>
     grab(new RegExp(`function ${name}\\s*\\([\\s\\S]*?[\\r\\n]  \\}`), name);
+  // The per-track helpers (Dragon #313's Mind Mage, 2026-12-01), lifted when the
+  // picker has them. The functions above call them, so one going missing still
+  // fails loudly, as a ReferenceError naming it; lifting them optionally is what
+  // lets the per-track tests below be run against a picker that predates them
+  // and fail there for the behaviour, not for the harness.
+  const fnIfPresent = (name) =>
+    (new RegExp(`function ${name}\\s*\\(`).test(src) ? fn(name) : '');
   const parts = [
     'const _dbMetaCache = new Map(); let _dbMetaLoaded = false;',
     'const _FALLBACK_SPELLCASTING_TYPE = {}, _FALLBACK_CASTER_STYLE = {},',
     '      _FALLBACK_HARDCODED_ADVANCERS = {};',
     grab(/const _ABILITY_TO_CODE\s*=[\s\S]*?[\r\n]  \};/, '_ABILITY_TO_CODE'),
+    grab(/const INVOCATION_STACKING_SPELL_TYPES\s*=[^\r\n]*/, 'INVOCATION_STACKING_SPELL_TYPES'),
     ...['_normalizeAbility', 'loadDbMetadata', 'getClassType', 'getCasterStyle',
         'getAdvancementSpec', 'classHasOwnSpellsPerDay',
         'detectSpellAdvancement', 'pickAdvanceTarget', 'seedAdvancementSlots',
         'eligibleTargetsForType', 'advanceTypeMatches', 'advancerIsAmbiguous',
         'promoteAdvancerIfAmbiguous', 'refreshAdvanceTargets', 'targetTypes',
-        'canCastNow'].map(fn),
+        'canCastNow', 'effectiveSpellLevel', 'effectiveInvocationLevel'].map(fn),
+    ...['advanceLevelsFor', 'typesAdvancingAt', 'slotTargetAdvancesAt',
+        'lacksPerTrackStamp'].map(fnIfPresent),
     // The non-class casting sources (virtualCasters) read the DOM; this harness
     // stands them in as plain members (opts.virtualPool), after the classes.
     'const advanceTargetPool = () => classPool().concat(virtualPool);',
+    // Racial / monster casting that stacks into a class reads the DOM too.
+    'const stackedCasterLevels = () => 0;',
     'return { getAdvancementSpec, detectSpellAdvancement,',
-    '         eligibleTargetsForType, refreshAdvanceTargets, canCastNow };',
+    '         eligibleTargetsForType, refreshAdvanceTargets, canCastNow,',
+    '         effectiveSpellLevel, effectiveInvocationLevel,',
+    '         lacksPerTrackStamp: typeof lacksPerTrackStamp === "function"',
+    '           ? lacksPerTrackStamp : undefined };',
   ];
   // One row per class, in the column shape loadDbMetadata SELECTs.
   const rows = Object.entries(specs).map(([name, s]) => ({
@@ -7019,6 +7034,8 @@ function addAdvancer(A, pool, className, level) {
     advancesTypes: adv.types, advancesLevels: adv.levels,
     advancingLevels: adv.advancingLevels };
   if (adv.oneOf) entry.advancesOneOf = adv.oneOf;
+  // As stampAdvancement copies it (asserted in the per-track tests below).
+  if (adv.advancingLevelsByType) entry.advancingLevelsByType = adv.advancingLevelsByType;
   pool.push(entry);
   return entry;
 }
@@ -7103,6 +7120,190 @@ test('advancement choice: two types WITHOUT `choice` are still dual-track', () =
   assertEq(e.advancesTargets.join(','), 'Cleric,Psion',
     'each type advances its own class');
   assert(!e.perLevelChoice, 'one candidate per type leaves nothing to choose');
+});
+
+// ---- Per-track advancement (Dragon #313's Mind Mage, 2026-12-01) ----------
+// The Mind Mage advances its two tracks on DIFFERENT levels. Its printed table
+// (_corpus_cache/dragon_magazine_313_img.txt L57-68) puts "+1 level of existing
+// class" in the spells column at 1st, 3rd and 5th-10th, and in the power points
+// column at 2nd and 4th-10th. One shared non_advancing_levels list cannot hold
+// that, so the DB ships one list per track (Ryan: "Add a per-type spec now").
+const MIND_MAGE_ADVANCEMENT = {
+  types: ['arcane', 'psionic'], advances_all_levels: true,
+  non_advancing_levels: [],
+  non_advancing_levels_by_type: { arcane: [2, 4], psionic: [1, 3] },
+};
+const PER_TRACK_SPECS = {
+  Wizard:   { entry_type: 'class', class_type: 'arcane' },
+  Sorcerer: { entry_type: 'class', class_type: 'arcane' },
+  Psion:    { entry_type: 'class', class_type: 'psionic' },
+  'Mind Mage': { advancement: MIND_MAGE_ADVANCEMENT },
+  // The same two tracks on one shared schedule: what every other advancer is.
+  'Dual PrC': { advancement: { types: ['arcane', 'psionic'], advances_all_levels: true } },
+};
+// Key order is not data; compare the lists by track.
+const byTrack = (o) => JSON.stringify(Object.keys(o || {}).sort().map(k => [k, o[k]]));
+
+test('advancement per-track: both Mind Mages ship the per-track schedule', (db) => {
+  const rows = execAll(db,
+    "SELECT source, json_extract(data, '$.advancement') AS adv FROM entry " +
+    "WHERE type = 'prc' AND name = 'Mind Mage' ORDER BY source");
+  assertEq(rows.map(r => r.source).join(' | '), 'Dragon Magazine #313 | Homebrew',
+    'the printing and the 3.5 conversion are both in the DB, kept apart');
+  for (const r of rows) {
+    const a = JSON.parse(r.adv || 'null') || {};
+    assertEq(byTrack(a.non_advancing_levels_by_type),
+      byTrack(MIND_MAGE_ADVANCEMENT.non_advancing_levels_by_type),
+      `${r.source}: arcane skips 2nd and 4th, psionic skips 1st and 3rd`);
+    assertEq(JSON.stringify(a.non_advancing_levels), '[]',
+      `${r.source}: no level advances neither track`);
+    assertEq((a.types || []).join(','), 'arcane,psionic', `${r.source}: two tracks`);
+  }
+});
+
+test('advancement per-track: each target takes its own track\'s count', () => {
+  // [Mind Mage level, arcane credit, psionic credit], read off the printed table.
+  const EXPECT = [[1, 1, 0], [2, 1, 1], [3, 2, 1], [4, 2, 2], [5, 3, 3], [10, 8, 8]];
+  for (const [ml, arc, psi] of EXPECT) {
+    const pool = [
+      { className: 'Wizard', classId: 1, level: 5 },
+      { className: 'Psion',  classId: 2, level: 5 },
+    ];
+    const A = loadAdvancement(PER_TRACK_SPECS, pool);
+    const e = addAdvancer(A, pool, 'Mind Mage', ml);
+    A.refreshAdvanceTargets(e);
+    assertEq(e.advancesTargets.join(','), 'Wizard,Psion', `ML ${ml}: one target per track`);
+    assert(!e.perLevelChoice, `ML ${ml}: one candidate per track leaves nothing to allocate`);
+    assertEq(A.effectiveSpellLevel(pool[0]) - 5, arc,
+      `ML ${ml}: the wizard gains the arcane track's levels`);
+    assertEq(A.effectiveSpellLevel(pool[1]) - 5, psi,
+      `ML ${ml}: the psion gains the psionic track's levels`);
+  }
+});
+
+test('advancement per-track: Quellthik manifests at 8th, as Dragon #313 prints', () => {
+  // dragon_magazine_313_img.txt L90: the 5th-level wizard / 5th-level psion /
+  // 5th-level mind mage Quellthik's "manifester level is 8th": psion 5 plus
+  // the three Mind Mage levels on the psionic track (2nd, 4th, 5th).
+  const pool = [
+    { className: 'Wizard', classId: 1, level: 5 },
+    { className: 'Psion',  classId: 2, level: 5 },
+  ];
+  const A = loadAdvancement(PER_TRACK_SPECS, pool);
+  const e = addAdvancer(A, pool, 'Mind Mage', 5);
+  A.refreshAdvanceTargets(e);
+  assertEq(A.effectiveSpellLevel(pool[1]), 8, 'Quellthik\'s manifester level');
+  assertEq(A.effectiveSpellLevel(pool[0]), 8, 'and his wizard has its three (1st, 3rd, 5th)');
+});
+
+test('advancement per-track: per-level slots hold only the tracks that advance there', () => {
+  const pool = [
+    { className: 'Wizard', classId: 1, level: 5 },
+    { className: 'Psion',  classId: 2, level: 5 },
+  ];
+  const A = loadAdvancement(PER_TRACK_SPECS, pool);
+  const e = addAdvancer(A, pool, 'Mind Mage', 5);
+  A.refreshAdvanceTargets(e);
+  assertEq(e.advancesTargets.join(','), 'Wizard,Psion', 'classic first: one target per track');
+  // A second arcane class makes the arcane track a choice: the entry is promoted
+  // to per-level allocation, and the whole-PrC picks are carried into the slots.
+  const sorc = { className: 'Sorcerer', classId: 3, level: 5 };
+  pool.splice(1, 0, sorc);
+  A.refreshAdvanceTargets(e);
+  assert(e.perLevelChoice === true, 'two arcane classes => per-level allocation');
+  const slots = () => e.advancementSlots
+    .map(s => `${s.prcLevel}:${(s.targets || []).join('+')}`).join(' ');
+  assertEq(slots(), '1:Wizard 2:Psion 3:Wizard 4:Psion 5:Wizard+Psion',
+    'the 1st and 3rd advance only arcane, the 2nd and 4th only psionic');
+  const eff = (n) => A.effectiveSpellLevel(pool.find(p => p.className === n)) - 5;
+  assertEq(`${eff('Wizard')}/${eff('Sorcerer')}/${eff('Psion')}`, '3/0/3', 'credits at ML 5');
+  // A pick on the right track survives a refresh.
+  e.advancementSlots[2].targets = ['Sorcerer'];
+  A.refreshAdvanceTargets(e);
+  assertEq(slots(), '1:Wizard 2:Psion 3:Sorcerer 4:Psion 5:Wizard+Psion',
+    'the 3rd level moved to the sorcerer');
+  assertEq(`${eff('Wizard')}/${eff('Sorcerer')}/${eff('Psion')}`, '2/1/3', 'and the credit with it');
+  // A save from before the sheet read per-track lists can hold the psion in an
+  // arcane-only slot; it is not a pick the book allows, and a refresh drops it.
+  e.advancementSlots[0].targets = ['Wizard', 'Psion'];
+  A.refreshAdvanceTargets(e);
+  assertEq(e.advancementSlots[0].targets.join('+'), 'Wizard', 'the psion is not a 1st-level pick');
+  assertEq(eff('Psion'), 3, 'and gains nothing from it');
+});
+
+test('advancement per-track: only the arcane track stacks with a warlock (CArc p.18)', () => {
+  // A warlock's blast and invocations count "+1 level of existing arcane
+  // spellcasting class" levels (effectiveInvocationLevel). A Mind Mage's
+  // psionic-only levels are not those. No class_type: the warlock is no target.
+  const run = (prc, lvl) => {
+    const pool = [
+      { className: 'Wizard',  classId: 1, level: 5 },
+      { className: 'Psion',   classId: 2, level: 5 },
+      { className: 'Warlock', classId: 4, level: 5 },
+    ];
+    const A = loadAdvancement(PER_TRACK_SPECS, pool);
+    const e = addAdvancer(A, pool, prc, lvl);
+    A.refreshAdvanceTargets(e);
+    return A.effectiveInvocationLevel(pool[2]);
+  };
+  assertEq(run('Mind Mage', 2), 6, 'ML 2: the 1st advanced arcane, the 2nd psionic');
+  assertEq(run('Mind Mage', 10), 13, 'ML 10: the eight arcane levels');
+  assertEq(run('Dual PrC', 4), 9, 'a shared schedule still stacks every level');
+});
+
+test('advancement per-track: stamped, saved and re-stamped with the entry', () => {
+  const cp = readSource('class-picker.js');
+  assert(/if \(adv\.advancingLevelsByType\) entry\.advancingLevelsByType = adv\.advancingLevelsByType;/
+    .test(cp), 'stampAdvancement must copy the per-track lists onto the entry');
+  const keys = (cp.match(/const ADVANCEMENT_STAMP_KEYS = \[[\s\S]*?\];/) || [''])[0];
+  assert(keys.includes("'advancingLevelsByType'"),
+    'ADVANCEMENT_STAMP_KEYS must clear the lists a re-stamp replaces');
+  // A load does not re-stamp, so the lists ride in the save stub.
+  assertEq((cp.match(/advancingLevelsByType:\s+(?:e|stub)\.advancingLevelsByType/g) || []).length,
+    3, 'advancingLevelsByType must be in mapEntryToStub and both hydrateStub branches');
+  // A save made before the sheet read per-track lists credits both tracks the
+  // one shared count; syncClassStamps re-stamps such an entry once.
+  assert(/have === s\.total && !lacksPerTrackStamp\(raw\)/.test(cp),
+    'syncClassStamps must re-stamp an entry saved without its per-track lists');
+  const A = loadAdvancement(PER_TRACK_SPECS, []);
+  assert(typeof A.lacksPerTrackStamp === 'function', 'class-picker must define lacksPerTrackStamp');
+  const old = { className: 'Mind Mage', advancesTypes: ['arcane', 'psionic'], advancesLevels: 5 };
+  assert(A.lacksPerTrackStamp(old) === true, 'an old Mind Mage save is re-stamped');
+  assert(A.lacksPerTrackStamp(Object.assign({}, old,
+    { advancingLevelsByType: { arcane: [1, 3, 5], psionic: [2, 4, 5] } })) === false,
+    'once stamped, it is not re-stamped again');
+  assert(A.lacksPerTrackStamp({ className: 'Dual PrC', advancesTypes: ['arcane', 'psionic'],
+    advancesLevels: 5 }) === false, 'no other advancer is ever re-stamped by it');
+});
+
+test('advancement per-track: only a declared schedule makes per-track lists (DB-wide)', (db) => {
+  // Every advancer in the DB, through the real detector: the per-track lists
+  // appear exactly where a spec declares them, and every other advancer keeps
+  // one shared count equal to its advancing levels (the shape the rest of the
+  // picker assumed before per-track schedules existed).
+  const rows = execAll(db,
+    "SELECT name, json_extract(data, '$.advancement') AS adv FROM entry " +
+    "WHERE type = 'prc' AND json_extract(data, '$.advancement') IS NOT NULL");
+  const specs = {};
+  for (const r of rows) specs[r.name] = { advancement: JSON.parse(r.adv) };
+  const A = loadAdvancement(specs, []);
+  let checked = 0;
+  const made = new Set();
+  for (const name of Object.keys(specs)) {
+    for (let lvl = 1; lvl <= 10; lvl++) {
+      const d = A.detectSpellAdvancement(name, 900, lvl);
+      if (!d) continue;
+      checked++;
+      if (d.advancingLevelsByType) { made.add(name); continue; }
+      assertEq(d.levels, (d.advancingLevels || []).length,
+        `${name} ${lvl}: one shared count, equal to its advancing levels`);
+    }
+  }
+  const declared = Object.keys(specs)
+    .filter(n => specs[n].advancement.non_advancing_levels_by_type).sort();
+  assertEq([...made].sort().join(', '), declared.join(', '),
+    'per-track lists come only from a declared per-track schedule');
+  assertGE(checked, 500, 'the detector resolved the DB\'s advancers');
 });
 
 test('containers: identical bags are PACKED, and never split an item', () => {
