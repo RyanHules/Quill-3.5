@@ -5147,6 +5147,15 @@
   // gained a twin) stays on the bare key, shown once.
   function dedupeKeyOf(e) {
     const k = reprintKey(e);
+    // Templates never collapse across books (Ryan, 2026-12-03: "axiomatic, and yeah,
+    // fix the sheet"). Same-name templates are separate adaptations often enough
+    // (Planar Handbook's and Bestiary of Krynn Revised's "Axiomatic", each its own
+    // revision of Manual of the Planes' 3.0 template) that the newest must not hide
+    // the other, and no field tells a reprint from a re-adaptation: their mechanics
+    // agree in both cases. Measured 2026-12-03: two groups move, Axiomatic and Living
+    // Spell (Eberron Campaign Setting / Monster Manual III, which differ on whose
+    // caster level a multi-spell living spell uses).
+    if (e.type === 'template') return k + '\u0000' + (e.source || '');
     const vs = creatureVariants.get(k);
     if (!vs || vs.size < 2) return k;
     const v = creatureVariant(e);

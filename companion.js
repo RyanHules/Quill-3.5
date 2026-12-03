@@ -988,25 +988,58 @@ const Companion = (function () {
     if (document.getElementById('template-options')) return;
     if (typeof DB === 'undefined' || !DB.isLoaded()) return;
     const rows = DB.query(
-      "SELECT e.name AS name FROM entry e " +
+      "SELECT e.name AS name, e.source AS source, e.version AS version, " +
+      "b.abbreviation AS abbr FROM entry e " +
       "LEFT JOIN book b ON b.name = e.source " +
       "WHERE e.type = 'template' AND e.name IS NOT NULL " +
       "ORDER BY CASE e.version WHEN '3.5' THEN 0 ELSE 1 END, " +
       "         b.publication_date DESC, " +
       "         e.name COLLATE NOCASE"
     );
-    const seen = new Set();
-    const dl = document.createElement('datalist');
-    dl.id = 'template-options';
+    // Same-name templates from different books are offered per book, as the template
+    // picker labels them ("Axiomatic (PlH)"; Ryan, 2026-12-03); findTemplateRow reads
+    // the label back. One row per name otherwise, 3.5 first.
+    const byName = new Map();
     for (const r of rows) {
       const key = String(r.name || '').toLowerCase();
-      if (!key || seen.has(key)) continue;
-      seen.add(key);
-      const opt = document.createElement('option');
-      opt.value = r.name;
-      dl.appendChild(opt);
+      if (!key) continue;
+      if (!byName.has(key)) byName.set(key, []);
+      byName.get(key).push(r);
+    }
+    const dl = document.createElement('datalist');
+    dl.id = 'template-options';
+    for (const [, rs] of byName) {
+      const peers = rs.filter(r => r.version === rs[0].version);
+      const shared = new Set(peers.map(r => r.source)).size > 1;
+      const names = shared ? peers.map(r => `${r.name} (${r.abbr || r.source})`) : [rs[0].name];
+      for (const v of new Set(names)) {
+        const opt = document.createElement('option');
+        opt.value = v;
+        dl.appendChild(opt);
+      }
     }
     document.body.appendChild(dl);
+  }
+
+  // A template by typed name: "Axiomatic (PlH)" is that book's printing (the label the
+  // datalists use where books share a name); a bare name (a companion saved before the
+  // labels existed) is 3.5 first, then the OLDEST printing, then the lowest id: the row it
+  // resolves to today (template-picker.js OLDEST_FIRST, measured 2026-12-03).
+  function findTemplateRow(input, cols) {
+    const m = /^(.*\S)\s*\(([^()]+)\)\s*$/.exec(input);
+    if (m) {
+      const row = DB.queryOne(
+        "SELECT " + cols + " FROM entry e JOIN book b ON b.name = e.source " +
+        "WHERE e.type = 'template' AND e.name = :n COLLATE NOCASE " +
+        "AND (b.abbreviation = :a COLLATE NOCASE OR b.name = :a COLLATE NOCASE) " +
+        "LIMIT 1", { ':n': m[1], ':a': m[2] });
+      if (row) return row;
+    }
+    return DB.queryOne(
+      "SELECT " + cols + " FROM entry e LEFT JOIN book b ON b.name = e.source " +
+      "WHERE e.type = 'template' AND e.name = :n COLLATE NOCASE " +
+      "ORDER BY CASE e.version WHEN '3.5' THEN 0 ELSE 1 END, " +
+      "b.publication_date ASC, e.id LIMIT 1", { ':n': input });
   }
 
   // ---- Session C: per-type datalists for template-restricted picking.
@@ -1085,10 +1118,8 @@ const Companion = (function () {
     const key = templateName.toLowerCase();
     if (_templateTypeCache.has(key)) return _templateTypeCache.get(key);
     if (typeof DB === 'undefined' || !DB.isLoaded()) return null;
-    const row = DB.queryOne(
-      "SELECT json_extract(data, '$.source_creature_type') AS t " +
-      "FROM entry WHERE type='template' AND name = :n " +
-      "COLLATE NOCASE LIMIT 1", { ':n': templateName });
+    const row = findTemplateRow(templateName,
+      "json_extract(e.data, '$.source_creature_type') AS t");
     const out = row && row.t ? String(row.t) : null;
     _templateTypeCache.set(key, out);
     return out;
@@ -1150,9 +1181,7 @@ const Companion = (function () {
     if (!templateName) return creature;
     if (typeof DB === 'undefined' || !DB.isLoaded()) return creature;
 
-    const row = DB.queryOne(
-      "SELECT data FROM entry WHERE name = :n COLLATE NOCASE " +
-      "AND type = 'template' LIMIT 1", { ':n': templateName });
+    const row = findTemplateRow(templateName, "e.data AS data");
     if (!row || !row.data) return creature;
     let tpl;
     try { tpl = JSON.parse(row.data); } catch { return creature; }
@@ -2010,5 +2039,7 @@ const Companion = (function () {
   return { addCompanion, loadData, collectData, recalcAll, setMainGetAbilityMod,
            // Test seams (tests/test_same_name_creatures.js): which creature
            // options exist, and which entry a typed base-creature name means.
-           fillCreatureOptions, findBaseCreatureRow };
+           fillCreatureOptions, findBaseCreatureRow,
+           // (tests/test_pickers.js) which template a typed or saved name means
+           findTemplateRow };
 })();

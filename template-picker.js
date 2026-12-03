@@ -27,7 +27,15 @@
     return;
   }
 
-  let templateIndex = new Map(); // lower(name) → row
+  let templateIndex = new Map(); // lower(name or "name (book)") → row
+  let templateOptions = [];      // the datalist's names, "Name (Abbr)" where books share a name
+  // A record saved WITHOUT a source (records store one since; Avor's Proto-creature does
+  // not) resolves to the OLDEST printing, then the lowest id. Measured 2026-12-03 over
+  // every template name: that is the row each such record resolves to today, including
+  // Axiomatic (Planar Handbook was the only 3.5 one when any such save was made) and
+  // Living Spell; newest-first would silently re-point both.
+  const OLDEST_FIRST = "ORDER BY (SELECT publication_date FROM book WHERE book.name = entry.source) "
+    + "ASC, id LIMIT 1";
   let appliedTemplates = [];     // [{ name, templateId, version, ...reversal info }]
   // The character's creature type BEFORE any template was applied (e.g. the
   // race's "Humanoid"). Captured when the first template lands; restored when
@@ -53,7 +61,7 @@
     // ties broken by newest publication date).
     function rebuildIndex() {
       const rows = DB.query(
-        "SELECT e.id AS template_id, e.name, e.source, e.version, "
+        "SELECT e.id AS template_id, e.name, e.source, e.version, b.abbreviation AS abbr, "
         + "json_extract(e.data, '$.template_type')      AS template_type, "
         + "json_extract(e.data, '$.level_adjustment')   AS level_adjustment, "
         + "COALESCE(json_extract(e.data, '$.new_creature_type'), "
@@ -64,13 +72,36 @@
         + "WHERE e.type = 'template' "
         + "ORDER BY e.name COLLATE NOCASE, "
         + "         CASE e.version WHEN '3.5' THEN 0 ELSE 1 END, "
-        + "         b.publication_date DESC"
+        + "         b.publication_date DESC, e.id"
       );
       templateIndex = new Map();
+      templateOptions = [];
+      const byName = new Map();
       for (const r of rows) {
         if (window.BookFilter && !window.BookFilter.allowsEntry({...r, type: 'template'})) continue;
         const key = (r.name || '').toLowerCase();
-        if (!templateIndex.has(key)) templateIndex.set(key, r);
+        if (!byName.has(key)) byName.set(key, []);
+        byName.get(key).push(r);
+      }
+      for (const [key, rs] of byName) {
+        // rs is in preference order (3.5 first, newest first): the bare name keeps
+        // resolving to the preferred printing, as it always has.
+        templateIndex.set(key, rs[0]);
+        // Same-name templates from different books must not hide each other (Ryan,
+        // 2026-12-03): among the preferred version's printings, each book's is offered
+        // under its own label, "Axiomatic (PlH)", the companion picker's convention for
+        // same-name creatures. A 3.0 printing behind a 3.5 one stays behind it.
+        const peers = rs.filter(r => r.version === rs[0].version);
+        if (new Set(peers.map(r => r.source)).size < 2) {
+          templateOptions.push(rs[0].name);
+          continue;
+        }
+        for (const r of peers) {
+          const label = `${r.name} (${r.abbr || r.source})`;
+          if (templateIndex.has(label.toLowerCase())) continue;
+          templateIndex.set(label.toLowerCase(), r);
+          templateOptions.push(label);
+        }
       }
     }
     rebuildIndex();
@@ -84,9 +115,9 @@
       const dl = document.getElementById('template-options');
       if (!dl) return;
       dl.innerHTML = '';
-      for (const [, r] of templateIndex) {
+      for (const name of templateOptions) {
         const opt = document.createElement('option');
-        opt.value = r.name;
+        opt.value = name;
         dl.appendChild(opt);
       }
     });
@@ -135,9 +166,9 @@
 
     // Populate datalist
     const dl = document.getElementById('template-options');
-    for (const [, r] of templateIndex) {
+    for (const name of templateOptions) {
       const opt = document.createElement('option');
-      opt.value = r.name;
+      opt.value = name;
       dl.appendChild(opt);
     }
 
@@ -1063,19 +1094,20 @@
           + "AND source=? AND version=? LIMIT 1",
           [t.name, t.source, t.version || '3.5']);
       }
-      // name + version.
+      // name + version, deterministically now that books can share a template name
+      // (OLDEST_FIRST says why oldest).
       if (!row && t.version) {
         row = DB.queryOne(
           "SELECT id, data FROM entry WHERE type='template' AND name=? "
-          + "AND version=? LIMIT 1", [t.name, t.version]);
+          + "AND version=? " + OLDEST_FIRST, [t.name, t.version]);
       }
       // name only, preferring 3.5 then whatever remains — matches the old
-      // fallback ordering.
+      // fallback ordering — then oldest.
       if (!row) {
         row = DB.queryOne(
           "SELECT id, data FROM entry WHERE type='template' AND name=? "
-          + "ORDER BY CASE version WHEN '3.5' THEN 0 ELSE 1 END LIMIT 1",
-          [t.name]);
+          + "ORDER BY CASE version WHEN '3.5' THEN 0 ELSE 1 END, "
+          + OLDEST_FIRST.replace(/^ORDER BY /, ''), [t.name]);
       }
     }
     // Last resort: the brittle saved id, ONLY when name resolution failed
@@ -1249,5 +1281,7 @@
     getActiveSenses,
     stripsRacialSkillBonuses,
     traitsOf,
+    // The datalist's names, for the suites (same-name templates from two books).
+    optionNames: () => templateOptions.slice(),
   };
 })();

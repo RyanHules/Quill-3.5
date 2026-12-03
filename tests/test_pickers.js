@@ -2113,6 +2113,56 @@ function loadTemplatePickerSandbox(db, opts) {
   return { api, el, added, ready: dbStub.ready.then(() => null) };
 }
 
+// Same-name templates from different books must not hide each other (Ryan, 2026-12-03:
+// "axiomatic, and yeah, fix the sheet"). Planar Handbook and Bestiary of Krynn Revised each
+// print a 3.5 "Axiomatic", separate adaptations of Manual of the Planes' template; the lookup
+// folded them into the newest and the template picker indexed templates by name, so Planar
+// Handbook's was unreachable in both. The shared groups are DERIVED from the DB (Living Spell,
+// ECS / MM III, is the other); Axiomatic is the anchor, so an empty derivation fails.
+test('templates: same-name templates from different books stay apart (lookup + picker)', async (db) => {
+  const groups = new Map();
+  for (const r of execAll(db, "SELECT e.name AS name, e.source AS source, e.version AS version, "
+      + "b.abbreviation AS abbr FROM entry e LEFT JOIN book b ON b.name = e.source "
+      + "WHERE e.type = 'template'")) {
+    const k = r.version + '\u0000' + r.name.toLowerCase();
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(r);
+  }
+  const shared = [...groups.values()].filter(rs => new Set(rs.map(r => r.source)).size > 1);
+  assert(shared.some(rs => rs[0].name === 'Axiomatic' && rs[0].version === '3.5'),
+    'anchor: the DB holds no 3.5 "Axiomatic" printed by two books');
+  // lookup: one results row per book
+  const L = loadLookupReqRenderer(db);
+  for (const rs of shared) {
+    const got = L.rankResults(rs[0].name).filter(e => e.type === 'template'
+      && e.version === rs[0].version && e.name.toLowerCase() === rs[0].name.toLowerCase());
+    assertEq(got.length, new Set(rs.map(r => r.source)).size,
+      `lookup "${rs[0].name}": one row per book [${got.map(e => e.source).join(' | ')}]`);
+  }
+  // picker: each book's printing offered under its own label, the bare name not beside them
+  const S = loadTemplatePickerSandbox(db, {});
+  await S.ready; await new Promise(r => setImmediate(r));
+  assert(typeof S.api.optionNames === 'function', 'TemplatePicker.optionNames must be exported');
+  const opts = S.api.optionNames();
+  for (const rs of shared) {
+    for (const r of rs) {
+      assert(opts.includes(`${r.name} (${r.abbr || r.source})`),
+        `picker lacks "${r.name} (${r.abbr || r.source})"`);
+    }
+    assert(!opts.includes(rs[0].name), `picker offers bare "${rs[0].name}" beside its per-book labels`);
+  }
+  assert(opts.includes('Proto-creature'), 'a one-printing template (Proto-creature) must stay a bare option');
+  S.el('char-race').value = 'Wolf';
+  S.api.apply('Axiomatic (PlH)', S.el('template-info'));
+  const ap = S.api.getApplied();
+  assert(ap.length === 1 && ap[0].name === 'Axiomatic' && ap[0].source === 'Planar Handbook',
+    `"Axiomatic (PlH)" applied ${JSON.stringify(ap.map(t => [t.name, t.source]))}`);
+  // a record saved with no source resolves to the OLDEST printing: the row it resolved to
+  // before Bestiary of Krynn Revised shipped its own (template-picker.js OLDEST_FIRST)
+  const t = S.api.traitsOf({ owner: 'Axiomatic', version: '3.5' });
+  assert(t && t.source === 'Planar Handbook', `a source-less "Axiomatic" resolved to ${t && t.source}`);
+});
+
 test('template-picker: re-applying Alhoon gives Kell the lich, with provenance', async (db) => {
   // Kell (saves/active/kell.json): Mind Flayer monster class (appliedNA 3),
   // #ac-natural 7 because 4 more STACK (Ryan, 2026-11-04). The DB fills
@@ -8159,6 +8209,7 @@ test('printed cells: a class prints off its label only where the book really doe
     'Stormcaster 2 will': 1, 'Stormcaster 5 will': 1, 'Stormcaster 8 will': 1, // L7576-7582
     'Swordsage 13 bab': 1, 'Swordsage 17 bab': 1,                          // tome_of_battle L1559, L1563
     'Swift Scion 2 fort': 1,                                               // unearthed_arcana L18874
+    'Scourge of Chaos 2 ref': 1,                                           // bestiary_of_krynn_revised L13300 (PDF p.127, Ref column)
     // champions_of_ruin L4580-4589 (Table 3-2, read on the page 2026-12-01): Fort and Ref
     // print one above good at every odd level, Will one above poor at 2nd
     'Justice of Weald and Woe 1 fort': 1, 'Justice of Weald and Woe 3 fort': 1,
@@ -12734,6 +12785,9 @@ test('lookup: every collapsed printing is reachable from the ones shown', (db) =
     const vs = variants.get(k);
     const v = r.type === 'creature' && vs && vs.size >= 2 ? L.creatureIdentity(r.cr, r.hd) : '';
     if (v) k += '\u0000' + v;
+    // Templates never collapse across books (lookup.js dedupeKeyOf; Ryan, 2026-12-03): each
+    // book's printing is its own results row, so it has no other printings to reach.
+    if (r.type === 'template') k += '\u0000' + r.source;
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(r);
   }
