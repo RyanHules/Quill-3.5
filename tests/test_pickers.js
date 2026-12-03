@@ -3716,6 +3716,9 @@ test('companion: every relevant class feature has metadata or explicit exclusion
     'Wild Plains Outrider/Ride Bonus',
     'Generic Warrior/Bonus Feats',
     'Guild Thief/Bonus Feat',
+    // 2026-12-03 Epic Insights: the bonus feat list names Epic Leadership as an option
+    // (L3716). Mirrors the None entry in _companion_metadata.OVERRIDES.
+    'Warlord of Utterdark/Bonus Feats',
     'Guild Thief/Reputation',
     'Hexblade/Ex-Hexblades',
     'Mountebank/Infernal Escape (Su)',
@@ -8246,15 +8249,18 @@ test('racial class: the printed Class Level column is in the table (report r-rac
 test('epic prestige classes are labelled epic, not poor (report r-elh-epic-labels)', (db) => {
   // ELH p.24 (epic_level_handbook L2590-2594): their BAB and saves are the epic bonuses
   // by character level, which class-picker's epicSplit computes. Nine in ELH, two in
-  // the Player's Guide to Faerun.
+  // the Player's Guide to Faerun, four in Epic Insights (2026-12-03; its tables print only
+  // Level and Special, epic_insights L3162 / L3293 / L3621 / L3722).
   const rows = execAll(db, "SELECT name, source FROM entry WHERE type = 'prc' AND "
     + "json_extract(data, '$.bab_progression') = 'epic' AND "
     + "json_extract(data, '$.fort_progression') = 'epic' AND "
     + "json_extract(data, '$.ref_progression') = 'epic' AND "
     + "json_extract(data, '$.will_progression') = 'epic'");
   const names = rows.map(r => r.name).sort();
-  assert(names.length === 11, `expected 11 epic prestige classes, got ${names.length}: ${names}`);
-  for (const n of ['Legendary Dreadnought', 'Netherese Arcanist', 'Spellfire Hierophant']) {
+  assert(names.length === 15, `expected 15 epic prestige classes, got ${names.length}: ${names}`);
+  for (const n of ['Legendary Dreadnought', 'Netherese Arcanist', 'Spellfire Hierophant',
+                   'Celestial Paragon', 'Master Arcane Artisan', 'Void Incarnate',
+                   'Warlord of Utterdark']) {
     assert(names.includes(n), `${n} is not labelled epic`);
   }
 });
