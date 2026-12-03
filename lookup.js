@@ -2789,11 +2789,27 @@
   // plus Eberron's `languages_spoken`. Before this, `region` had no renderer, so these
   // regions showed only their paragraph - and UE's seven lost the lines they had shown
   // while folded into description. `source_marks` {item: book} is the book's printed
-  // source code for an item, shown beside it.
+  // source code for an item, shown beside it. The code is printed on the NAME it marks,
+  // which can sit inside a longer option: Champions of Valor's "(B) potion of easy
+  // trail[Mag]" marks the spell, and Player's Guide to Faerun's "Aquatic longbow" sits
+  // inside its option. Those keys matched no whole item and never rendered (DB
+  // 2026-12-03), so a mark not equal to an item goes right after its name inside one.
   function renderRegionExtra(d) {
     const lines = [];
     const marks = (d.source_marks && typeof d.source_marks === 'object') ? d.source_marks : {};
-    const withMark = (x) => marks[x] ? `${x} (${marks[x]})` : x;
+    const keys = Object.keys(marks).filter(Boolean).sort((a, b) => b.length - a.length);
+    const withMark = (x) => {
+      if (marks[x]) return `${x} (${marks[x]})`;
+      let out = String(x);
+      for (const k of keys) {
+        let i = out.indexOf(k);
+        // whole words only: "Theocrat" does not mark "Theocrats"
+        while (i >= 0 && (/\w/.test(out[i - 1] || '') || /\w/.test(out[i + k.length] || '')))
+          i = out.indexOf(k, i + 1);
+        if (i >= 0) out = `${out.slice(0, i + k.length)} (${marks[k]})${out.slice(i + k.length)}`;
+      }
+      return out;
+    };
     const list = (label, v) => {
       if (Array.isArray(v) && v.length)
         lines.push(`<b>${label}:</b> ${escapeHtml(v.map(withMark).join(', '))}`);

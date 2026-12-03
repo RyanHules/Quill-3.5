@@ -11801,6 +11801,34 @@ test('lookup: every field the DB ships is visible in its panel, or hidden for a 
   assert(!leaks.length, `extractor commentary shown in ${leaks.length} panels: ${leaks.slice(0, 5).join('; ')}`);
 });
 
+// A region's `source_marks` {name: book} marks the NAME the book prints its superscript on,
+// which can sit inside a longer list item (DB 2026-12-03). Until then the panel matched
+// whole items only, so Champions of Valor's "potion of easy trail[Mag]" and Player's Guide
+// to Faerun's "Aquatic longbow*" showed no code at all. Both books pinned, plus the
+// whole-words rule ("Theocrat" must not mark "Theocrats").
+test('lookup: a region source mark renders beside the name it marks, in whole words', (db) => {
+  const L = loadLookupWithRichText(db);
+  const panelOf = (name, source) => {
+    const r = execOne(db, "SELECT id FROM entry WHERE type = 'region' AND name = ? AND source = ?",
+      [name, source]);
+    assert(r, `no region ${name} (${source})`);
+    return { det: L.fetchDetail(r.id), html: L.renderDetailHtml(L.fetchDetail(r.id), 'region') };
+  };
+  const cov = panelOf('Child of the Unicorn', 'Champions of Valor').html;
+  assert(cov.includes('potion of easy trail (Magic of Faerûn)'),
+    'CoV mark not placed after the marked name inside its bonus-equipment option');
+  const pgtf = panelOf('The Inner Sea (Elf Region)', "Player's Guide to Faerun").html;
+  assert(pgtf.includes('Aquatic longbow (Races of Faerûn)'),
+    'PGtF mark not placed after the marked name inside its bonus-equipment option');
+  assert(pgtf.includes('Landwalker (Races of Faerûn)'), 'PGtF whole-item mark no longer renders');
+  const { det } = panelOf('Mulhorandi Royal', 'Champions of Valor');
+  const html = L.renderDetailHtml(Object.assign({}, det, { regional_feats: ['Theocrats', 'Theocrat'] }),
+    'region');
+  assert(html.includes('Theocrat (ROF)'), 'whole-item mark missing');
+  assert(!html.includes('Theocrats (ROF)') && !html.includes('Theocrat (ROF)s'),
+    'a mark landed inside a longer word');
+});
+
 // Flag fmtd2l8qd-46ky: a template's `bonuses` reached the panel through the raw catch-all
 // ("amount 8, bonus category racial, bonus type skill, target Hide, ..."), and a race's line
 // printed the target KIND where the bonus TYPE belongs ("+2 skill to Listen"). One wording
