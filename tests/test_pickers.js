@@ -13268,7 +13268,9 @@ test('power PP: every surface goes through the one formatter (rmx5yirhw)', () =>
 });
 
 test('power-picker: the real index query runs and keeps the newest printing (rmx5yirhw)', (db) => {
-  const src = readSource('power-picker.js');
+  // Line endings normalized: under core.autocrlf the checkout is CRLF, and the
+  // slice below looks for a closing paren, semicolon and LF.
+  const src = readSource('power-picker.js').replace(/\r\n/g, '\n');
   const body = src.slice(src.indexOf('function rebuildIndex()'));
   const call = body.slice(body.indexOf('DB.query(') + 'DB.query('.length, body.indexOf(');\n'));
   const expr = call.split('\n').map(l => l.replace(/^\s*\/\/.*$/, '')).join('\n');
@@ -13404,8 +13406,9 @@ test('round 7 DB contract: applies_to labels, NOCASE race index, per_level class
   assert(/\(b\.target \|\| b\.applies_to\)/.test(readSource('creature-race-picker.js')), 'the dormant creature-race path keeps scoped rows');
   assert(/sc\.class && typeof ClassPicker !== 'undefined'/.test(readSource('buff-rules.js')),
     'a per_level row with a class key scales with that class level');
-  // The race index: lift populate()'s query and its lower-cased first-wins rule.
-  const rp = readSource('race-picker.js');
+  // The race index: lift populate()'s query and its lower-cased first-wins rule
+  // (line endings normalized, as for the power-picker query above).
+  const rp = readSource('race-picker.js').replace(/\r\n/g, '\n');
   const pop = rp.slice(rp.indexOf('function populate()'));
   const call = pop.slice(pop.indexOf('DB.query(') + 'DB.query('.length, pop.indexOf(');'));
   const sql = new Function(`return (${call.split('\n').map(l => l.replace(/^\s*\/\/.*$/, '')).join('\n')});`)();
