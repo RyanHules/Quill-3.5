@@ -13172,6 +13172,24 @@ test('picker-results: the special-ability and invocation walls pass their noun (
     'a Breath Effect grade is named "breath effect", not "invocation" (Dragon Magic Table 2-2)');
 });
 
+test('reflective SR: the tick box carries no second label (rmx5ghkrt)', () => {
+  const html = readSource('index.html');
+  assert(/<label class="sr-reflective-toggle"><input type="checkbox" id="sr-reflective"><\/label>/.test(html),
+    'the toggle box holds only the checkbox; the field caption is the label');
+  assert(!/turned back<\/label>/.test(html), 'no "turned back" text in the toggle');
+  assert(/\.field label\.sr-reflective-toggle::after\s*\{\s*content:\s*"\\200b"/.test(readSource('styles.css')),
+    'a CSS zero-width space keeps the box an input\'s height (RQ29 compares row heights)');
+});
+
+// data.js against a fake Character tab: `fields` maps element id -> value
+// (a boolean is a checkbox's `checked`).
+function loadDnd35WithSheet(fields) {
+  const doc = { getElementById: (id) => (id in fields)
+    ? (typeof fields[id] === 'boolean' ? { checked: fields[id], value: '' } : { value: String(fields[id]) })
+    : null };
+  return new Function('document', readSource('data.js') + '\nreturn DND35;')(doc);
+}
+
 // ---- tests: colour themes (report rmwsarr50-8hoh) --------------------------
 
 // Evaluate theme.js against a stub <html> + localStorage. `stored` seeds the

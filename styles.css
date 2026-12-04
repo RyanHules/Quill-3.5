@@ -751,6 +751,11 @@ textarea {
   white-space: nowrap;
 }
 .field label.sr-reflective-toggle input[type="checkbox"] { margin: 0; accent-color: var(--accent); cursor: pointer; }
+/* The box holds only the tick (report rmx5ghkrt-ki62: the caption already says
+   "Reflective SR"). A zero-width space keeps one line box at the input's font,
+   so the box stays an input's height without its old " turned back" text. In
+   CSS, not the HTML: a U+200B in the markup survives String.trim(). */
+.field label.sr-reflective-toggle::after { content: "\200b"; }
 
 /* === Saving Throws Table === */
 .saves-table { width: 100%;border-collapse: collapse;}

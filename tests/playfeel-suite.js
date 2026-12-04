@@ -9664,6 +9664,17 @@
     }
   });
 
+  regression('RQ80: the Reflective SR tick has one label and keeps the row height', async () => {
+    // Report rmx5ghkrt-ki62: "turned back" beside the tick was a second label.
+    await newCharacter();
+    $('.tab[data-tab="tab-character"]').click();
+    await wait(50);
+    expect($('.sr-reflective-toggle').textContent.trim(), '', 'RQ80: the box holds only the tick');
+    expect($('#sr-reflective').closest('.field').textContent.trim(), 'Reflective SR', 'RQ80: the caption is the label');
+    expect($('.sr-reflective-toggle').offsetHeight, $('#spell-resistance').offsetHeight,
+      'RQ80: still an input\'s height (RQ29\'s row stays level)');
+  });
+
   regression('RQ76: the lookup\'s Sheet mode finds a field on any tab and jumps to it', async () => {
     // Report rmx3rg49v-ixoo; Ryan's ruling: any field, labels too, jump to it.
     const savedMode = localStorage.getItem('dnd35-lookup-mode');
