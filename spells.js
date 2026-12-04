@@ -288,6 +288,8 @@ const Spells = (function () {
       panel.dataset.racialBase = data.racialBase || "";
       panel.dataset.racialAsClass = data.racialAsClass || "";
       panel.dataset.racialStacksWith = data.racialStacksWith || "";
+      if (data.racialDiscipline) panel.dataset.racialDiscipline = data.racialDiscipline;
+      if (data.raceShared) panel.dataset.raceShared = "1";
     }
 
     // Add remove button to tab
@@ -3153,6 +3155,8 @@ const Spells = (function () {
         caster.racialBase = panel.dataset.racialBase || "";
         caster.racialAsClass = panel.dataset.racialAsClass || "";
         caster.racialStacksWith = panel.dataset.racialStacksWith || "";
+        if (panel.dataset.racialDiscipline) caster.racialDiscipline = panel.dataset.racialDiscipline;
+        if (panel.dataset.raceShared) caster.raceShared = true;
       }
 
       if (type === "spellcasting") {

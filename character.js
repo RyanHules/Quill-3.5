@@ -115,17 +115,19 @@ const Character = (function () {
   // to hand it back to the sheet (type 0 to say "none").
   // Power resistance is pulled the same way from classes that grant it (the
   // homebrew psionic Mind Flayer, 2026-11-23): one routine, keyed by kind, so
-  // the two boxes cannot drift. Races grant SR only.
+  // the two boxes cannot drift. Races grant both (round 7: race
+  // `power_resistance`, the psionic mind flayer and yuan-ti, the XPH gith;
+  // until then "Races grant SR only" and a gith's PR never arrived).
   const RESIST = {
-    spell: { el: "#spell-resistance", marker: "fromSr", cp: "spellResistanceAt", label: "SR", race: true },
-    power: { el: "#power-resistance", marker: "fromPr", cp: "powerResistanceAt", label: "PR", race: false },
+    spell: { el: "#spell-resistance", marker: "fromSr", cp: "spellResistanceAt", label: "SR", race: "racialSpellResistance" },
+    power: { el: "#power-resistance", marker: "fromPr", cp: "powerResistanceAt", label: "PR", race: "racialPowerResistance" },
   };
   const _classResistCache = new Map();
   function resistanceSources(kind) {
     const cfg = RESIST[kind];
     const out = [];
     const RP = window.RacePicker;
-    const race = cfg.race && RP && RP.racialSpellResistance ? RP.racialSpellResistance() : null;
+    const race = cfg.race && RP && typeof RP[cfg.race] === "function" ? RP[cfg.race]() : null;
     if (race) out.push(race);
     const CP = window.ClassPicker;
     if (CP && CP.getState && CP[cfg.cp]) {

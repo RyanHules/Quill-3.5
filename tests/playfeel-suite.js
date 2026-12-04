@@ -9850,6 +9850,38 @@
     await newCharacter();
   });
 
+  regression('RQ87: the psionic mind flayer race stacks with psion levels in either order (XPH p.184)', async () => {
+    // Round 7 (DB 20261204): the race's innate psion 9 telepath. Race first or
+    // class first, ONE panel at the stacked level; a race change gives the
+    // class its own panel back. Needs the race in the DB.
+    const psi = () => $$('#spells-content [data-caster-type="psionics"]');
+    const ml = (p) => p.querySelector('.psi-manifester-level').value;
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 10, CON: 12, INT: 18, WIS: 10, CHA: 14 });
+    set('char-race', 'Mind Flayer, Psionic');
+    await wait(800);
+    expect(psi().length, 1, 'RQ87: the race alone makes one psion panel');
+    expect(`${ml(psi()[0])}/${psi()[0].querySelector('.psi-pp-base').value}/${psi()[0].querySelector('.psi-discipline').value}`,
+      '9/72/Telepath', 'RQ87: ML 9, 72 base PP, telepath, on the race pick alone');
+    expect($('#power-resistance').value, '25', 'RQ87: PR 25 + class levels (0)');
+    await applyClass('Psion', 2);
+    expect(psi().length, 1, 'RQ87: Psion joins the same panel');
+    expect(ml(psi()[0]), '11', 'RQ87: ML 9 + 2');
+    expect($('#power-resistance').value, '27', 'RQ87: PR follows the class levels');
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 10, CON: 12, INT: 18, WIS: 10, CHA: 14 });
+    await applyClass('Psion', 2);
+    set('char-race', 'Mind Flayer, Psionic');
+    await wait(1200);
+    expect(psi().length, 1, 'RQ87: class first, the race joins the class panel (no empty second panel)');
+    expect(ml(psi()[0]), '11', 'RQ87: and stacks onto it');
+    set('char-race', 'Mind Flayer');
+    await wait(1200);
+    expect(psi().length, 1, 'RQ87: a race change keeps the class\'s panel');
+    expect(ml(psi()[0]), '2', 'RQ87: back to the class alone');
+    await newCharacter();
+  });
+
   regression('RQ86: an Erudite files at the psion list\'s level; ✎ again restores the race\'s values', async () => {
     // Round 7 review: composite classes (Erudite, Ardent, Divine Mind) are no
     // key of a power's level map, so they still filed at the lowest level; and

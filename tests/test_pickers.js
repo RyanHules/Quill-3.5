@@ -13372,6 +13372,88 @@ test('race lock: the column the lock expects matches the writer for every race (
   assert(withMods > 250, `races with structured mods: ${withMods}`);
 });
 
+test('resistance parser reads "class levels" (plural) and every race SR still parses (round 7)', (db) => {
+  const D = loadDnd35WithSheet({});
+  const p = (s, k) => JSON.stringify(D.parseResistance(s, k));
+  assertEq(p('power resistance class levels + 14', 'power'), '{"base":14,"per":"level"}', 'pureblood PR (red before)');
+  assertEq(p('spell resistance 25 + class levels', 'spell'), '{"base":25,"per":"level"}', 'mind flayer SR');
+  assertEq(p('power resistance Hit Dice + 5', 'power'), '{"base":5,"per":"hd"}', 'XPH gith PR');
+  assertEq(p('spell resistance 11 + class level', 'spell'), '{"base":11,"per":"level"}', 'the singular still reads');
+  const vals = new Set();
+  for (const [d] of db.exec("SELECT data FROM entry WHERE type='race'")[0].values) {
+    const v = JSON.parse(d).spell_resistance;
+    if (typeof v === 'string' && v.trim()) vals.add(v);
+  }
+  for (const v of vals) assert(D.parseResistance(`spell resistance ${v}`, 'spell'), `race SR "${v}" parses`);
+  // Measured 2026-12-03: 6 distinct formula strings (the rest are ints).
+  assert(vals.size >= 6, `distinct race SR strings: ${vals.size}`);
+});
+
+test('round 7 review: power index, filing, PP formatter, race lock, Move-to keys, autoscroll', (db) => {
+  const pp = readSource('power-picker.js');
+  const idx = extractFunctionBody(pp, 'rebuildIndex') || '';
+  assert(/const seen = powerIndex\.get\(key\);[\s\S]*seen\.levelMap\[cls\] = lvl;[\s\S]*byClass\.get\(cls\)\.push\(\{ rec: seen/.test(idx),
+    'every allowed printing adds the class lists only it carries (an Ardent keeps Discern Lies, Psionic)');
+  // The union on the real DB: a class key carried only by an older printing of
+  // a name must survive the newest-first dedupe.
+  const rows = db.exec("SELECT e.name, json_extract(e.data,'$.level') FROM entry e LEFT JOIN book b ON b.name = e.source " +
+    "WHERE e.type='power' ORDER BY e.name COLLATE NOCASE, CASE e.version WHEN '3.5' THEN 0 ELSE 1 END, b.publication_date DESC, e.id")[0].values;
+  const union = new Map();
+  for (const [n, lj] of rows) {
+    const k = n.toLowerCase();
+    if (!union.has(k)) union.set(k, new Set());
+    for (const c of Object.keys(JSON.parse(lj || '{}'))) union.get(k).add(c);
+  }
+  assert(union.get('discern lies, psionic').has('Justice') && union.get('discern lies, psionic').has('Psion/Wilder'),
+    'the DB has both printings the union must keep');
+  assert(/const comp = Object\.keys\(COMPOSITE_POWER_LISTS\)/.test(extractFunctionBody(pp, 'panelLevelFor') || ''),
+    'Erudite / Ardent / Divine Mind expand to their lists before filing');
+  const cp = readSource('class-picker.js');
+  const cfp = extractFunctionBody(cp, 'classForCasterPanel') || '';
+  assert(/for \(const s of castingSources\(\)\)/.test(cfp) && cfp.indexOf('castingSources') < cfp.indexOf('castsAsClass'),
+    'the panel class comes from live casting sources; the unsaved marker is only a last resort');
+  assert(/stacksIntoRealClass\(s, realNames\)[\s\S]*'\.psi-discipline'/.test(extractFunctionBody(cp, 'refreshVirtualCasters') || ''),
+    'a stacked racial / monster psion gives its discipline to the real class panel');
+  const D = loadDnd35WithSheet({});
+  assertEq(D.formatPowerPoints({ level: { Cleric: 8, Mind: 7 } }), '', 'a spell the DB types as a power gets no invented cost');
+  assertEq(D.formatPowerPoints({ level: { 'Psion/Wilder': 3, 'Psychic Warrior': 2 }, display: 'Visual', power_points: 5 }),
+    'Psion/Wilder 5, Psychic Warrior 3', 'a per-class print the DB collapsed to one class\'s number is not "printed" against the other');
+  assertEq(D.formatPowerPoints({ level: { 'Psion/Wilder': 5 }, display: 'Mental', power_points: 13 }), '9 (printed: 13)',
+    'a print that is NO class\'s cost still shows (Crystal Body)');
+  assertEq(D.formatPowerPoints({ level: { 'Psion/Wilder': 9 }, display: 'Visual', power_points: 17, xp_cost: '500 XP' }), '17, XP',
+    'the book\'s XP flag is kept');
+  const rp = readSource('race-picker.js');
+  assert(/let abilityMods = null;\s*\n?\s*if \(modList\.length\)/.test(rp.replace(/\r/g, '')), 'no structured mods, no lock');
+  assert(/if \(!raceModsUnlocked\) \{[\s\S]*racialAbilityColumn\(\)[\s\S]*el\.value = want/.test(rp), '✎ re-lock restores the race\'s values');
+  assert(/aria-label/.test(extractFunctionBody(readSource('character.js'), 'syncRaceColumnLock') || ''), 'the ✎ has an accessible name');
+  const fe = readSource('feats.js');
+  assert(/if \(e\.key === "Enter"\)[\s\S]*commit\(\)/.test(fe) && /sel\.addEventListener\("change", \(\) => \{ if \(!viaKeys\) commit\(\); \}\)/.test(fe),
+    'Move to…: keys choose, Enter moves; a pointer choice moves at once');
+  const step = new Function(`${fe.match(/function edgeScrollStep[\s\S]*?\n  \}/)[0]}; return edgeScrollStep;`)();
+  assertEq(step(150, 100, 200), 0, 'a window shorter than both bands: the middle holds still');
+  assert(/document\.addEventListener\("dragleave", onDocDragLeave\)/.test(fe), 'leaving the window stops the scroll');
+});
+
+test('racial psionics: level, counts and discipline arrive on a race pick; race PR reaches the box (round 7)', () => {
+  const rp = readSource('race-picker.js');
+  const spawn = extractFunctionBody(rp, 'spawnRacialCasterPanels') || '';
+  assert(!/data\.manifesterLevel = rc\.level/.test(spawn), 'no untagged manifester-level seed (the setter would freeze it)');
+  assert(/ClassPicker\.refreshVirtualCasters\(\)/.test(spawn), 'a powers panel is filled on the race pick');
+  assert(/panel\.dataset\.racialDiscipline = String\(rc\.discipline\)/.test(spawn), 'the racial discipline is stamped');
+  assert(/racialPowerResistance/.test(rp) && /function racialResistance\(kind\)/.test(rp), 'race PR getter');
+  const sla = extractFunctionBody(rp, 'buildRaceSLAEntries') || '';
+  assert(/!sl && !ownPsi && baseParsed/.test(sla), "a psionic race inherits no base spell-likes");
+  const cp = readSource('class-picker.js');
+  assert(/\n\s+refreshVirtualCasters,\r?\n/.test(cp), 'class-picker exports refreshVirtualCasters');
+  assert(/discipline: sc\.discipline \|\| null/.test(cp) && /discipline: p\.dataset\.racialDiscipline \|\| null/.test(cp),
+    'casts-as and racial sources carry the discipline');
+  assert(/makeClassFieldSetter\(pp, v\.className\)\('\.psi-discipline'/.test(cp), 'and it is set through the marker-aware setter');
+  assert(/power: \{[^}]*race: "racialPowerResistance"/.test(readSource('character.js')), 'the PR box reads race PR');
+  const sp = readSource('spells.js');
+  assert(/caster\.racialDiscipline = panel\.dataset\.racialDiscipline/.test(sp)
+    && /panel\.dataset\.racialDiscipline = data\.racialDiscipline/.test(sp), 'the stamp round-trips (save stability #2)');
+});
+
 // ---- tests: colour themes (report rmwsarr50-8hoh) --------------------------
 
 // Evaluate theme.js against a stub <html> + localStorage. `stored` seeds the

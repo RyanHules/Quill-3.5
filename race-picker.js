@@ -127,9 +127,13 @@
         + "FROM entry e "
         + "LEFT JOIN book b ON b.name = e.source "
         + "WHERE e.type = 'race' "
-        + "ORDER BY e.name, "
+        // NOCASE: the index is keyed lower-cased, first wins, so a binary sort
+        // let Savage Species' 3.0 'Thri-Kreen' beat XPH's 3.5 'Thri-kreen'
+        // (round 7; shipped with the DB deploy that gives XPH Thri-kreen its
+        // racial_hd, so a Thri-Kreen character keeps its racial HD).
+        + "ORDER BY e.name COLLATE NOCASE, "
         + "         CASE e.version WHEN '3.5' THEN 0 ELSE 1 END, "
-        + "         b.publication_date DESC"
+        + "         b.publication_date DESC, e.id"
       );
       raceIndex = new Map();
       raceIndexGen++;   // the Race column lock's cache (racialAbilityColumn)
@@ -1142,7 +1146,12 @@
   // "11 + class level" and kin, which the old writer put straight into a
   // number input, where the browser threw it away — so a drow never had SR.
   //   → { amount, from } | { amount: null, from, why } | null
-  function racialSpellResistance() {
+  // Power resistance the same way (round 7: the psionic mind flayer, the XPH
+  // gith's "Hit Dice + 5"): race `power_resistance`, same shapes as SR.
+  function racialSpellResistance() { return racialResistance('spell'); }
+  function racialPowerResistance() { return racialResistance('power'); }
+  function racialResistance(kind) {
+    const field = kind === 'power' ? 'power_resistance' : 'spell_resistance';
     const el = document.getElementById('char-race');
     if (!el || !(window.DB && DB.isLoaded())) return null;
     const key = String(el.value || '').trim().toLowerCase()
@@ -1155,13 +1164,13 @@
     let parsed = {};
     try { parsed = JSON.parse(row.data || '{}'); } catch (e) { return null; }
     const base = resolveVariantBase(parsed);
-    const sr = parsed.spell_resistance != null ? parsed.spell_resistance
-      : (base && base.data.spell_resistance != null ? base.data.spell_resistance : null);
+    const sr = parsed[field] != null ? parsed[field]
+      : (base && base.data[field] != null ? base.data[field] : null);
     if (sr == null || sr === '') return null;
     const from = row.name;
     if (typeof sr === 'number') return { amount: sr, from };
-    const rule = (typeof DND35 !== 'undefined' && DND35.parseSpellResistance)
-      ? DND35.parseSpellResistance(`spell resistance ${sr}`) : null;
+    const rule = (typeof DND35 !== 'undefined' && DND35.parseResistance)
+      ? DND35.parseResistance(`${kind} resistance ${sr}`, kind) : null;
     if (!rule) return { amount: null, from, why: `"${sr}" — enter it by hand` };
     if (!rule.per) return { amount: rule.base, from };
     const CP = window.ClassPicker;
@@ -1262,6 +1271,7 @@
     if (typeof Spells === 'undefined' || typeof Spells.addCaster !== 'function') return;
     const list = Array.isArray(parsed.racial_casting) ? parsed.racial_casting : [];
     let spawnedManeuvers = false;
+    let spawnedPowers = false;
     list.forEach((rc) => {
       const casterType = SUBSYSTEM_TO_CASTER[rc.subsystem];
       if (!casterType) return;
@@ -1274,7 +1284,34 @@
       // spawning a duplicate. Category casting (no as_class) stays standalone.
       if (rc.as_class) data.notes = rc.as_class.toLowerCase();
       if (rc.subsystem === 'maneuvers') data.initLevel = rc.level;
-      else if (rc.subsystem === 'powers') data.manifesterLevel = rc.level;
+      // No manifesterLevel seed for 'powers': it would land UNTAGGED, and the
+      // class-picker setter refuses to overwrite an untagged value, so the
+      // race's 9 stuck at 9 once psion levels stacked (class-picker.js's
+      // psionics branch documents the same trap). refreshVirtualCasters,
+      // called below, writes the effective level tagged.
+      if (rc.subsystem === 'powers') spawnedPowers = true;
+      // The class is already on the sheet (Psion 2, THEN the psionic mind
+      // flayer): join its panel, the one the race-first order merges into,
+      // rather than spawning a second, empty "psion" panel (round 7, found in
+      // the browser). Marked shared so a race change takes back only the
+      // race's markers, never the class's panel.
+      if (rc.subsystem === 'powers' && rc.as_class) {
+        const want = rc.as_class.toLowerCase();
+        const own = [...document.querySelectorAll(`#spells-content [data-caster-type="${casterType}"]`)]
+          .find(p => {
+            const n = (p.querySelector('.caster-notes')?.value || '').trim().toLowerCase();
+            return !p.dataset.fromRace && (n === want || n.startsWith(want + ' ') || n.startsWith(want + ':'));
+          });
+        if (own) {
+          own.dataset.fromRace = '1';
+          own.dataset.raceShared = '1';
+          own.dataset.racialBase = String(rc.level);
+          own.dataset.racialAsClass = rc.as_class || '';
+          own.dataset.racialStacksWith = rc.stacks_with || '';
+          if (rc.discipline) own.dataset.racialDiscipline = String(rc.discipline);
+          return;
+        }
+      }
       const idx = Spells.addCaster(casterType, data);
       raceCasterPanels.push(idx);
       const panel = document.getElementById(`caster-${idx}`);
@@ -1285,6 +1322,7 @@
         panel.dataset.racialBase = String(rc.level);
         panel.dataset.racialAsClass = rc.as_class || '';
         panel.dataset.racialStacksWith = rc.stacks_with || '';
+        if (rc.discipline) panel.dataset.racialDiscipline = String(rc.discipline);
       }
       if (rc.subsystem === 'maneuvers') {
         spawnedManeuvers = true;
@@ -1296,6 +1334,15 @@
     if (spawnedManeuvers && window.ClassPicker
         && typeof ClassPicker.refreshManeuverTabs === 'function') {
       ClassPicker.refreshManeuverTabs();
+    }
+    // A racial psion (the psionic mind flayer: psion 9, telepath) gets its
+    // level, PP, powers known and discipline now, not at the next class change.
+    // refreshAllSpellTabs re-levels a real class's panel that the race now
+    // stacks into (Psion 2 + racial psion 9 = ML 11) and runs
+    // refreshVirtualCasters for a race-only source.
+    if (spawnedPowers && window.ClassPicker) {
+      if (typeof ClassPicker.refreshAllSpellTabs === 'function') ClassPicker.refreshAllSpellTabs();
+      else if (typeof ClassPicker.refreshVirtualCasters === 'function') ClassPicker.refreshVirtualCasters();
     }
   }
   function preloadManeuvers(idx, ms) {
@@ -1317,8 +1364,22 @@
     if (typeof Spells !== 'undefined' && typeof Spells.removeCaster === 'function') {
       // Query the DOM (not just the in-memory array) so panels restored from a
       // SAVE — which aren't in raceCasterPanels — also tear down on a race switch.
+      let shared = false;
       document.querySelectorAll('#spells-content [data-caster-type][data-from-race]')
-        .forEach((panel) => Spells.removeCaster(panel.id.replace(/^caster-/, '')));
+        .forEach((panel) => {
+          // A class's own panel the race joined: take back only the race's
+          // markers; the panel and everything in it stay the class's.
+          if (panel.dataset.raceShared === '1') {
+            for (const k of ['fromRace', 'raceShared', 'racialBase', 'racialAsClass',
+              'racialStacksWith', 'racialDiscipline']) delete panel.dataset[k];
+            shared = true;
+            return;
+          }
+          Spells.removeCaster(panel.id.replace(/^caster-/, ''));
+        });
+      if (shared && window.ClassPicker && typeof ClassPicker.refreshAllSpellTabs === 'function') {
+        ClassPicker.refreshAllSpellTabs();
+      }
     }
     raceCasterPanels.length = 0;
   }
@@ -1724,7 +1785,12 @@
   function buildRaceSLAEntries(parsed, baseParsed, raceName) {
     let sl = (parsed && Array.isArray(parsed.spell_likes) && parsed.spell_likes.length)
       ? parsed.spell_likes : null;
-    if (!sl && baseParsed && baseParsed.data && Array.isArray(baseParsed.data.spell_likes)
+    // A race printing its own psi-likes is the psionic version (XPH: the
+    // psi-likes REPLACE the spell-likes), so it inherits neither a sibling's
+    // nor its base's spell-likes. Until round 7 only the sibling borrow was
+    // guarded, and a `variant_of` psionic race would have got both sets.
+    const ownPsi = parsed && Array.isArray(parsed.psi_likes) && parsed.psi_likes.length;
+    if (!sl && !ownPsi && baseParsed && baseParsed.data && Array.isArray(baseParsed.data.spell_likes)
         && baseParsed.data.spell_likes.length) {
       sl = baseParsed.data.spell_likes;
     }
@@ -1734,7 +1800,6 @@
     // psi-likes take the place of the Manual of the Planes' 3.0 spell-likes.
     // Borrowing those (daze / feather fall / shatter onto an XPH githzerai)
     // gave the race both sets. So no sibling borrow then.
-    const ownPsi = parsed && Array.isArray(parsed.psi_likes) && parsed.psi_likes.length;
     if (!sl && !ownPsi) sl = siblingSpellLikes(raceName);
     if (!Array.isArray(sl) || !sl.length) return [];
     return sl.map((e) => ({
@@ -1811,7 +1876,7 @@
     traitRowNames,
     resetWrites, applyByName: onRaceChosen, variantBaseName, getActiveSkillBonuses,
     getActiveSaveBonuses, getActiveACBonuses, getActiveSpeedBonuses,
-    getActiveSenses, formatSenses, racialNaturalArmor, racialSpellResistance,
+    getActiveSenses, formatSenses, racialNaturalArmor, racialSpellResistance, racialPowerResistance,
     getActiveAbilityCheckBonuses,
     getActiveGrappleBonuses,
     appliedSize, reapplySize,

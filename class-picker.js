@@ -2213,7 +2213,10 @@
       const sc = row && row.sc ? JSON.parse(row.sc) : null;
       if (sc && typeof sc === 'object' && sc.casts_as) {
         spec = { asClass: String(sc.casts_as), stacksWith: sc.stacks_with || null,
-                 classType: sc.class_type || null };
+                 classType: sc.class_type || null,
+                 // A psion's primary discipline (the psionic Mind Flayer: telepath),
+                 // set on the panel by refreshVirtualCasters.
+                 discipline: sc.discipline || null };
       } else if (sc && typeof sc === 'object' && Array.isArray(sc.casts_as_options)
                  && sc.casts_as_options.length) {
         // A class that prints a CHOICE (Savage Species' Drider: "either as a cleric,
@@ -2347,7 +2350,8 @@
       const name = titleClass(as);
       out.push({ className: name, classId: classIdByName(name), level: lvl, virtual: 'monster',
                  grantedBy: e.className, stacksWith: spec.stacksWith,
-                 casterType: spec.classType === 'psionic' ? 'psionics' : 'spellcasting' });
+                 casterType: spec.classType === 'psionic' ? 'psionics' : 'spellcasting',
+                 discipline: spec.discipline || null });
     }
     for (const p of document.querySelectorAll('#spells-content [data-from-race]')) {
       const as = p.dataset.racialAsClass;
@@ -2356,7 +2360,8 @@
       const name = titleClass(as);
       out.push({ className: name, classId: classIdByName(name),
                  level: parseInt(p.dataset.racialBase, 10) || 0, virtual: 'race',
-                 stacksWith: p.dataset.racialStacksWith || null, casterType: type, panel: p });
+                 stacksWith: p.dataset.racialStacksWith || null, casterType: type, panel: p,
+                 discipline: p.dataset.racialDiscipline || null });
     }
     return out;
   }
@@ -2444,7 +2449,24 @@
       if (pp) {
         makeClassFieldSetter(pp, v.className)('.psi-manifester-level', String(eff));
         populatePsionicPanelCounts(pp, v.className, eff, v.classId);
+        // The primary discipline the race or monster class prints (report round 7:
+        // it was never set on either path). A discipline the player typed stays.
+        if (v.discipline) {
+          makeClassFieldSetter(pp, v.className)('.psi-discipline', titleClass(String(v.discipline)));
+        }
       }
+    }
+    // A source that STACKS into a class the character has (the psionic mind
+    // flayer's psion 9 plus psion levels, XPH p.184) is folded away above, so
+    // its discipline goes onto that class's own panel (round 7 review). Blank
+    // or still-auto only, like every pillar write; a typed one stays.
+    const realNames = new Set(classPool().map(e => String(e.className || '').toLowerCase()));
+    for (const s of castingSources()) {
+      if (!s.discipline || s.casterType !== 'psionics' || !stacksIntoRealClass(s, realNames)) continue;
+      const real = classPool().find(e => String(e.className || '').toLowerCase()
+        === String(s.stacksWith).toLowerCase());
+      const panel = real ? findExistingCasterPanel('psionics', real.className) : null;
+      if (panel) makeClassFieldSetter(panel, real.className)('.psi-discipline', titleClass(String(s.discipline)));
     }
   }
 
@@ -8806,6 +8828,12 @@
   window.ClassPicker = {
     getState: () => pickedClasses.slice(),
     classForCasterPanel,
+    // Race-picker calls it after spawning or removing a racial "powers" panel, so
+    // a race pick alone fills the panel's level and counts (round 7: they stayed
+    // blank until the next class change).
+    refreshVirtualCasters,
+    // And the whole pillar pass, for a race that joins a class's panel.
+    refreshAllSpellTabs,
     // One row per CLASS, at its class level: a class on both gestalt sides is one row
     // with its levels added (classPool). For readers of "levels in X" (feat
     // prerequisites; spell resistance, companions and metamagic could follow). getState()

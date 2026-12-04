@@ -429,14 +429,16 @@ const DND35 = {
     while (phrase.exec(s)) {
       const rest = s.slice(phrase.lastIndex);
       let m;
-      if ((m = rest.match(/^(\d+) ?\+ ?(?:its )?class level/i))) return { base: +m[1], per: 'level' };
-      if ((m = rest.match(/^(?:its )?class level ?\+ ?(\d+)/i))) return { base: +m[1], per: 'level' };
+      // "class levels" too: the MM's yuan-ti pureblood and gith print "class
+      // levels + 14" / "class levels +5" (round 7: the plural parsed as nothing).
+      if ((m = rest.match(/^(\d+) ?\+ ?(?:its )?class levels?/i))) return { base: +m[1], per: 'level' };
+      if ((m = rest.match(/^(?:its )?class levels? ?\+ ?(\d+)/i))) return { base: +m[1], per: 'level' };
       if ((m = rest.match(/^(\d+) ?\+ ?(?:its )?(?:HD|Hit Dice)\b/i))) return { base: +m[1], per: 'hd' };
       if ((m = rest.match(/^(?:its )?(?:HD|Hit Dice)\b[^+.]*\+ ?(\d+)/i))) return { base: +m[1], per: 'hd' };
       // Race fields print it as "11 + character level" (FRCS Drow, Deep
       // Gnome, UE Hagspawn) and "5 + 1 per character level" (MotP gith).
-      if ((m = rest.match(/^(\d+) ?\+ ?(?:1 per )?(?:its )?character level/i))) return { base: +m[1], per: 'character' };
-      if ((m = rest.match(/^(?:its )?character level ?\+ ?(\d+)/i))) return { base: +m[1], per: 'character' };
+      if ((m = rest.match(/^(\d+) ?\+ ?(?:1 per )?(?:its )?character levels?/i))) return { base: +m[1], per: 'character' };
+      if ((m = rest.match(/^(?:its )?character levels? ?\+ ?(\d+)/i))) return { base: +m[1], per: 'character' };
       if ((m = rest.match(/^(\d+)\b(?! ?\+)/))) return { base: +m[1], per: null };
     }
     return null;
