@@ -845,6 +845,10 @@
     return null;
   }
   function getClassSkills(className) {
+    // A custom class's own list (custom-class.js), whatever its case. First, so a DB
+    // that later gains the name does not hand its list to the custom row.
+    const custom = customDefinition(className);
+    if (custom) return Array.isArray(custom.classSkills) ? custom.classSkills : [];
     loadDbMetadata();
     const m = _dbMetaCache.get(className);
     if (m && m.classSkills) return m.classSkills;
@@ -1185,7 +1189,9 @@
   function featureClasses() {
     const byName = new Map();
     for (const e of classPool().concat(gestalt ? [] : pickedClassesB)) {
-      if (!e || !e.className) continue;
+      // A custom class has no class features: these readers key on the name, and a
+      // DB that later gains it must not give the custom row its features.
+      if (!e || !e.className || e.custom) continue;
       const k = classKeyOf(e);
       const prev = byName.get(k);
       if (!prev || (Number(e.level) || 0) > (Number(prev.level) || 0)) byName.set(k, e);
@@ -1329,7 +1335,7 @@
   function apiGetClasses() {
     return classPool().map(e => ({
       className: e.className, classId: e.classId, level: e.level,
-      source: e.source, racialHD: !!e.racialHD,
+      source: e.source, racialHD: !!e.racialHD, custom: !!e.custom,
     }));
   }
   function apiSetActiveSide(s) {
@@ -1379,7 +1385,9 @@
   function progFor(entry) {
     const pool = monsterPool(entry);
     const base = pool ? pool.prog : (entry.prog || {});
-    if (!entry.className) return base;
+    // A custom class is its own definition: no variant applies to it, even one named
+    // for a class it shares a name or a token with.
+    if (!entry.className || entry.custom) return base;
     let overrides = null;
     try {
       if (typeof ClassFeatures !== 'undefined' &&
@@ -1985,6 +1993,12 @@
           (c.replaces ? `\nReplaces: ${c.replaces}` : '');
         chip.appendChild(tag);
       }
+      // A custom class's tag and edit control, or a UA generic class's save
+      // designation (custom-class.js). Before the ×, which stays the chip's only
+      // <button> (the suites click a chip's first button to remove it).
+      if (typeof CustomClass !== 'undefined' && CustomClass.decorateChip) {
+        try { CustomClass.decorateChip(chip, e, side || 'A'); } catch (err) { /* never break the row */ }
+      }
       const x = document.createElement('button');
       x.type = 'button';
       x.textContent = '×';
@@ -2382,6 +2396,9 @@
     const kept = castingSources().filter(s => !stacksIntoRealClass(s, realNames));
     const owned = new Set();
     for (const e of classPool().concat(kept)) {
+      // A custom class owns no panel: one the player added and named for it is a
+      // hand-added panel, and an advancer can target it.
+      if (e.custom) continue;
       for (const t of ['spellcasting', 'psionics']) {
         const p = findExistingCasterPanel(t, e.className);
         if (p) owned.add(p);
@@ -2779,8 +2796,13 @@
     // to the removed ENTRY (not the name), so it always runs.
     const otherArr = arr === pickedClasses ? pickedClassesB : pickedClasses;
     const stillGranted = findClassEntry(className, otherArr) >= 0;
+    // A custom class (custom-class.js) wrote no rows, panels, fields or variants,
+    // and the teardown below finds those BY NAME: a spellcasting tab the player
+    // added and named for the class would go with it, typed spells and all. Only
+    // its class skills are its own.
+    const custom = !!removed.custom;
 
-    if (!stillGranted) {
+    if (!stillGranted && !custom) {
     // Strip this class's Special Abilities entries.
     document
       .querySelectorAll(`[data-from-class="${cssEscape(className)}"]`)
@@ -2839,7 +2861,8 @@
     // Name-keyed teardown — skipped when the other side still grants this
     // class (union semantics), so removing Side-A Fighter doesn't strip the
     // Fighter features Side B still provides.
-    if (!stillGranted) {
+    if (!stillGranted && custom) removeClassSkills(className);
+    if (!stillGranted && !custom) {
       // Strip class-granted freebie spells (Sand Shaper's Desert
       // Insight, etc.) added to any spellcasting panel's Known list.
       // We identify them by their `data-source` attribute, which
@@ -3006,6 +3029,250 @@
     removeClass(`${creatureRace} (racial HD)`);
   }
 
+  // ============================================================
+  // Custom classes (report rmx5fwu09-3v9z; Ryan's ruling 2026-12-03)
+  //
+  // A class the DB does not have yet, as the player defines it: a base attack
+  // progression, three base saves, a Hit Die and a class-skill list. It is a
+  // synthetic entry like the racial-HD row above, `custom: true` with its own
+  // `prog`, so it pools through the same BAB / save / epic / gestalt math as any
+  // class, and its place in the side's list is the character levels it holds.
+  // custom-class.js holds the form and the validation (the name guard); this is
+  // the model, so it checks the shape and what keeps the class list whole: one
+  // definition per class, and an edit that finds its class.
+  //
+  // With no classId it has no class features, casting panels, variants, bonus
+  // feats, feature bonuses, SR / PR or monster-class changes. The readers that
+  // look a class up BY NAME skip it (featureClasses, getClassLevel, getClassSkills,
+  // progFor, classSkillsWithVariants, removeClass, virtualCasters,
+  // getTouchACFeatures), so a DB that later gains the name changes nothing until
+  // the player switches the row to the DB's class (convertCustomToDb).
+  // ============================================================
+  const CUSTOM_BAB = ['good', 'average', 'poor'];   // the DB's own labels
+  const CUSTOM_SAVE = ['good', 'poor'];
+  const CUSTOM_HIT_DICE = [4, 6, 8, 10, 12];
+
+  // Every entry of the custom class with this name, both sides, any case.
+  function customEntries(name) {
+    const k = String(name || '').trim().toLowerCase();
+    if (!k) return [];
+    return pickedClasses.concat(pickedClassesB)
+      .filter(e => e && e.custom && classKeyOf(e) === k);
+  }
+  // Its definition: one per class, shared by its entries on both sides.
+  function customDefinition(name) {
+    return customEntries(name)[0] || null;
+  }
+  // ClassPicker.getCustomClass: a copy of the definition, or null.
+  function apiGetCustomClass(name) {
+    const d = customDefinition(name);
+    return d ? { className: d.className, prog: Object.assign({}, d.prog),
+                 hitDie: d.hitDie, classSkills: (d.classSkills || []).slice() } : null;
+  }
+
+  // Add a custom class, or change one (`renameFrom` names the class being edited
+  // when its name changes). def: { name, level, side, prog: {bab, fort, ref, will},
+  // hitDie, classSkills, before?: <a class on that side>, atEnd?: true }.
+  // Placed before `before`, at the end with `atEnd`, else where it stood (an edit)
+  // or at the end (a new class): always at a block boundary, never inside a class.
+  // Returns { ok, error? }.
+  function addCustomClass(def) {
+    def = def || {};
+    let name = String(def.name || '').trim();
+    // A new entry of a custom class already on the sheet (its other gestalt side)
+    // is that class: it takes the name as the sheet writes it.
+    if (!def.renameFrom && customDefinition(name)) name = customDefinition(name).className;
+    const level = parseInt(def.level, 10);
+    const p = def.prog || {};
+    const prog = { bab: String(p.bab || ''), fort: String(p.fort || ''),
+                   ref: String(p.ref || ''), will: String(p.will || '') };
+    const hitDie = (def.hitDie == null || def.hitDie === '') ? null : Number(def.hitDie);
+    if (!name) return { ok: false, error: 'A custom class needs a name.' };
+    if (!(level >= 1)) return { ok: false, error: 'Pick a level of 1 or more.' };
+    if (!CUSTOM_BAB.includes(prog.bab) ||
+        !['fort', 'ref', 'will'].every(k => CUSTOM_SAVE.includes(prog[k]))) {
+      return { ok: false, error: 'Base attack is good, average or poor; each save is good or poor.' };
+    }
+    if (hitDie != null && !CUSTOM_HIT_DICE.includes(hitDie)) {
+      return { ok: false, error: 'The Hit Die is a d4, d6, d8, d10 or d12.' };
+    }
+    const skills = [...new Set((Array.isArray(def.classSkills) ? def.classSkills : [])
+      .map(s => String(s || '').trim()).filter(Boolean))];
+    const side = (gestalt && def.side === 'B') ? 'B' : 'A';
+    const arr = sideArray(side);
+    const oldName = def.renameFrom ? String(def.renameFrom).trim() : name;
+    const oldKey = oldName.toLowerCase(), newKey = name.toLowerCase();
+    const idx = findClassEntry(oldName, arr);
+    if (idx >= 0 && !arr[idx].custom) {
+      return { ok: false, error: `${arr[idx].className} is not a custom class.` };
+    }
+    // An edit finds its class on its side. An edit form left open after the class
+    // was removed, or after gestalt was turned off under a Side B class, would
+    // otherwise add the class again as a new one.
+    if (def.renameFrom && idx < 0) {
+      return { ok: false, error: `There is no ${oldName} ${gestalt ? `on Side ${side}` : 'in the class list'} ` +
+        'to change any more.' };
+    }
+    for (const [s, list] of [['A', pickedClasses], ['B', pickedClassesB]]) {
+      for (const e of list) {
+        if (classKeyOf(e) !== newKey || (idx >= 0 && e === arr[idx])) continue;
+        if (!e.custom) {
+          return { ok: false, error: `${e.className} is already applied as a class from the DB.` };
+        }
+        // Renamed onto another custom class, on either side: the sync below would
+        // merge the two, overwrite that class's definition, and leave a side with
+        // two entries of one class. (A new entry under a name the other side holds
+        // is that class, not a rename: it takes this definition below.)
+        if (newKey !== oldKey) {
+          return { ok: false, error: `${e.className} is already a custom class` +
+            `${gestalt ? ` (Side ${s})` : ''}: remove or rename it first.` };
+        }
+      }
+    }
+    const prev = idx >= 0 ? arr.splice(idx, 1)[0] : null;
+    const entry = prev || {};
+    entry.className = name;
+    entry.level = level;
+    entry.custom = true;
+    entry.prog = prog;
+    entry.hitDie = hitDie;
+    entry.classSkills = skills;
+    let at = arr.length;
+    const b = def.before ? findClassEntry(def.before, arr) : -1;
+    if (b >= 0) at = b;
+    else if (prev && !def.atEnd) at = Math.min(idx, arr.length);
+    arr.splice(at, 0, entry);
+    // One definition per class: its entry on the other side takes it, and the name.
+    for (const e of pickedClasses.concat(pickedClassesB)) {
+      if (e === entry || !e.custom) continue;
+      const k = classKeyOf(e);
+      if (k !== oldKey && k !== newKey) continue;
+      e.className = name;
+      e.prog = Object.assign({}, prog);
+      e.hitDie = hitDie;
+      e.classSkills = skills.slice();
+    }
+    // Its class skills, re-derived from the definition under its (new) name.
+    removeClassSkills(oldName);
+    if (oldName !== name) removeClassSkills(name);
+    applyClassSkills(name);
+    // A curated Build Timeline names the class in its rows: the rename follows it
+    // there, before the tail reads the current class from it.
+    if (oldName !== name) renameClassInTimeline(oldName, name);
+    afterClassOrderChange();
+    return { ok: true, name, side };
+  }
+
+  // Rename a class in the Build Timeline's rows (class_taken / class_taken_b), any
+  // case. The timeline is read by name (getCurrentClassName, the audit), so a class
+  // renamed on the class list and not there reads as two classes.
+  function renameClassInTimeline(oldName, newName) {
+    if (typeof CharacterHistory === 'undefined' || !CharacterHistory.get) return;
+    const hist = CharacterHistory.get();
+    if (!Array.isArray(hist) || !hist.length) return;
+    const k = String(oldName || '').toLowerCase();
+    let changed = false;
+    const rows = hist.map(r => {
+      if (!r || typeof r !== 'object') return r;
+      const o = Object.assign({}, r);
+      for (const f of ['class_taken', 'class_taken_b']) {
+        if (typeof o[f] === 'string' && o[f].toLowerCase() === k && o[f] !== newName) {
+          o[f] = newName;
+          changed = true;
+        }
+      }
+      return o;
+    });
+    if (!changed) return;
+    CharacterHistory.set(rows, { reconstructed: !!(CharacterHistory.isReconstructed
+      && CharacterHistory.isReconstructed()) });
+    if (typeof BuildTimeline !== 'undefined' && BuildTimeline.render) {
+      try { BuildTimeline.render(); } catch (e) { /* non-fatal */ }
+    }
+  }
+
+  // After a class is placed between others, or moved, every class after it on that
+  // side holds other character levels: the epic split, the per-level gestalt pairing
+  // and the class levels of a class on both sides all moved. The afterGestaltToggle
+  // tail brings those along; then the totals, the current class's skills and the
+  // usual notifications, as an apply does.
+  function afterClassOrderChange() {
+    syncClassStamps();
+    syncSplitMonsterExtensions();
+    applyAggregatesToSheet();
+    for (const n of classesOnBothSides()) resyncClassLevel(n);
+    refreshAllSpellTabs();
+    reconcileCurrentClassSkills();
+    renderClassList();
+    if (typeof window.recalcAll === 'function') {
+      try { window.recalcAll(); } catch (e) { /* non-fatal */ }
+    }
+    try {
+      document.dispatchEvent(new CustomEvent('classes-changed', {
+        detail: { state: pickedClasses.slice() },
+      }));
+    } catch (e) { /* non-fatal */ }
+  }
+
+  // The DB has gained a class of this name: the custom class becomes it, on the same
+  // side, in the same place, at the same level (each entry, both sides). The player's
+  // click, never automatic: the book's progressions may differ from the guess.
+  function convertCustomToDb(name) {
+    const entries = customEntries(name);
+    if (!entries.length) return { ok: false, error: `No custom class named ${name}.` };
+    const cls = lookupClass(entries[0].className);
+    if (!cls) {
+      return { ok: false, error: `No class named ${entries[0].className} in the books in ` +
+        'scope (📚).' };
+    }
+    const placed = [];
+    for (const [s, arr] of [['A', pickedClasses], ['B', pickedClassesB]]) {
+      for (const e of arr) if (entries.includes(e)) placed.push([s, e]);
+    }
+    // applyToSheet's refusals, asked BEFORE anything changes: past this point the
+    // rows are rewritten, and a refusal there would leave a DB class with no
+    // features and no class skills, its chip no longer offering the switch.
+    if (!placed.every(([, e]) => parseInt(e.level, 10) >= 1)) {
+      return { ok: false, error: `${entries[0].className} has no valid level to switch at.` };
+    }
+    const conflict = findVariantConflict(cls.class);
+    if (conflict) {
+      const why = conflict.kind === 'base' ? `${cls.class} is a variant of ${conflict.other}`
+        : conflict.kind === 'variant' ? `${conflict.other} is a variant of ${cls.class}`
+          : `${cls.class} and ${conflict.other} are variants of the same class`;
+      return { ok: false, error: `${why}, and a character can't hold both: remove ` +
+        `${conflict.other} first, then switch.` };
+    }
+    const oldName = entries[0].className;
+    removeClassSkills(oldName);
+    for (const [, e] of placed) {
+      // The DB class where the custom one stood; applyToSheet replaces it in place.
+      delete e.custom; delete e.hitDie; delete e.classSkills;
+      e.className = cls.class; e.classId = cls.class_id;
+      e.source = cls.source; e.version = cls.version;
+      e.prog = { bab: cls.bab_progression, fort: cls.fort_progression,
+                 ref: cls.ref_progression, will: cls.will_progression };
+    }
+    // The name matched in any case ("nova knight" for the DB's "Nova Knight"): a
+    // curated timeline takes the book's spelling too, before the applies below read
+    // the current class from it.
+    if (oldName !== cls.class) renameClassInTimeline(oldName, cls.class);
+    const keepSide = activeSide;
+    const panel = document.getElementById('class-info');
+    try {
+      for (const [s, e] of placed) {
+        if (s === 'B' && !gestalt) continue;     // an inert Side B is only renamed
+        activeSide = s;
+        applyToSheet(cls.class, String(e.level), panel);
+      }
+    } finally {
+      activeSide = keepSide;
+      reconcileCurrentClassSkills();
+      renderClassList();
+    }
+    return { ok: true, name: cls.class };
+  }
+
   // A creature name without its qualifier: "Hound Archon (Celestial)" and "Hound
   // Archon" are one creature, and so are the old "Ogre (Monster Class)" and "Ogre".
   function creatureKey(name) {
@@ -3104,9 +3371,10 @@
 
   // Serialize one picked-class entry to its compact save stub. Strips the
   // prog object (rehydrated from the DB on load) except for synthetic
-  // racial-HD rows, which have no DB class and carry prog directly.
+  // racial-HD rows and custom classes, which have no DB class and carry prog
+  // directly.
   function mapEntryToStub(e) {
-    return {
+    const stub = {
       className: e.className, level: e.level,
       classId:   e.classId,   version: e.version,
       source:    e.source,
@@ -3133,8 +3401,22 @@
       racialHD:     e.racialHD || undefined,
       creatureRace: e.creatureRace || undefined,
       creatureType: e.creatureType || undefined,
-      prog:         e.racialHD ? e.prog : undefined,
+      prog:         e.racialHD ? e.prog : (e.custom ? e.prog : undefined),
+      // A custom class's definition (custom-class.js): it is its own source.
+      custom:       e.custom || undefined,
+      hitDie:       e.custom ? e.hitDie : undefined,
+      classSkills:  e.custom ? e.classSkills : undefined,
     };
+    // A row this build could not resolve writes back what it was loaded from, so a
+    // field it does not know is kept for the build that does: a newer build's custom
+    // class read by an older one, which gives no BAB and saves but must not lose the
+    // definition on the next Save (main has a downstream user on `git pull`).
+    if (e._unhydrated && e._savedStub && typeof e._savedStub === 'object') {
+      const out = Object.assign({}, e._savedStub);
+      for (const [k, v] of Object.entries(stub)) if (v !== undefined) out[k] = v;
+      return out;
+    }
+    return stub;
   }
 
   // Reconstruct one picked-class entry from its save stub. Three branches:
@@ -3169,6 +3451,26 @@
           { bab: null, fort: null, ref: null, will: null },
       };
     }
+    // Custom classes (custom-class.js) carry their own definition and have no DB
+    // class: rebuilt directly, before any DB lookup, so a load before the DB is
+    // ready restores them whole. Down the DB path a custom stub came back
+    // unresolved with no progression, and BAB and saves stopped being written at
+    // all. A custom class stays custom when the DB has since gained its name; its
+    // chip offers the switch (convertCustomToDb).
+    if (stub.custom) {
+      const p = stub.prog || {};
+      const hd = Number(stub.hitDie);
+      return {
+        className: stub.className,
+        level: stub.level,
+        custom: true,
+        prog: { bab: p.bab || null, fort: p.fort || null,
+                ref: p.ref || null, will: p.will || null },
+        hitDie: CUSTOM_HIT_DICE.includes(hd) ? hd : null,
+        classSkills: Array.isArray(stub.classSkills)
+          ? stub.classSkills.filter(s => typeof s === 'string') : [],
+      };
+    }
     // Resolve by name+source FIRST (entry.id renumbers on DB rebuild).
     const cls = resolveMulticlassStub(stub);
     if (!cls) {
@@ -3182,6 +3484,8 @@
         version: stub.version,
         prog: { bab: null, fort: null, ref: null, will: null },
         _unhydrated: true,
+        // Everything it was loaded from, written back as it was (mapEntryToStub).
+        _savedStub: stub,
         advancesTypes:   stub.advancesTypes   || undefined,
         advancesLevels:  stub.advancesLevels  || undefined,
         advancesTargets: stub.advancesTargets || undefined,
@@ -3278,6 +3582,9 @@
     };
     Character.loadData = function (data) {
       const ret = origLoad.apply(this, arguments);
+      // An open custom-class form edits the previous character's class (New runs
+      // this too).
+      if (typeof CustomClass !== 'undefined' && CustomClass.closeForm) CustomClass.closeForm();
       pickedClasses = [];
       useFractional = !!(data && data._fractionalBaseBonus);
       // Side A (`_multiclass`) and Side B (`_multiclassB`) hydrate through
@@ -3469,6 +3776,7 @@
           _unhydrated: false,
         });
         delete arr[i]._unhydrated;
+        delete arr[i]._savedStub;   // resolved: it saves as any class does
         n++;
       }
       return n;
@@ -4831,7 +5139,9 @@
     // the IL contribution.
     let advBonus = 0;
     for (const e of classPool()) {   // union — ToB advancers on both sides
-      if (e === target) continue;
+      // A custom class is never an advancer (its levels count as other levels),
+      // whatever the DB has since gained under its name.
+      if (e === target || e.custom) continue;
       if (getManeuverAdvancementSpec(e.className)) {
         advBonus += (e.level || 0);
       }
@@ -5342,8 +5652,8 @@
         if (e) add = e.level || 0;
       } else if (stacksWith.includes('martial adept')) {
         add = classPool()
-          .filter(c => MARTIAL_ADEPT_CLASSES.has(c.className)
-            || getManeuverAdvancementSpec(c.className))
+          .filter(c => !c.custom && (MARTIAL_ADEPT_CLASSES.has(c.className)
+            || getManeuverAdvancementSpec(c.className)))
           .reduce((s, c) => s + (c.level || 0), 0);
       }
       const ilField = panel.querySelector('.tom-init-level');
@@ -6394,6 +6704,15 @@
     // are then recomputed across the full pickedClasses list. Gestalt routes
     // the entry to the active side (`arr`); non-gestalt is always Side A.
     const arr = gestalt ? sideArray(activeSide) : pickedClasses;
+    // A custom class of this name on the other side (the DB has since gained the
+    // name): one class has one definition, so the custom one is switched first, on
+    // both sides at once (its chip's "use DB class", convertCustomToDb).
+    const otherCustom = gestalt ? customEntries(cls.class).find(e => !arr.includes(e)) : null;
+    if (otherCustom) {
+      flashPanel(panel, `${otherCustom.className} is a custom class on the other side: switch it ` +
+        'to the DB\'s class with "use DB class" on its chip first.', '#a66');
+      return;
+    }
     const existingIdx = findClassEntry(cls.class, arr);
     const entry = {
       className: cls.class,
@@ -6419,6 +6738,9 @@
     // against them (re-applying Ogre 2 → Ogre 3 only adds the new
     // L3 changes, not the full L1..L3 stack again).
     const prev = (existingIdx >= 0) ? arr[existingIdx] : null;
+    // A custom class of this name (the DB has since gained it) is replaced where it
+    // stands, and its own class-skill list goes with it.
+    if (prev && prev.custom) removeClassSkills(prev.className);
     const prevMonsterExt = prev ? prev.monsterExt : null;
     // Its level too: an entry that recorded no extensions (an older save) is
     // re-applied by inferring what it wrote at that level.
@@ -7791,6 +8113,9 @@
   // Cloistered Cleric picks up a new subtype the day one is added.
   function classSkillsWithVariants(className, skills) {
     let out = Array.isArray(skills) ? skills.slice() : [];
+    // A custom class has no variants (matchesClass would pair it with a class it
+    // shares a token with).
+    if (customDefinition(className)) return out;
     try {
       if (typeof ClassFeatures === 'undefined' ||
           typeof ClassFeatures.getCustomizations !== 'function') return out;
@@ -7843,6 +8168,10 @@
         sources.splice(idx, 1);
         if (sources.length === 0) {
           delete cb.dataset.classSkillSources;
+          // No class claims it, so no prior class either; reconcileCurrentClassSkills
+          // only visits sourced boxes, and the ◆ stayed after its class was removed.
+          delete cb.dataset.priorClassSkill;
+          setPriorClassSkillMark(cb, null);
           // A pinned skill stays a class skill even when no class claims it any
           // more (report rmsny857o) — keep it checked; just drop the sourcing.
           if (cb.checked && cb.dataset.pinned !== '1') {
@@ -7941,6 +8270,9 @@
     let lvl = 0;
     for (const side of [pickedClasses, pickedClassesB]) {
       for (const e of (side || [])) {
+        // Its readers want a DB class's features (monk damage, totem chakra); a
+        // custom class of the name has none.
+        if (e.custom) continue;
         if (String(e.className || '').toLowerCase() === want) lvl += (e.level || 0);
       }
     }
@@ -8816,7 +9148,7 @@
     const out = [];
     for (const spec of TOUCH_AC_ABILITY_FEATURES) {
       const lvl = classPool()
-        .filter(e => e.className
+        .filter(e => e.className && !e.custom
           && e.className.toLowerCase() === spec.className.toLowerCase())
         .reduce((m, e) => Math.max(m, parseInt(e.level, 10) || 0), 0);
       if (lvl >= spec.minLevel) out.push(Object.assign({}, spec));
@@ -8895,6 +9227,12 @@
     addRacialHD,
     removeRacialHD,
     hasMonsterClassFor,
+    // Custom classes (custom-class.js is the form and the name guard). Removed
+    // with removeClass, like any class.
+    addCustomClass,
+    convertCustomToDb,
+    isCustomClass: (name) => !!customDefinition(name),
+    getCustomClass: apiGetCustomClass,
     // Re-point class-skill checkboxes at the current (last-in-timeline) class
     // and stamp prior-class markers. Exposed for the timeline + tests.
     reconcileCurrentClassSkills,

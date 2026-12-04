@@ -688,10 +688,17 @@
   // average (Wizard d4 = 3 HP / level after L1, etc.) instead of
   // falling back to its generic d8 default.
   function collectHitDiceFromDB(pickedClasses) {
-    if (typeof DB === "undefined" || !DB.isLoaded()) return {};
+    const dbUp = typeof DB !== "undefined" && DB.isLoaded();
     const out = {};
     for (const c of pickedClasses) {
       if (!c.className) continue;
+      // A custom class carries its own Hit Die (custom-class.js), and is never the
+      // DB's class of that name.
+      if (c.custom) {
+        if (c.hitDie) out[c.className] = parseInt(c.hitDie, 10) || 8;
+        continue;
+      }
+      if (!dbUp) continue;
       const row = DB.queryOne(
         "SELECT json_extract(data, '$.hit_die') AS hd FROM entry " +
         "WHERE type IN ('class','prc') AND name = :n COLLATE NOCASE LIMIT 1",

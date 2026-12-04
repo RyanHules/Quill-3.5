@@ -918,6 +918,14 @@ const FeatPrereqs = (function () {
   // so per-level evaluation doesn't re-query for every feat.
   const _classMetaCache = new Map();
   function getClassMetadata(className) {
+    // A custom class (custom-class.js) is not the DB's class of its name, even if
+    // the DB has since gained one: no casting flavor, and replayEntry reads its BAB
+    // off its own row. Asked before the cache, which a later switch to the DB's
+    // class must not find holding this answer.
+    if (window.ClassPicker && typeof window.ClassPicker.isCustomClass === 'function'
+        && window.ClassPicker.isCustomClass(className)) {
+      return { id: null, bab: null, flavor: null };
+    }
     if (_classMetaCache.has(className)) return _classMetaCache.get(className);
     let meta = { id: null, bab: null, flavor: null };
     if (window.DB && DB.isLoaded()) {

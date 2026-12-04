@@ -9920,6 +9920,423 @@
     await newCharacter();
   });
 
+  // ---- Report queue round 7: custom class levels (report rmx5fwu09-3v9z) ----------
+  // Ryan: custom class levels "taking BAB as good/avg/bad, and saves as good/bad for
+  // each, and incorporating them as normal for a class level", from a form on the
+  // class row (his ruling, 2026-12-03). custom-class.js is the form and name guard;
+  // ClassPicker.addCustomClass the model. Bundled: UA's generic classes designate
+  // their saves (they added +0 to every save).
+  const ccProg = (bab, fort, ref, will) => ({ bab, fort, ref, will });
+  async function addCustom(def, opts) {
+    const res = window.CustomClass.add(Object.assign({ level: 1, hitDie: 8, classSkills: [],
+      prog: ccProg('average', 'poor', 'poor', 'poor') }, def), opts);
+    if (!res || !res.ok) fail(`custom class not added: ${res && res.error}`);
+    await wait(350);
+    return res;
+  }
+  function ccChip(name, list) {
+    return $$(`${list || '#mc-classes-list'} .mc-class-chip`)
+      .find(c => (c.dataset.class || '').toLowerCase() === name.toLowerCase()) || null;
+  }
+  function ccSkillBox(name) {
+    const tr = $$('#tab-skills tr[data-skill-index]')
+      .find(r => (r.querySelector('.skill-name')?.textContent || '').trim() === name);
+    return tr ? tr.querySelector('.skill-class-check') : null;
+  }
+  function ccForm(mode) {
+    return $(`#custom-class-form-host .cc-form${mode ? `[data-mode="${mode}"]` : ''}`);
+  }
+  function ccSet(form, sel, value) {
+    const el = form.querySelector(sel);
+    if (!el) fail(`custom-class form: no ${sel}`);
+    el.value = value;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  regression('RQ90: a custom class on gestalt Side B counts like a class, and survives save and load', async () => {
+    await newCharacter();
+    await waitForDb();
+    ClassPicker.setGestalt(true);
+    await applyClass('Fighter', 5);
+    ClassPicker.setActiveSide('B');
+    await addCustom({ name: 'Mystic Blade', level: 5, side: 'B',
+      prog: ccProg('average', 'poor', 'good', 'good') });
+    ClassPicker.setActiveSide('A');
+    // UA p.73: each level takes the better of the two sides.
+    expectValue('#bab-1', '5', 'RQ90: BAB, Fighter\'s good each level');
+    expectValue('#fort-base', '4', 'RQ90: Fort good (Fighter)');
+    expectValue('#ref-base', '4', 'RQ90: Ref good (the custom class)');
+    expectValue('#will-base', '4', 'RQ90: Will good (the custom class)');
+    expectValue('#char-class', 'Fighter 5 // Mystic Blade 5', 'RQ90: the Class & Level box');
+    expectValue('#char-level', '5', 'RQ90: a gestalt level, not 10');
+    expect(!!(ccChip('Mystic Blade', '#mc-classes-list-b') || { querySelector() {} })
+      .querySelector('.mc-chip-custom'), true, 'RQ90: its chip is tagged custom');
+    const blob = appCollect();
+    const stub = (blob._multiclassB || [])[0] || {};
+    expect(stub.custom, true, 'RQ90: saved as a custom class');
+    expect(JSON.stringify(stub.prog), JSON.stringify(ccProg('average', 'poor', 'good', 'good')),
+      'RQ90: with its progressions');
+    await newCharacter();
+    appLoad(blob);
+    await wait(450);
+    const back = ClassPicker.getStateB()[0] || {};
+    expect(!!back.custom && !back._unhydrated, true,
+      'RQ90: it loads as a custom class, not an unresolved row');
+    expectValue('#ref-base', '4', 'RQ90: Ref after load');
+    expectValue('#char-class', 'Fighter 5 // Mystic Blade 5', 'RQ90: the box after load');
+    expect(!!ccChip('Mystic Blade', '#mc-classes-list-b'), true, 'RQ90: the chip after load');
+    // Negative control for the freeze: an unresolved row stopped every later BAB and
+    // save write, so a level-up changed nothing.
+    ClassPicker.setActiveSide('A');
+    await applyClass('Fighter', 6);
+    expectValue('#bab-1', '6', 'RQ90: a level-up still moves BAB');
+    expectValue('#fort-base', '5', 'RQ90: and Fort');
+    // A row this build can't resolve (a newer build's class, a book we lost) writes
+    // back every field it was loaded with, not only the ones this build knows, so the
+    // next Save loses nothing (save-stability: main has a downstream user).
+    const future = appCollect();
+    future._multiclass = (future._multiclass || []).concat([{ className: 'Class From A Newer Build',
+      level: 2, source: 'Nowhere', version: '3.5', futureField: { kept: true } }]);
+    await newCharacter();
+    appLoad(future);
+    await wait(450);
+    expect(ClassPicker.getState().some(e => e._unhydrated), true, 'RQ90: the row loads unresolved');
+    const once = appCollect();
+    const row = (once._multiclass || []).find(s => s.className === 'Class From A Newer Build') || {};
+    expect(JSON.stringify(row.futureField), '{"kept":true}', 'RQ90: a field this build does not know is saved back');
+    expect(`${row.level}|${row.source}`, '2|Nowhere', 'RQ90: with the fields it does know');
+    await newCharacter();
+    appLoad(once);
+    await wait(450);
+    const twice = (appCollect()._multiclass || []).find(s => s.className === 'Class From A Newer Build') || {};
+    expect(JSON.stringify(twice), JSON.stringify(row), 'RQ90: and a second save/load changes nothing');
+    await newCharacter();
+  });
+
+  regression('RQ91: a custom class placed before another holds those character levels', async () => {
+    // Which character levels a class holds is its place on the side, and gestalt
+    // pairs per level: [Ftr3, Wiz3] // [X3, Rog3] is good 3 + average 3 = BAB 5,
+    // [Ftr3, Wiz3] // [Rog3, X3] is good 3 + poor 3 = BAB 4.
+    await newCharacter();
+    ClassPicker.setGestalt(true);
+    await applyClass('Fighter', 3);
+    await applyClass('Wizard', 3);
+    ClassPicker.setActiveSide('B');
+    await applyClass('Rogue', 3);
+    const x = { name: 'Hedge Knave', level: 3, side: 'B', prog: ccProg('poor', 'poor', 'good', 'poor') };
+    await addCustom(Object.assign({ before: 'Rogue' }, x));
+    ClassPicker.setActiveSide('A');
+    expect(ClassPicker.getStateB().map(e => e.className).join(','), 'Hedge Knave,Rogue',
+      'RQ91: placed before the Rogue, not inside it');
+    expectValue('#bab-1', '5', 'RQ91: [Ftr3,Wiz3] // [X3,Rog3]');
+    expectValue('#char-class', 'Fighter 3 / Wizard 3 // Hedge Knave 3 / Rogue 3', 'RQ91: the box');
+    const hist = CharacterHistory.get();
+    expect(hist[0] && hist[0].class_taken_b, 'Hedge Knave', 'RQ91: the Build Timeline lists it at 1st level');
+    expect(hist[3] && hist[3].class_taken_b, 'Rogue', 'RQ91: and the Rogue from 4th');
+    await addCustom(Object.assign({ atEnd: true }, x), { editing: 'Hedge Knave' });
+    expect(ClassPicker.getStateB().map(e => e.className).join(','), 'Rogue,Hedge Knave',
+      'RQ91: moved to the end');
+    expectValue('#bab-1', '4', 'RQ91: [Ftr3,Wiz3] // [Rog3,X3]');
+    await newCharacter();
+  });
+
+  regression('RQ92: a spellcasting tab named for a custom class stays the player\'s, and advances', async () => {
+    // removeClass deletes the tabs a class owns BY NAME, and virtualCasters took a
+    // tab named for a class out of the hand-added pool: a custom class owns none.
+    await newCharacter();
+    Spells.addCaster('spellcasting', { name: 'Mystic Blade', notes: 'Mystic Blade',
+      casterLevel: '5', castingType: 'arcane' });
+    await wait(150);
+    const panel = scPanelNamed('Mystic Blade');
+    expect(!!panel, true, 'RQ92: the hand-added tab');
+    Spells.addKnownSpell(panel, 1, 'Magic Missile');
+    await addCustom({ name: 'Mystic Blade', level: 5, prog: ccProg('average', 'good', 'poor', 'good') });
+    await applyClass('Abjurant Champion', 2);
+    expect(Spells.effectiveCasterLevel(panel), 7, 'RQ92: an arcane advancer advances it, 5 + 2');
+    removeClass('Mystic Blade');
+    await wait(450);
+    expect(panel.isConnected && scPanelNamed('Mystic Blade') === panel, true,
+      'RQ92: removing the custom class leaves the tab');
+    expect([...panel.querySelectorAll('.sc-known-name')].some(i => i.value === 'Magic Missile'), true,
+      'RQ92: with the spell typed in it');
+    expect(Spells.effectiveCasterLevel(panel), 7, 'RQ92: still advanced');
+    await newCharacter();
+  });
+
+  regression('RQ93: a custom class\'s skills are current, then prior after a later class, then gone', async () => {
+    await newCharacter();
+    await addCustom({ name: 'Mystic Blade', level: 3, classSkills: ['Climb', 'Tumble'] });
+    const climb = () => ccSkillBox('Climb');
+    expect(climb().checked, true, 'RQ93: Climb is a class skill');
+    expectIncludes(climb().dataset.classSkillSources || '', 'Mystic Blade', 'RQ93: from the custom class');
+    await applyClass('Wizard', 1);
+    expect(climb().checked, false, 'RQ93: with Wizard the current class, Climb costs 2 a rank');
+    expectIncludes(climb().dataset.priorClassSkill || '', 'Mystic Blade', 'RQ93: a prior class skill');
+    expect(!!climb().closest('td').querySelector('.prior-class-skill-mark'), true, 'RQ93: marked ◆');
+    removeClass('Mystic Blade');
+    await wait(450);
+    expect(climb().checked, false, 'RQ93: the class removed, Climb is no class skill');
+    expect(!climb().dataset.classSkillSources && !climb().dataset.priorClassSkill, true,
+      'RQ93: and nothing sources it');
+    await newCharacter();
+  });
+
+  regression('RQ94: a custom class can\'t take a DB class\'s name, or one it answers to', async () => {
+    await newCharacter();
+    $('#class-custom-add').click();
+    await wait(60);
+    const form = ccForm('new');
+    expect(!!form, true, 'RQ94: the button opens the form');
+    for (const opt of form.querySelectorAll('select option')) {
+      if (!opt.hasAttribute('value')) fail(`RQ94: an option without value= ("${opt.textContent}")`);
+    }
+    ccSet(form, '.cc-name', 'Monk');
+    form.querySelector('.cc-save').click();
+    await wait(100);
+    expectIncludes(form.querySelector('.cc-error').textContent, 'Monk', 'RQ94: "Monk" is refused, saying why');
+    expect(ClassPicker.getState().length, 0, 'RQ94: and nothing is applied');
+    ccSet(form, '.cc-name', 'warrior');
+    form.querySelector('.cc-save').click();
+    await wait(100);
+    expectIncludes(form.querySelector('.cc-error').textContent, 'Warrior (Generic Class)',
+      'RQ94: "warrior" is a name UA\'s generic Warrior answers to');
+    ccSet(form, '.cc-name', 'Warrior (NPC)');
+    form.querySelector('.cc-save').click();
+    await wait(400);
+    expect(ClassPicker.getState().map(e => e.className).join(','), 'Warrior (NPC)', 'RQ94: a qualified name is fine');
+    expect(!!ccForm(), false, 'RQ94: and the form closes');
+    await newCharacter();
+  });
+
+  regression('RQ95: UA\'s generic Warrior designates its good save, and the save moves', async () => {
+    // UA p.76: "At 1st level, the character designates which saves are good or poor"
+    // (unearthed_arcana_oef.txt L8700-8702); the warrior has one good save and six
+    // class skills plus Craft (L8954-8956). The DB's "varies" label counted nothing.
+    await newCharacter();
+    await applyClass('Warrior (Generic Class)', 5);
+    expectValue('#bab-1', '5', 'RQ95: good BAB');
+    expectValue('#ref-base', '0', 'RQ95: undesignated, +0');
+    const chip = ccChip('Warrior (Generic Class)');
+    expect(!!(chip && chip.querySelector('.mc-chip-designate.cc-undesignated')), true,
+      'RQ95: the chip asks for the designation');
+    chip.querySelector('.mc-chip-designate').click();
+    await wait(60);
+    const form = ccForm('designate');
+    expect(!!form, true, 'RQ95: the designation form opens');
+    ccSet(form, '.cc-fort', 'good');
+    ccSet(form, '.cc-ref', 'good');
+    form.querySelector('.cc-save').click();
+    await wait(100);
+    expectIncludes(form.querySelector('.cc-error').textContent, 'one good save', 'RQ95: two good saves are refused');
+    ccSet(form, '.cc-fort', 'poor');
+    for (const s of ['Bluff', 'Hide', 'Intimidate', 'Jump', 'Move Silently', 'Tumble']) {
+      const cb = [...form.querySelectorAll('.cc-skill-check')].find(c => c.value === s);
+      cb.checked = true;
+      cb.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    form.querySelector('.cc-save').click();
+    await wait(450);
+    expectValue('#fort-base', '1', 'RQ95: Fort poor');
+    expectValue('#ref-base', '4', 'RQ95: Ref good: 2 + 5/2');
+    expectValue('#will-base', '1', 'RQ95: Will poor');
+    expect(ccSkillBox('Hide').checked, true, 'RQ95: a chosen skill is a class skill');
+    expect(ccSkillBox('Climb').checked, false, 'RQ95: one not chosen is not');
+    const craft = $$('#tab-skills tr[data-subtype-of="Craft"] .skill-class-check');
+    expect(craft.length > 0 && craft.every(c => c.checked), true, 'RQ95: plus Craft');
+    expect(!!ccChip('Warrior (Generic Class)').querySelector('.cc-undesignated'), false,
+      'RQ95: the chip shows the designation');
+    const blob = appCollect();
+    await newCharacter();
+    appLoad(blob);
+    await wait(450);
+    expectValue('#ref-base', '4', 'RQ95: after save and load');
+    // Changing it: the earlier row is replaced, not kept beside the new one (Class
+    // Features keeps one row per name and class, and turned a second away).
+    ccChip('Warrior (Generic Class)').querySelector('.mc-chip-designate').click();
+    await wait(60);
+    const again = ccForm('designate');
+    expect(!!again && again.querySelector('.cc-ref').value, 'good', 'RQ95: the ✎ opens on the designation');
+    ccSet(again, '.cc-ref', 'poor');
+    ccSet(again, '.cc-will', 'good');
+    again.querySelector('.cc-save').click();
+    await wait(450);
+    expect(!!ccForm(), false, 'RQ95: the change is saved and the form closes');
+    expectValue('#ref-base', '1', 'RQ95: re-designated: Ref poor');
+    expectValue('#will-base', '4', 'RQ95: Will good');
+    expect(ClassFeatures.getCustomizations().filter(c => c.kind === 'Designation').length, 1,
+      'RQ95: one designation row, the new one');
+    expect(ccSkillBox('Hide').checked, true, 'RQ95: the chosen skills carried over');
+    removeClass('Warrior (Generic Class)');
+    await wait(350);
+    expect(ClassFeatures.getCustomizations().length, 0, 'RQ95: the designation goes with the class');
+    await newCharacter();
+  });
+
+  regression('RQ96: the form adds a class, its ✎ edits and renames it, its Hit Die reaches the timeline', async () => {
+    await newCharacter();
+    $('#class-custom-add').click();
+    await wait(60);
+    const form = ccForm('new');
+    ccSet(form, '.cc-name', 'Moon Weaver');
+    ccSet(form, '.cc-level', '4');
+    ccSet(form, '.cc-bab', 'good');
+    ccSet(form, '.cc-fort', 'good');
+    ccSet(form, '.cc-ref', 'poor');
+    ccSet(form, '.cc-will', 'good');
+    ccSet(form, '.cc-hd', '12');
+    const climb = [...form.querySelectorAll('.cc-skill-check')].find(c => c.value === 'Climb');
+    climb.checked = true;
+    climb.dispatchEvent(new Event('change', { bubbles: true }));
+    form.querySelector('.cc-save').click();
+    await wait(450);
+    expectValue('#char-class', 'Moon Weaver 4', 'RQ96: added');
+    expectValue('#bab-1', '4', 'RQ96: good BAB');
+    expectValue('#fort-base', '4', 'RQ96: good Fort, 2 + 2');
+    expectValue('#ref-base', '1', 'RQ96: poor Ref');
+    const hist = CharacterHistory.get();
+    expect(hist.length, 4, 'RQ96: four timeline rows');
+    expect(hist[0].hp_rolled, 12, 'RQ96: the d12 maxed at 1st level');
+    expect(hist[1].hp_rolled, 7, 'RQ96: then its average, rounded up (not the d8 guess)');
+    ccChip('Moon Weaver').querySelector('.mc-chip-custom').click();
+    await wait(60);
+    let ed = ccForm('edit');
+    expect(ed.querySelector('.cc-name').value, 'Moon Weaver', 'RQ96: the ✎ opens the class');
+    expect(ed.querySelector('.cc-hd').value, '12', 'RQ96: with its Hit Die');
+    ccSet(ed, '.cc-level', '6');
+    ccSet(ed, '.cc-ref', 'good');
+    ed.querySelector('.cc-save').click();
+    await wait(450);
+    expectValue('#char-class', 'Moon Weaver 6', 'RQ96: one class, now 6th level');
+    expectValue('#ref-base', '5', 'RQ96: Ref good at 6, 2 + 3');
+    ccChip('Moon Weaver').querySelector('.mc-chip-custom').click();
+    await wait(60);
+    ed = ccForm('edit');
+    ccSet(ed, '.cc-name', 'Moon Dancer');
+    ed.querySelector('.cc-save').click();
+    await wait(450);
+    expectValue('#char-class', 'Moon Dancer 6', 'RQ96: renamed');
+    expectIncludes(ccSkillBox('Climb').dataset.classSkillSources || '', 'Moon Dancer',
+      'RQ96: its class skills follow the name');
+    expect((ccSkillBox('Climb').dataset.classSkillSources || '').includes('Moon Weaver'), false,
+      'RQ96: and leave the old one');
+    await newCharacter();
+  });
+
+  regression('RQ97: an open custom-class form and the custom class go with the character', async () => {
+    await newCharacter();
+    await addCustom({ name: 'Moon Weaver', level: 2 });
+    ccChip('Moon Weaver').querySelector('.mc-chip-custom').click();
+    await wait(60);
+    expect(window.CustomClass.isOpen(), true, 'RQ97: the edit form is open');
+    appLoad({ 'char-name': 'Someone Else' });
+    await wait(350);
+    expect(window.CustomClass.isOpen(), false, 'RQ97: loading another character closes it');
+    expect($('#custom-class-form-host').innerHTML, '', 'RQ97: and empties it');
+    expect(ClassPicker.getState().length, 0, 'RQ97: the custom class was not theirs');
+    expect('_multiclass' in appCollect(), false, 'RQ97: nor is it in their save');
+    // An edit form whose class is removed (its chip's ×) closes: saving it added the
+    // class back as a new one.
+    await addCustom({ name: 'Moon Weaver', level: 2 });
+    ccChip('Moon Weaver').querySelector('.mc-chip-custom').click();
+    await wait(60);
+    expect(window.CustomClass.isOpen(), true, 'RQ97: the edit form is open again');
+    removeClass('Moon Weaver');
+    await wait(350);
+    expect(window.CustomClass.isOpen(), false, 'RQ97: removing the class closes its edit form');
+    expect(ClassPicker.getState().length, 0, 'RQ97: and the class stays gone');
+    await newCharacter();
+  });
+
+  regression('RQ98: the same custom class on both gestalt sides is one class, one definition', async () => {
+    await newCharacter();
+    ClassPicker.setGestalt(true);
+    await addCustom({ name: 'Mystic Blade', level: 3, side: 'A', hitDie: 10, classSkills: ['Climb'],
+      prog: ccProg('good', 'good', 'poor', 'poor') });
+    await applyClass('Fighter', 3);
+    ClassPicker.setActiveSide('B');
+    await applyClass('Rogue', 3);
+    $('#class-custom-add').click();
+    await wait(60);
+    const form = ccForm('new');
+    expect(form.querySelector('.cc-side').value, 'B', 'RQ98: the form opens on the Apply-to side');
+    ccSet(form, '.cc-name', 'mystic blade');
+    expect(form.querySelector('.cc-hd').value, '10', 'RQ98: the class\'s definition fills in: its Hit Die');
+    expect(form.querySelector('.cc-bab').value, 'good', 'RQ98: and its BAB');
+    ccSet(form, '.cc-level', '3');
+    form.querySelector('.cc-save').click();
+    await wait(450);
+    ClassPicker.setActiveSide('A');
+    expect(ClassPicker.getStateB().map(e => e.className).join(','), 'Rogue,Mystic Blade',
+      'RQ98: on Side B after the Rogue, under the sheet\'s spelling');
+    expectIncludes($('#char-class').value, 'Mystic Blade 3 (1–3)', 'RQ98: Side A holds its levels 1-3');
+    expectIncludes($('#char-class').value, 'Mystic Blade 3 (4–6)', 'RQ98: Side B holds 4-6');
+    await addCustom({ name: 'Mystic Blade', level: 3, side: 'B', hitDie: 10, classSkills: ['Climb'],
+      prog: ccProg('average', 'good', 'poor', 'poor') }, { editing: 'Mystic Blade' });
+    expect(ClassPicker.getState()[0].prog.bab, 'average', 'RQ98: changed on Side B, Side A follows');
+    await newCharacter();
+  });
+
+  regression('RQ99: a custom class whose name the DB has gained stays custom until switched', async () => {
+    // A save from before the DB had the class. The model takes any name (the form's
+    // guard would refuse "Fighter" now), which is what such a save hydrates to.
+    await newCharacter();
+    await applyClass('Wizard', 2);
+    const res = ClassPicker.addCustomClass({ name: 'Fighter', level: 3, before: 'Wizard', hitDie: 8,
+      classSkills: ['Swim'], prog: ccProg('average', 'poor', 'poor', 'poor') });
+    expect(res.ok, true, `RQ99: the custom "Fighter" (${res.error || ''})`);
+    await wait(350);
+    expectValue('#bab-1', '3', 'RQ99: its own progressions: average 3 + the Wizard\'s poor 2');
+    expectValue('#fort-base', '1', 'RQ99: its poor Fort');
+    expect($$('#special-abilities-container .special-ability-entry')
+      .some(t => /^\[Fighter /.test(t.value)), false, 'RQ99: none of the DB Fighter\'s features');
+    const chip = ccChip('Fighter');
+    expect(!!chip.querySelector('.mc-chip-warn'), true, 'RQ99: the chip says the DB has it now');
+    chip.querySelector('.mc-custom-convert').click();
+    await wait(800);
+    const st = ClassPicker.getState();
+    expect(st.map(e => `${e.className} ${e.level}`).join(','), 'Fighter 3,Wizard 2',
+      'RQ99: switched in place, at its level');
+    expect(!st[0].custom && !!st[0].classId, true, 'RQ99: now the DB\'s Fighter');
+    expectValue('#bab-1', '4', 'RQ99: the book\'s good BAB 3 + the Wizard\'s 1');
+    expectValue('#fort-base', '3', 'RQ99: and its good Fortitude');
+    expect(!!ccChip('Fighter').querySelector('.mc-chip-custom'), false, 'RQ99: no longer tagged custom');
+    // The DB class applied from the Class Lookup over the custom one, same side: it
+    // takes the custom row's place, and the custom class-skill list goes with it.
+    await newCharacter();
+    let res2 = ClassPicker.addCustomClass({ name: 'Fighter', level: 2, hitDie: 8, classSkills: ['Tumble'],
+      prog: ccProg('poor', 'poor', 'good', 'poor') });
+    expect(res2.ok, true, `RQ99: a custom "Fighter" again (${res2.error || ''})`);
+    await wait(350);
+    expectIncludes(ccSkillBox('Tumble').dataset.classSkillSources || '', 'Fighter',
+      'RQ99: its Tumble is a class skill');
+    await applyClass('Fighter', 3);
+    let st2 = ClassPicker.getState();
+    expect(st2.map(e => `${e.className} ${e.level}`).join(','), 'Fighter 3', 'RQ99: the book\'s Fighter, in its place');
+    expect(!st2[0].custom && !!st2[0].classId, true, 'RQ99: no longer custom');
+    expect((ccSkillBox('Tumble').dataset.classSkillSources || '').includes('Fighter'), false,
+      'RQ99: Tumble went with the custom list (no Fighter class skill in the PHB)');
+    expect(ccSkillBox('Climb').checked, true, 'RQ99: the book\'s Climb came');
+    expectValue('#bab-1', '3', 'RQ99: the book\'s good BAB');
+    // Gestalt: a custom "Fighter" on Side B and the book's on Side A would be one class
+    // with two definitions. Refused; the chip's "use DB class" switches both sides.
+    await newCharacter();
+    ClassPicker.setGestalt(true);
+    await applyClass('Wizard', 2);
+    res2 = ClassPicker.addCustomClass({ name: 'Fighter', level: 2, side: 'B', hitDie: 8, classSkills: [],
+      prog: ccProg('poor', 'poor', 'poor', 'poor') });
+    expect(res2.ok, true, `RQ99: a custom "Fighter" on Side B (${res2.error || ''})`);
+    await wait(350);
+    ClassPicker.setActiveSide('A');
+    const babBefore = $('#bab-1').value;
+    await applyClass('Fighter', 2);
+    expect(ClassPicker.getState().map(e => e.className).join(','), 'Wizard',
+      'RQ99: the book\'s Fighter is not added to Side A');
+    expect(ClassPicker.getStateB()[0] && ClassPicker.getStateB()[0].custom, true, 'RQ99: Side B\'s stays custom');
+    expect($('#bab-1').value, babBefore, 'RQ99: and BAB is unchanged');
+    await newCharacter();
+  });
+
   regression('RQ76: the lookup\'s Sheet mode finds a field on any tab and jumps to it', async () => {
     // Report rmx3rg49v-ixoo; Ryan's ruling: any field, labels too, jump to it.
     const savedMode = localStorage.getItem('dnd35-lookup-mode');

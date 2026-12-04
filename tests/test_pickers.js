@@ -14605,6 +14605,740 @@ test('load: feat prerequisite lookups are cached, not one query per feat per aud
   assertEq(nocase('Selûne'), 'selûne', 'and only ASCII, as SQLite does');
 });
 
+// ---- Report queue round 7: custom class levels (report rmx5fwu09-3v9z) ---------
+//
+// Ryan: "add option to add custom class levels ... taking BAB as good/avg/bad, and
+// saves as good/bad for each, and incorporating them as normal for a class level".
+// A custom class is a synthetic class-picker entry (`custom: true`, its own prog,
+// hitDie, classSkills), the racial-HD row's sibling; custom-class.js is the form
+// and the name guard. Bundled: the UA generic classes' save designation.
+
+// mapEntryToStub / hydrateStub, lifted, with the DB lookup answering "not found".
+function loadStubMapping() {
+  const code = liftClassPicker(['mapEntryToStub', 'hydrateStub', 'cleanTargetName'],
+    [/const CUSTOM_HIT_DICE = \[[^\]]*\];/]);
+  return new Function('resolveMulticlassStub',
+    code + '\nreturn { mapEntryToStub, hydrateStub };')(() => null);
+}
+
+test('save: class-picker round-trips custom class rows (static)', () => {
+  const src = readSource('class-picker.js');
+  assert(/custom:\s*e\.custom \|\| undefined/.test(src) &&
+         /hitDie:\s*e\.custom \? e\.hitDie/.test(src) &&
+         /classSkills:\s*e\.custom \? e\.classSkills/.test(src),
+    'mapEntryToStub persists custom, hitDie and classSkills');
+  assert(/prog:\s*e\.racialHD \? e\.prog : \(e\.custom \? e\.prog : undefined\)/.test(src),
+    'mapEntryToStub persists prog for a custom row (it has no DB class to rehydrate from)');
+  const body = extractFunctionBody(src, 'hydrateStub') || '';
+  const branch = body.indexOf('if (stub.custom)');
+  const resolve = body.indexOf('resolveMulticlassStub(stub)');
+  assert(branch >= 0 && resolve > branch,
+    'hydrateStub rebuilds a custom stub BEFORE any DB lookup (down that path it came ' +
+    'back unresolved with no prog, and BAB and saves stopped being written)');
+  assert(/window\.ClassPicker\s*=\s*\{[^}]*addCustomClass[^}]*\}/.test(src),
+    'window.ClassPicker exports addCustomClass');
+  const html = readSource('index.html');
+  assert(/id="class-custom-add"/.test(html) && /id="custom-class-form-host"/.test(html),
+    'the Class Lookup row has the + Custom class button and the form host');
+  const order = html.indexOf("'class-picker.js'"), cc = html.indexOf("'custom-class.js'");
+  assert(order >= 0 && cc > order, 'custom-class.js loads after class-picker.js');
+});
+
+test('save: a custom class survives save and load with its definition, not unresolved', () => {
+  const M = loadStubMapping();
+  const entry = { className: 'Mystic Blade', level: 5, custom: true,
+    prog: { bab: 'average', fort: 'poor', ref: 'good', will: 'good' },
+    hitDie: 8, classSkills: ['Climb', 'Knowledge (Arcana)'] };
+  const stub = JSON.parse(JSON.stringify(M.mapEntryToStub(entry)));
+  const back = M.hydrateStub(stub);
+  assert(!back._unhydrated, 'a custom stub must not come back unresolved (it froze BAB and saves)');
+  assertEq(back.custom, true, 'still custom');
+  assertEq(JSON.stringify(back.prog), JSON.stringify(entry.prog), 'its progressions survive');
+  assertEq(back.hitDie, 8, 'its Hit Die survives');
+  assertEq(back.classSkills.join('|'), 'Climb|Knowledge (Arcana)', 'its class skills survive');
+  assertEq(JSON.stringify(M.mapEntryToStub(back)), JSON.stringify(stub), 'a save/load fixed point');
+  // A DB class's stub stays lean: no prog, no custom keys.
+  const db = JSON.parse(JSON.stringify(M.mapEntryToStub({ className: 'Fighter', level: 2,
+    classId: 3, source: 'PHB', version: '3.5', prog: { bab: 'good' } })));
+  assert(!('prog' in db) && !('custom' in db) && !('hitDie' in db), 'a DB class saves no definition');
+});
+
+test('save: an unresolved class row writes back every field it was loaded with', () => {
+  // Forward compatibility: main has a downstream user on `git pull`, so a save from a
+  // newer build meets an older one. A row this build can't resolve used to keep only
+  // the fields it knew, and the next Save dropped the rest for good.
+  const M = loadStubMapping();
+  const stub = { className: 'Some Future Class', level: 3, source: 'Book X', version: '3.5',
+    futureField: { kept: true }, prog: { bab: 'good', fort: 'good', ref: 'poor', will: 'poor' },
+    advancesTargets: ['Wizard'] };
+  const back = M.hydrateStub(stub);
+  assertEq(back._unhydrated, true, 'unresolved, as before');
+  const out = JSON.parse(JSON.stringify(M.mapEntryToStub(back)));
+  assertEq(JSON.stringify(out.futureField), '{"kept":true}', 'a field this build does not know is kept');
+  assertEq(out.prog && out.prog.bab, 'good', 'and so is a progression it does not read');
+  assertEq(out.advancesTargets.join(','), 'Wizard', 'the fields it does know still come from the row');
+});
+
+// The model: addCustomClass and its placement, with the DOM-facing parts stubbed.
+function loadCustomModel() {
+  const code = liftClassPicker(['addCustomClass', 'customEntries', 'customDefinition',
+    'apiGetCustomClass', 'findClassEntry', 'sideArray', 'classKeyOf'],
+    [/const CUSTOM_BAB = \[[^\]]*\];/, /const CUSTOM_SAVE = \[[^\]]*\];/,
+     /const CUSTOM_HIT_DICE = \[[^\]]*\];/]);
+  const log = [];
+  const M = new Function('log',
+    'let pickedClasses = [], pickedClassesB = [], gestalt = true;\n' +
+    'const removeClassSkills = (n) => log.push("rm:" + n);\n' +
+    'const applyClassSkills = (n) => log.push("add:" + n);\n' +
+    'const renameClassInTimeline = (a, b) => log.push("tl:" + a + ">" + b);\n' +
+    'const afterClassOrderChange = () => log.push("tail");\n' +
+    code + '\nreturn { addCustomClass, apiGetCustomClass, customDefinition, ' +
+    'set(g, a, b) { gestalt = g; pickedClasses = a; pickedClassesB = b; }, ' +
+    'get A() { return pickedClasses; }, get B() { return pickedClassesB; } };')(log);
+  M.log = log;
+  return M;
+}
+
+test('custom class: placed at a block boundary, edited in place, one definition on both sides', () => {
+  const M = loadCustomModel();
+  const names = (arr) => arr.map(e => `${e.className} ${e.level}`).join(', ');
+  const prog = { bab: 'poor', fort: 'poor', ref: 'good', will: 'poor' };
+  M.set(true, [{ className: 'Fighter', level: 3, classId: 1 }, { className: 'Wizard', level: 3, classId: 2 }],
+    [{ className: 'Rogue', level: 3, classId: 3 }]);
+  let r = M.addCustomClass({ name: ' Mystic Blade ', level: 3, side: 'B', prog, hitDie: 8,
+    classSkills: ['Climb', 'Climb', ' Tumble '] });
+  assert(r.ok, `added (${r.error})`);
+  assertEq(names(M.B), 'Rogue 3, Mystic Blade 3', 'a new class goes at the end of its side');
+  const mb = M.B[1];
+  assertEq(mb.classSkills.join('|'), 'Climb|Tumble', 'skills trimmed and de-duplicated');
+  assert(M.log.includes('add:Mystic Blade') && M.log.includes('tail'),
+    'its class skills are applied and the order-change tail runs');
+  r = M.addCustomClass({ name: 'Mystic Blade', level: 4, side: 'B', prog, hitDie: 8, before: 'Rogue' });
+  assertEq(names(M.B), 'Mystic Blade 4, Rogue 3', 'moved before a class, never inside one');
+  assert(M.B[0] === mb, 'an edit keeps the same entry (what advancers and the chip point at)');
+  M.addCustomClass({ name: 'Mystic Blade', level: 5, side: 'B', prog, hitDie: 8 });
+  assertEq(names(M.B), 'Mystic Blade 5, Rogue 3', 'an edit with no placement stays where it is');
+  M.addCustomClass({ name: 'Mystic Blade', level: 5, side: 'B', prog, hitDie: 8, atEnd: true });
+  assertEq(names(M.B), 'Rogue 3, Mystic Blade 5', 'or goes to the end');
+  // The same class on Side A, typed in another case, is the same class.
+  r = M.addCustomClass({ name: 'mystic blade', level: 2, side: 'A', hitDie: 10,
+    prog: { bab: 'good', fort: 'good', ref: 'poor', will: 'poor' }, classSkills: ['Swim'] });
+  assert(r.ok, `added on Side A (${r.error})`);
+  assertEq(M.A[2].className, 'Mystic Blade', 'it takes the name as the sheet already writes it');
+  assertEq(mb.prog.bab, 'good', 'one definition: the Side B entry takes the new progression');
+  assertEq(mb.hitDie, 10, 'and the Hit Die');
+  assertEq(mb.classSkills.join('|'), 'Swim', 'and the class skills');
+  assert(M.A[2].prog !== mb.prog, 'two entries, two prog objects (no shared mutable state)');
+  // A rename takes both sides along.
+  r = M.addCustomClass({ name: 'Moon Blade', renameFrom: 'Mystic Blade', level: 2, side: 'A',
+    hitDie: 10, prog: { bab: 'good', fort: 'good', ref: 'poor', will: 'poor' } });
+  assert(r.ok, `renamed (${r.error})`);
+  assertEq(`${M.A[2].className}/${mb.className}`, 'Moon Blade/Moon Blade', 'renamed on both sides');
+  assert(M.log.includes('rm:Mystic Blade') && M.log.includes('add:Moon Blade'),
+    'class skills move from the old name to the new one');
+  assert(M.log.indexOf('tl:Mystic Blade>Moon Blade') >= 0 &&
+         M.log.indexOf('tl:Mystic Blade>Moon Blade') < M.log.lastIndexOf('tail'),
+    'a curated Build Timeline follows the rename, before the tail reads the current class from it');
+  assertEq(M.apiGetCustomClass('moon blade').hitDie, 10, 'getCustomClass finds it in any case');
+  // Refusals.
+  const bad = (d) => M.addCustomClass(Object.assign({ name: 'X', level: 1, side: 'A',
+    prog: { bab: 'good', fort: 'good', ref: 'good', will: 'good' }, hitDie: 8 }, d));
+  assertEq(bad({ name: 'fighter' }).ok, false, 'a DB class already on the sheet keeps its name');
+  assertEq(bad({ prog: { bab: 'great', fort: 'good', ref: 'good', will: 'good' } }).ok, false, 'BAB label');
+  assertEq(bad({ prog: { bab: 'good', fort: 'fair', ref: 'good', will: 'good' } }).ok, false, 'save label');
+  assertEq(bad({ hitDie: 7 }).ok, false, 'a d7');
+  assertEq(bad({ level: 0 }).ok, false, 'level 0');
+  assertEq(bad({ name: '' }).ok, false, 'no name');
+  M.addCustomClass({ name: 'Sun Blade', level: 1, side: 'A', hitDie: 8,
+    prog: { bab: 'good', fort: 'good', ref: 'good', will: 'good' } });
+  assertEq(bad({ name: 'Sun Blade', renameFrom: 'Moon Blade' }).ok, false,
+    'a rename onto another custom class on the same side');
+  // Gestalt off: everything is Side A.
+  M.set(false, [], []);
+  M.addCustomClass({ name: 'Lone Blade', level: 1, side: 'B', hitDie: 8, prog });
+  assertEq(`${M.A.length}/${M.B.length}`, '1/0', 'with gestalt off a custom class lands on Side A');
+});
+
+test('custom class: an edit never merges two classes, and never brings a removed one back', () => {
+  const M = loadCustomModel();
+  const names = (arr) => arr.map(e => `${e.className} ${e.level} [${e.prog.bab}/d${e.hitDie}]`).join(', ');
+  const gg = { bab: 'good', fort: 'good', ref: 'poor', will: 'poor' };
+  const pp = { bab: 'poor', fort: 'poor', ref: 'poor', will: 'poor' };
+  const def = (o) => Object.assign({ level: 2, side: 'A', prog: gg, hitDie: 10 }, o);
+  const custom = (name, prog, hitDie) => ({ className: name, level: 2, custom: true,
+    prog: Object.assign({}, prog), hitDie, classSkills: [] });
+  // Foo on both sides, Bar on Side B: renaming Foo onto Bar left Side B with two Bars.
+  M.set(true, [custom('Foo', gg, 10)], [custom('Foo', gg, 10), custom('Bar', pp, 4)]);
+  let r = M.addCustomClass(def({ name: 'Bar', renameFrom: 'Foo' }));
+  assertEq(r.ok, false, 'a rename onto a custom class on the other side is refused');
+  assertEq(names(M.B), 'Foo 2 [good/d10], Bar 2 [poor/d4]', 'Side B keeps one of each, Bar its own definition');
+  assertEq(names(M.A), 'Foo 2 [good/d10]', 'and Side A is untouched');
+  // Foo only on A, Bar only on B: the rename overwrote Bar's definition.
+  M.set(true, [custom('Foo', gg, 10)], [custom('Bar', pp, 4)]);
+  assertEq(M.addCustomClass(def({ name: 'bar', renameFrom: 'Foo' })).ok, false, 'in any case');
+  assertEq(names(M.B), 'Bar 2 [poor/d4]', 'Bar keeps its poor BAB and d4');
+  // Gestalt off: Side B is inert, but its class is still a class of that name.
+  M.set(false, [custom('Foo', gg, 10)], [custom('Bar', pp, 4)]);
+  assertEq(M.addCustomClass(def({ name: 'Bar', renameFrom: 'Foo' })).ok, false, 'an inert Side B class too');
+  // A rename onto a free name, and a case-only rename, still work.
+  M.set(true, [custom('Foo', gg, 10)], [custom('Foo', gg, 10)]);
+  M.log.length = 0;
+  r = M.addCustomClass(def({ name: 'Baz', renameFrom: 'Foo' }));
+  assert(r.ok, `a rename onto a free name (${r.error})`);
+  assertEq(`${M.A[0].className}/${M.B[0].className}`, 'Baz/Baz', 'both sides renamed');
+  assert(M.log.includes('tl:Foo>Baz'), 'the Build Timeline follows');
+  r = M.addCustomClass(def({ name: 'baz', renameFrom: 'Baz' }));
+  assert(r.ok, `a case-only rename (${r.error})`);
+  assertEq(`${M.A[0].className}/${M.B[0].className}`, 'baz/baz', 'on both sides');
+  // A stale edit: the class was removed (its chip's ×) while its form stayed open.
+  M.set(true, [], [custom('Foo', gg, 10)]);
+  assertEq(M.addCustomClass(def({ name: 'Qux', renameFrom: 'Qux' })).ok, false,
+    'an edit of a class no longer on the sheet is refused');
+  assertEq(M.A.length, 0, 'and does not add it back');
+  // Gestalt turned off under an open Side B edit: the edit is sent to Side A.
+  M.set(false, [{ className: 'Fighter', level: 5, classId: 1 }], [custom('Foo', gg, 10)]);
+  assertEq(M.addCustomClass(def({ name: 'Foo', renameFrom: 'Foo', side: 'B', level: 5 })).ok, false,
+    'an edit of a Side B class with gestalt off is refused');
+  assertEq(M.A.map(e => e.className).join(','), 'Fighter', 'no second copy lands on Side A');
+});
+
+test('custom class: switching to the DB\'s class keeps the side, the place and the level', () => {
+  const code = liftClassPicker(['convertCustomToDb', 'customEntries', 'classKeyOf']);
+  const nova = { class: 'Nova Knight', class_id: 77, source: 'Book', version: '3.5',
+    bab_progression: 'average', fort_progression: 'good', ref_progression: 'poor', will_progression: 'poor' };
+  const make = (A, B, opts) => {
+    opts = opts || {};
+    const calls = [];
+    const stubs = {
+      A, B,
+      lookupClass: (n) => (n.toLowerCase() === 'nova knight' ? nova : null),
+      findVariantConflict: () => opts.conflict || null,
+      removeClassSkills: (n) => calls.push(['rm', n]),
+      renameClassInTimeline: (a, b) => calls.push(['tl', a, b]),
+      reconcileCurrentClassSkills: () => calls.push(['reconcile']),
+      renderClassList: () => {},
+    };
+    let M;
+    stubs.applyToSheet = (n, lvl) => calls.push(['apply', n, lvl, M.side]);
+    M = new Function('stubs', 'document',
+      // Started on Side A, the side the conversion visits FIRST: put back is then
+      // the only way to end on A.
+      'let pickedClasses = stubs.A, pickedClassesB = stubs.B, gestalt = true, activeSide = "A";\n' +
+      'const { lookupClass, findVariantConflict, removeClassSkills, renameClassInTimeline, ' +
+      'reconcileCurrentClassSkills, applyToSheet, renderClassList } = stubs;\n' + code +
+      '\nreturn { convertCustomToDb, get side() { return activeSide; } };')(
+      stubs, { getElementById: () => null });
+    M.calls = calls;
+    return M;
+  };
+  const knight = (lvl, name) => ({ className: name || 'Nova Knight', level: lvl, custom: true,
+    prog: { bab: 'good' }, hitDie: 10, classSkills: ['Ride'] });
+  let A = [{ className: 'Fighter', level: 2, classId: 1 }, knight(3)];
+  let B = [knight(2)];
+  let M = make(A, B);
+  const r = M.convertCustomToDb('nova knight');
+  assert(r.ok, `converted (${r.error})`);
+  assert(!A[1].custom && A[1].classId === 77 && A[1].prog.bab === 'average',
+    'the Side A entry is the DB class now, with the book\'s progression');
+  assertEq(A.indexOf(A[1]), 1, 'in the same place');
+  assertEq(M.calls.filter(c => c[0] === 'apply').map(c => `${c[3]}:${c[2]}`).join(','), 'A:3,B:2',
+    'applied on each side at its own level, so features, skills and tabs follow');
+  assertEq(M.side, 'A', 'the Apply-to side is put back');
+  assert(M.calls.some(c => c[0] === 'rm' && c[1] === 'Nova Knight'), 'the custom class-skill list goes');
+  assert(!M.calls.some(c => c[0] === 'tl'), 'the same spelling leaves the timeline alone');
+  assertEq(M.convertCustomToDb('Nova Knight').ok, false, 'nothing custom is left to switch');
+  // The custom name matched in another case: a curated timeline takes the book's
+  // spelling, BEFORE the applies read the current class from it.
+  A = [knight(3, 'nova knight')];
+  M = make(A, []);
+  assert(M.convertCustomToDb('nova knight').ok, 'converted from "nova knight"');
+  assertEq(A[0].className, 'Nova Knight', 'the row takes the DB\'s spelling');
+  const tl = M.calls.findIndex(c => c[0] === 'tl');
+  assert(tl >= 0 && M.calls[tl][1] === 'nova knight' && M.calls[tl][2] === 'Nova Knight',
+    'and so does the Build Timeline');
+  assert(tl < M.calls.findIndex(c => c[0] === 'apply'), 'before the apply');
+  // applyToSheet would refuse (a variant clash): asked first, so nothing changes.
+  A = [knight(3)];
+  M = make(A, [], { conflict: { other: 'Monk', kind: 'base' } });
+  const refused = M.convertCustomToDb('Nova Knight');
+  assertEq(refused.ok, false, 'a variant clash is refused');
+  assert(/Monk/.test(refused.error || ''), `saying with which class (${refused.error})`);
+  assert(A[0].custom === true && A[0].hitDie === 10 && A[0].classSkills.join() === 'Ride' && !A[0].classId,
+    'and the row is still the custom class, whole (not half a DB class)');
+  assertEq(M.calls.length, 0, 'its class skills untouched, nothing applied');
+});
+
+test('custom class: synthesizes like a DB class, epic levels and gestalt placement included', (db) => {
+  const M = loadGestaltMath(db);
+  const PHB = "Player's Handbook (Premium Edition)";
+  const custom = (lvl, prog, name) => ({ className: name || 'Mystic Blade', level: lvl, custom: true, prog });
+  const key = (t) => `${t.bab}/${t.fort}/${t.ref}/${t.will}`;
+  const gg = { bab: 'good', fort: 'good', ref: 'poor', will: 'poor' };
+  assertEq(key(M.aggregateTotals([custom(5, gg)])), key(M.aggregateTotals([classRow(db, 'Fighter', PHB, 5)])),
+    'custom good/good/poor/poor 5 is Fighter 5');
+  assertEq(key(M.aggregateTotals([custom(5, gg)])), '5/4/1/1', 'which is 5/4/1/1');
+  assertEq(M.aggregateTotals([custom(22, gg)]).bab, 21, 'custom 22: epic levels past 20th (ELH p.6)');
+  // Placement is which character levels the class holds, and that moves gestalt BAB.
+  const x = () => custom(3, { bab: 'poor', fort: 'poor', ref: 'good', will: 'poor' }, 'X');
+  const A = () => [classRow(db, 'Fighter', PHB, 3), classRow(db, 'Wizard', PHB, 3)];
+  assertEq(M.gestaltTotals(A(), [classRow(db, 'Rogue', PHB, 3), x()]).bab, 4, '[Ftr3,Wiz3] // [Rog3,X3]');
+  assertEq(M.gestaltTotals(A(), [x(), classRow(db, 'Rogue', PHB, 3)]).bab, 5, '[Ftr3,Wiz3] // [X3,Rog3]');
+  // No variant applies to a custom class, even one named for a class it shares its
+  // name with (a DB that later gains the name).
+  const prev = globalThis.ClassFeatures;
+  globalThis.ClassFeatures = { getCustomizations: () => [{ class: 'Bard', saveProgressions: { fort: 'good' } }] };
+  try {
+    const bard = { bab: 'average', fort: 'poor', ref: 'good', will: 'good' };
+    assertEq(M.aggregateTotals([custom(5, bard, 'Bard')]).fort, 1, 'a custom "Bard" ignores a Bard variant');
+    assertEq(M.aggregateTotals([classRow(db, 'Bard', PHB, 5)]).fort, 4, 'the DB Bard takes it (control)');
+  } finally {
+    if (prev === undefined) delete globalThis.ClassFeatures; else globalThis.ClassFeatures = prev;
+  }
+});
+
+test('custom class: the Build Timeline\'s Hit Die comes from the row, never the DB by name', () => {
+  const body = extractFunctionBody(readSource('app.js'), 'collectHitDiceFromDB');
+  assert(body, 'collectHitDiceFromDB found');
+  const make = (loaded) => new Function('DB', `return function (pickedClasses) {${body}};`)({
+    isLoaded: () => loaded,
+    // The DB has since gained a "Mystic Blade" with a d12: the custom row must not read it.
+    queryOne: (_sql, p) => ({ fighter: { hd: 10 }, 'mystic blade': { hd: 12 } })[String(p[':n']).toLowerCase()] || null,
+  });
+  const rows = [{ className: 'Fighter', level: 2 },
+    { className: 'Mystic Blade', level: 3, custom: true, hitDie: 6 },
+    { className: 'Odd One', level: 1, custom: true }];
+  assertEq(JSON.stringify(make(true)(rows)), '{"Fighter":10,"Mystic Blade":6}',
+    'the custom Hit Die; a custom row with none takes the timeline\'s d8 default');
+  assertEq(JSON.stringify(make(false)(rows)), '{"Mystic Blade":6}', 'a custom Hit Die needs no DB');
+});
+
+test('custom class: removing it leaves a spellcasting tab the player named for it', () => {
+  const code = liftClassPicker(['removeClass', 'findClassEntry']);
+  const log = [];
+  const panel = (id) => ({ id, dataset: {}, removed: false, remove() { this.removed = true; } });
+  const p1 = panel('caster-1'), p2 = panel('caster-2');
+  const panels = { 'spellcasting|Mystic Blade': p1, 'spellcasting|Wizard': p2 };
+  const noop = () => {};
+  const stubs = {
+    A: [{ className: 'Mystic Blade', level: 5, custom: true, prog: {} },
+        { className: 'Wizard', level: 3, classId: 5 }],
+    B: [],
+    cssEscape: (s) => s,
+    findExistingCasterPanel: (type, name) => panels[`${type}|${name}`] || null,
+    removeClassGrantedSpells: (n) => log.push('spells:' + n),
+    removeAutoFilledClassFeatureFields: (n) => log.push('fields:' + n),
+    removeClassSkills: (n) => log.push('skills:' + n),
+    removeMonsterClassExtensions: noop, removeMonsterClassRacialTraits: noop,
+    syncClassStamps: noop, syncSplitMonsterExtensions: noop, resyncClassLevel: noop,
+    reconcileCurrentClassSkills: noop, applyAggregatesToSheet: noop,
+    refreshAllSpellTabs: noop, renderClassList: noop,
+  };
+  const doc = { querySelectorAll: () => [], querySelector: () => null, dispatchEvent() {} };
+  const CF = { removeCustomizationsForClass: (n) => log.push('cust:' + n) };
+  const M = new Function('stubs', 'document', 'ClassFeatures', 'window',
+    'let pickedClasses = stubs.A, pickedClassesB = stubs.B;\n' +
+    'const { cssEscape, findExistingCasterPanel, removeClassGrantedSpells, ' +
+    'removeAutoFilledClassFeatureFields, removeClassSkills, removeMonsterClassExtensions, ' +
+    'removeMonsterClassRacialTraits, syncClassStamps, syncSplitMonsterExtensions, resyncClassLevel, ' +
+    'reconcileCurrentClassSkills, applyAggregatesToSheet, refreshAllSpellTabs, renderClassList } = stubs;\n' +
+    code + '\nreturn { removeClass };')(stubs, doc, CF, {});
+  M.removeClass('Mystic Blade');
+  assertEq(p1.removed, false, 'the hand-added "Mystic Blade" tab (typed spells and all) stays');
+  assert(log.includes('skills:Mystic Blade'), 'its class skills go');
+  assert(!log.some(l => /^(cust|spells|fields):Mystic Blade/.test(l)),
+    'nothing else is torn down by its name (it wrote nothing)');
+  assertEq(stubs.A.length, 1, 'the row is gone');
+  M.removeClass('Wizard');
+  assertEq(p2.removed, true, 'a DB class still takes its own tab (control)');
+  assert(log.includes('cust:Wizard'), 'and its variants (control)');
+});
+
+test('custom class: a hand-added panel named for it stays an advancement target', () => {
+  const code = liftClassPicker(['virtualCasters', 'stacksIntoRealClass']);
+  const p = { id: 'caster-4', dataset: { casterType: 'spellcasting' } };
+  const run = (pool) => new Function('stubs', 'document',
+    'const { classPool, castingSources, findExistingCasterPanel, casterTabName, handAddedPanelTypes } = stubs;\n' +
+    code + '\nreturn virtualCasters();')({
+    classPool: () => pool,
+    castingSources: () => [],
+    findExistingCasterPanel: (t, n) => (t === 'spellcasting' && n === 'Mystic Blade' ? p : null),
+    casterTabName: () => 'Mystic Blade',
+    handAddedPanelTypes: () => ({ types: ['arcane'], how: 'set' }),
+  }, { querySelectorAll: () => [p] });
+  const asCustom = run([{ className: 'Mystic Blade', level: 5, custom: true }]);
+  assert(asCustom.some(v => v.virtual === 'panel' && v.panel === p && v.className === 'Mystic Blade (hand-added)'),
+    'a custom class owns no panel: the one named for it is a hand-added target');
+  const asDb = run([{ className: 'Mystic Blade', level: 5, classId: 9 }]);
+  assert(!asDb.some(v => v.panel === p), 'a DB class still owns its panel (control)');
+});
+
+test('custom class: the name-keyed readers skip it', () => {
+  // featureClasses (fast movement, feature bonuses, bonus feats, level stacking,
+  // incarnate capacity), getClassLevel (monk damage, totem chakra), getClassSkills,
+  // classSkillsWithVariants: a DB that later gains the name must not reach the row.
+  const fc = new Function('stubs', 'let gestalt = true, pickedClassesB = [];\n' +
+    'const { classPool } = stubs;\n' + liftClassPicker(['featureClasses', 'classKeyOf']) +
+    '\nreturn featureClasses();')({ classPool: () => [
+      { className: 'Monk', level: 5, custom: true }, { className: 'Barbarian', level: 2, classId: 4 }] });
+  assertEq(fc.map(e => e.className).join(','), 'Barbarian', 'featureClasses leaves the custom row out');
+  const lvl = new Function('A', 'let pickedClasses = A, pickedClassesB = [];\n' +
+    liftClassPicker(['getClassLevel']) + '\nreturn getClassLevel("Monk");');
+  assertEq(lvl([{ className: 'Monk', level: 5, custom: true }]), 0, 'getClassLevel: a custom "Monk" is no monk');
+  assertEq(lvl([{ className: 'Monk', level: 5, classId: 8 }]), 5, 'the DB Monk is (control)');
+  const S = new Function('A',
+    'let pickedClasses = A, pickedClassesB = [];\n' +
+    'const _dbMetaCache = new Map(); const loadDbMetadata = () => {};\n' +
+    'const CLASS_SKILLS = { Fighter: ["Climb"] };\n' +
+    liftClassPicker(['getClassSkills', 'customDefinition', 'customEntries', 'classKeyOf',
+      'classSkillsWithVariants']) +
+    '\nreturn { getClassSkills, classSkillsWithVariants };')(
+    [{ className: 'Mystic Blade', level: 2, custom: true, classSkills: ['Climb', 'Tumble'] }]);
+  assertEq((S.getClassSkills('mystic blade') || []).join('|'), 'Climb|Tumble',
+    'getClassSkills reads the custom list first, in any case');
+  assertEq(S.getClassSkills('Fighter').join('|'), 'Climb', 'a DB class still reads its own (control)');
+  // The ToB initiator level counts a maneuver advancer's levels in full, found BY
+  // NAME; a custom class's levels are "other levels" (half), whatever its name.
+  const sword = { className: 'Swordsage', level: 5 };
+  const il = (other) => new Function('stubs',
+    'const { classPool, getManeuverAdvancementSpec, totalCharacterLevel } = stubs;\n' +
+    liftClassPicker(['effectiveInitiatorLevel']) + '\nreturn effectiveInitiatorLevel(stubs.target);')({
+    target: sword,
+    classPool: () => [sword, other],
+    getManeuverAdvancementSpec: (n) => (n === 'Mystic Blade' ? { advancingLevels: [1, 2, 3, 4] } : null),
+    totalCharacterLevel: () => 9,
+  });
+  assertEq(il({ className: 'Mystic Blade', level: 4, custom: true }), 7,
+    'Swordsage 5 / custom 4: IL 5 + 4/2, even when a DB advancer has the name');
+  assertEq(il({ className: 'Mystic Blade', level: 4, classId: 3 }), 9, 'the DB advancer adds in full (control)');
+  const prev = globalThis.ClassFeatures;
+  globalThis.ClassFeatures = { getCustomizations: () => [
+    { class: 'Mystic Blade', classSkillChanges: { add: ['Bluff'] } },
+    { class: 'Fighter', classSkillChanges: { add: ['Bluff'] } }] };
+  try {
+    assertEq(S.classSkillsWithVariants('Mystic Blade', ['Climb']).join('|'), 'Climb',
+      'no variant reaches a custom class\'s skills');
+    assertEq(S.classSkillsWithVariants('Fighter', ['Climb']).join('|'), 'Climb|Bluff', 'a DB class\'s does (control)');
+  } finally {
+    if (prev === undefined) delete globalThis.ClassFeatures; else globalThis.ClassFeatures = prev;
+  }
+  const cp = readSource('class-picker.js');
+  assert(/racialHD: !!e\.racialHD, custom: !!e\.custom,/.test(cp), 'ClassPicker.getClasses says which rows are custom');
+  assert(/e\.className && !e\.custom\s*&& e\.className\.toLowerCase\(\) === spec\.className\.toLowerCase\(\)/.test(cp),
+    'touch-AC features skip it');
+  assert(/\.filter\(c => !c\.custom && \(MARTIAL_ADEPT_CLASSES\.has\(c\.className\)/.test(cp),
+    'the martial-adept stacking count skips it (a ToB class found by name)');
+  const apply = extractFunctionBody(cp, 'applyToSheet') || '';
+  const guard = apply.indexOf('customEntries(cls.class)');
+  assert(guard >= 0 && guard < apply.indexOf('const existingIdx = findClassEntry(cls.class, arr)'),
+    'applying a DB class whose name a custom class holds on the other gestalt side is refused ' +
+    'before anything is written (one class, one definition; its chip switches both sides)');
+  assert(/if \(!entry\.className \|\| entry\.custom\) return base;/.test(cp), 'progFor applies no variant to it');
+  assert(/if \(p\.custom\) continue;/.test(readSource('companion.js')), 'companion levels skip it');
+  // feat-prereqs' caster flavor, read from the DB by name.
+  const src = readSource('feat-prereqs.js');
+  const fakeDB = { isLoaded: () => true,
+    queryOne: (_s, p) => (String(p[0]).toLowerCase() === 'mystic blade' ? { id: 1, bab: 'poor', flavor: 'arcane' } : null) };
+  const FP = new Function('window', 'document', 'DB', src + '\nreturn FeatPrereqs;')(
+    { DB: fakeDB, ClassPicker: { isCustomClass: (n) => String(n).toLowerCase() === 'mystic blade' } },
+    { getElementById: () => null, querySelectorAll: () => [], querySelector: () => null }, fakeDB);
+  const hist = [1, 2, 3].map(level => ({ level, class_taken: 'Mystic Blade', feats_taken: [],
+    skills_purchased: {}, ability_boost: null }));
+  const snap = FP.snapshotAtLevel(3, { history: hist, currentAbilities: { STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 },
+    currentAlignment: 'true neutral' });
+  assertEq(snap.casterLevels.arcane, 0, 'a custom class is no arcane caster, whatever a DB class of its name is');
+  assertEq((snap.classes.find(c => c.name === 'Mystic Blade') || {}).level, 3,
+    'but "levels in Mystic Blade" still counts it');
+});
+
+// class-picker functions run as they are, every helper they call that the test does
+// not name a no-op (a with-scope over a Proxy). For a function with a long tail of
+// sheet writes (applyToSheet) whose early branches are what is under test.
+function liftClassPickerLoose(names, stubs) {
+  const code = liftClassPicker(names);
+  const noop = new Map();
+  const scope = new Proxy(stubs, {
+    has(t, k) { return typeof k === 'string' && (k in t || !(k in globalThis)); },
+    get(t, k) {
+      if (typeof k !== 'string') return undefined;     // Symbol.unscopables
+      if (k in t) return t[k];
+      if (!noop.has(k)) noop.set(k, function () { return undefined; });
+      return noop.get(k);
+    },
+    set(t, k, v) { t[k] = v; return true; },
+  });
+  return new Function('scope',
+    `with (scope) { return (function () {\n${code}\nreturn { ${names.join(', ')} };\n})(); }`)(scope);
+}
+
+test('custom class: applying the DB class over a custom one of its name', () => {
+  const fighter = { class: 'Fighter', class_id: 5, source: 'PHB', version: '3.5',
+    bab_progression: 'good', fort_progression: 'good', ref_progression: 'poor', will_progression: 'poor' };
+  const make = (gestalt, A, B) => {
+    const log = [];
+    const stubs = {
+      gestalt, activeSide: 'A', pickedClasses: A, pickedClassesB: B,
+      lookupClass: (n) => (n.toLowerCase() === 'fighter' ? fighter : null),
+      findVariantConflict: () => null,
+      flashPanel: (_p, msg) => log.push('flash:' + msg),
+      removeClassSkills: (n) => log.push('rm:' + n),
+      applyClassSkills: (n) => log.push('add:' + n),
+      currentSpans: () => new Map(), poolMember: (e) => e,
+      dedupSpecials: () => [], levelsUpTo: () => [],
+      INCARNUM_CLASSES: new Set(), MARTIAL_ADEPT_CLASSES: new Set(),
+      classPool: () => [], getManeuverAdvancementSpec: () => null, entryLabel: (e) => e.className,
+      applyAggregatesToSheet: () => ({ bab: 0, fort: 0, ref: 0, will: 0 }),
+      window: {}, document: { dispatchEvent() {}, getElementById: () => null },
+    };
+    const M = liftClassPickerLoose(['applyToSheet', 'customEntries', 'classKeyOf', 'findClassEntry',
+      'sideArray'], stubs);
+    M.log = log;
+    return M;
+  };
+  const customFighter = (lvl, skills) => ({ className: 'Fighter', level: lvl, custom: true,
+    prog: { bab: 'poor', fort: 'poor', ref: 'poor', will: 'poor' }, hitDie: 8, classSkills: skills || [] });
+  // Gestalt: one class, one definition. A custom "Fighter" on Side B (the DB has
+  // since gained the name) and the DB Fighter applied on Side A would be two.
+  let A = [], B = [customFighter(2)];
+  let M = make(true, A, B);
+  M.applyToSheet('Fighter', '2', null);
+  assertEq(A.length, 0, 'the DB Fighter is not added beside the other side\'s custom "Fighter"');
+  assert(B[0].custom === true, 'which stays custom');
+  assert(M.log.some(l => /^flash:.*custom class on the other side/.test(l)), 'and the panel says why');
+  assert(!M.log.some(l => /^(rm|add):/.test(l)), 'nothing was written');
+  // Same side: the DB class takes the custom row's place, and the custom class-skill
+  // list goes with it before the book's is applied.
+  A = [customFighter(2, ['Tumble']), { className: 'Wizard', level: 1, classId: 9 }];
+  M = make(false, A, []);
+  M.applyToSheet('Fighter', '3', null);
+  assertEq(A.map(e => `${e.className} ${e.level}`).join(','), 'Fighter 3,Wizard 1', 'replaced in place');
+  assert(!A[0].custom && A[0].classId === 5 && A[0].prog.bab === 'good', 'the book\'s Fighter now');
+  const rm = M.log.indexOf('rm:Fighter'), add = M.log.indexOf('add:Fighter');
+  assert(rm >= 0 && add > rm, 'the custom list is removed, then the book\'s applied');
+  // A DB class over a DB class (a level change) removes no skills (control).
+  A = [{ className: 'Fighter', level: 2, classId: 5 }];
+  M = make(false, A, []);
+  M.applyToSheet('Fighter', '4', null);
+  assert(!M.log.includes('rm:Fighter') && A[0].level === 4, 'a level change keeps the class skills (control)');
+});
+
+test('class skills: removing the last class that claims a skill clears its "prior class" mark', () => {
+  // Found writing RQ93: reconcileCurrentClassSkills only visits boxes some class
+  // still sources, so a ◆ set while a class was a prior class stayed after the class
+  // was removed (any class, custom or not).
+  let markGone = false;
+  const mark = { remove() { markGone = true; } };
+  const cell = { querySelector: (s) => (s === '.prior-class-skill-mark' && !markGone ? mark : null) };
+  const cb = { dataset: { classSkillSources: 'Fighter', priorClassSkill: 'Fighter' }, checked: false,
+    closest: () => cell, parentElement: cell, dispatchEvent() {} };
+  const other = { dataset: { classSkillSources: 'Fighter,Wizard', priorClassSkill: 'Fighter' },
+    checked: false, closest: () => cell, parentElement: cell, dispatchEvent() {} };
+  const tab = { querySelectorAll: () => [cb, other] };
+  new Function('document', liftClassPicker(['removeClassSkills', 'setPriorClassSkillMark']) +
+    '\nremoveClassSkills("Fighter");')({ getElementById: () => tab });
+  assert(!('classSkillSources' in cb.dataset), 'no class sources it');
+  assert(!('priorClassSkill' in cb.dataset) && markGone, 'and its prior-class mark goes');
+  assertEq(other.dataset.classSkillSources, 'Wizard', 'a box another class claims keeps that class');
+});
+
+// custom-class.js, evaluated with the real DB, data.js and class-variants.js.
+function loadCustomClass(db, opts) {
+  opts = opts || {};
+  const DND35 = new Function(readSource('data.js') + '\nreturn DND35;')();
+  const DB = { isLoaded: () => opts.dbLoaded !== false,
+    query: (s, p) => execAll(db, s, p), queryOne: (s, p) => execOne(db, s, p) };
+  const win = { ClassPicker: opts.ClassPicker || null };
+  const doc = opts.document || { getElementById: () => null, querySelectorAll: () => [], addEventListener() {},
+    readyState: 'complete' };
+  const CV = opts.ClassVariants === undefined ? loadClassVariants(db) : opts.ClassVariants;
+  return new Function('window', 'document', 'DB', 'DND35', 'ClassVariants', 'ClassFeatures',
+    'CharacterHistory', 'BuildTimeline', readSource('custom-class.js') + '\nreturn CustomClass;')(
+    win, doc, DB, DND35, CV, opts.ClassFeatures, undefined, undefined);
+}
+
+test('custom class: the name guard refuses a DB class\'s name, and one it answers to', (db) => {
+  const CC = loadCustomClass(db);
+  const c = (n) => CC.nameConflict(n);
+  assert(c('Monk') && c('Monk').exact, 'Monk is a DB class');
+  assert(c('monk') && c('monk').exact, 'in any case');
+  const w = c('Warrior');
+  assert(w && !w.exact && w.dbName === 'Warrior (Generic Class)',
+    '"Warrior" is a name UA\'s Warrior (Generic Class) answers to (ClassVariants.matchesClass)');
+  assert(c('Succubus'), 'a token of "Succubus/Incubus (Demon)"');
+  assertEq(c('Mystic Blade'), null, 'a name no DB class has');
+  assertEq(c('Warrior (NPC)'), null, 'a qualified name is free');
+  // Every DB class and prestige class, in every book: the book filter is not applied.
+  const all = execAll(db, "SELECT DISTINCT name FROM entry WHERE type IN ('class', 'prc')");
+  const missed = all.filter(r => !(c(r.name) && c(r.name).exact)).map(r => r.name);
+  assertEq(missed.length, 0, `every DB class name is refused (missed: ${missed.slice(0, 5).join(', ')})`);
+  // The same rule without ClassVariants loaded.
+  const bare = loadCustomClass(db, { ClassVariants: null });
+  assert(bare.nameConflict('Warrior') && !bare.nameConflict('Warrior (NPC)'), 'its fallback matches the same way');
+  const def = (name) => ({ name, level: 3, prog: { bab: 'good', fort: 'good', ref: 'poor', will: 'poor' },
+    hitDie: 10, classSkills: ['Climb'] });
+  assert(!CC.validate(def('Monk')).ok, 'validate refuses Monk');
+  assert(!CC.validate(def('Expert')).ok, 'and Expert (UA\'s generic Expert answers to it)');
+  assert(!CC.validate(def('Gnoll (racial HD)')).ok, 'and the racial-HD row\'s name form');
+  assert(!CC.validate(def('Fighter/Mage')).ok, 'and a "/", which the Class & Level box splits on');
+  assert(!CC.validate(def('Blade, Moon')).ok,
+    'and a ",", which the class-skill sources list splits on (removing the class could not untick its skills)');
+  const ok = CC.validate(def('  Mystic   Blade '));
+  assert(ok.ok && ok.def.name === 'Mystic Blade', 'a free name passes, spaces tidied');
+  assert(!CC.validate(Object.assign(def('Mystic Blade'), { hitDie: 7 })).ok, 'a d7 does not');
+  assert(!CC.validate(Object.assign(def('Mystic Blade'), { classSkills: ['Basket Weaving'] })).ok,
+    'a skill the sheet does not have does not');
+  assert(CC.validate(def('Monk'), { editing: 'Monk' }).ok,
+    'an existing custom class keeps a name the DB has since gained (its chip offers the switch)');
+  const loading = loadCustomClass(db, { dbLoaded: false });
+  assert(!loading.validate(def('Mystic Blade')).ok, 'no new name while the DB cannot be asked');
+  // An edit may not rename one custom class onto another, on either side: the model
+  // would merge them (one definition per name), overwriting the other's.
+  const held = { 'moon blade': { className: 'Moon Blade', prog: {}, hitDie: 4, classSkills: [] } };
+  const withSheet = loadCustomClass(db, { ClassPicker: { getState: () => [], getStateB: () => [],
+    isGestalt: () => true, getCustomClass: (n) => held[String(n).toLowerCase()] || null } });
+  const onto = withSheet.validate(def('moon blade'), { editing: 'Mystic Blade' });
+  assert(!onto.ok && /Moon Blade/.test(onto.error || ''), `a rename onto another custom class is refused (${onto.error})`);
+  assert(withSheet.validate(def('Sun Blade'), { editing: 'Mystic Blade' }).ok, 'onto a free name it is fine');
+});
+
+test('custom class: the form has every field, and every <option> its value= (save-stability #1)', (db) => {
+  const sheet = [{ className: 'Fighter', level: 2, classId: 1 },
+    { className: 'Mystic Blade', level: 3, custom: true, prog: { bab: 'good', fort: 'good', ref: 'poor', will: 'poor' },
+      hitDie: 10, classSkills: ['Climb'] }];
+  const CP = { getState: () => sheet, getStateB: () => [], isGestalt: () => false };
+  const CC = loadCustomClass(db, { ClassPicker: CP });
+  const fresh = CC._html.classForm('new', { className: '', prog: {}, hitDie: 8, classSkills: [] }, 'A', 1);
+  for (const cls of ['cc-name', 'cc-level', 'cc-place', 'cc-bab', 'cc-fort', 'cc-ref', 'cc-will', 'cc-hd',
+                     'cc-save', 'cc-cancel', 'cc-error', 'cc-help']) {
+    assert(fresh.includes(`class="${cls}`) || fresh.includes(` ${cls}"`), `the form has .${cls}`);
+  }
+  const options = (html) => html.match(/<option\b[^>]*>/g) || [];
+  assert(options(fresh).length >= 3 + 2 * 3 + 5 + 1, 'BAB, three saves, Hit Die and placement options');
+  assertEq(options(fresh).filter(o => !/\bvalue="/.test(o)).length, 0, 'every option has an explicit value=');
+  for (const v of ['good', 'average', 'poor']) assert(fresh.includes(`<option value="${v}"`), `BAB ${v}`);
+  for (const n of [4, 6, 8, 10, 12]) assert(fresh.includes(`<option value="${n}"`), `d${n}`);
+  assertEq((fresh.match(/class="cc-skill-check"/g) || []).length, CC.skillSpecs().length,
+    'one class-skill box per skill on the sheet');
+  assert(fresh.includes('<option value="Fighter">Before Fighter 2</option>'), 'placement before an applied class');
+  assert(/no class features/.test(fresh) && /spell or power resistance/.test(fresh),
+    'the help text says what a custom class cannot do');
+  const edit = CC._html.classForm('edit', sheet[1], 'A', 3);
+  assert(edit.includes('Where it is') && edit.includes('value="__end__"'), 'an edit can stay put or move to the end');
+  assert(!edit.includes('Before Mystic Blade'), 'and is not offered a place before itself');
+  assert(/class="cc-hd"[^]*<option value="10" selected>/.test(edit), 'its Hit Die is selected');
+  assert(/value="Climb" checked/.test(edit), 'and its class skills ticked');
+  const spec = { label: 'varies (player-designated; one good, two poor)', good: 1, free: 6, fixed: ['Craft'], prose: [] };
+  const des = CC._html.designateForm({ className: 'Warrior (Generic Class)' }, spec, null);
+  assert(/value="Craft" checked disabled/.test(des), 'the skill the class gives is ticked and locked');
+  assertEq(options(des).filter(o => !/\bvalue="/.test(o)).length, 0, 'designation options have value= too');
+  assert(!/cc-name|cc-bab|cc-hd/.test(des), 'a designation asks only for saves and skills');
+});
+
+test('UA generic classes: the designation writer moves the saves (it was +0 to every save)', (db) => {
+  // UA: "At 1st level, the character designates which saves are good or poor"
+  // (unearthed_arcana_oef.txt L8700-8702). Their DB label "varies (player-
+  // designated; ...)" counts as nothing.
+  const varies = execAll(db, "SELECT name, source, json_extract(data, '$.fort_progression') AS f, " +
+    "json_extract(data, '$.ref_progression') AS r, json_extract(data, '$.will_progression') AS w " +
+    "FROM entry WHERE type IN ('class', 'prc') AND (json_extract(data, '$.fort_progression') LIKE 'varies%' " +
+    "OR json_extract(data, '$.ref_progression') LIKE 'varies%' OR json_extract(data, '$.will_progression') LIKE 'varies%')");
+  assertGE(varies.length, 3, 'the three UA generic classes');
+  // Class Features as it behaves: one row per (name, class), a second turned away
+  // with null; rows found in the DOM by their data-cust-key.
+  const rows = new Map();
+  let nextIdx = 0;
+  const CF = {
+    addCustomization: (m) => {
+      if ([...rows.values()].some(x => x.name === m.name && x.class === m.class)) return null;
+      const idx = String(nextIdx++);
+      rows.set(idx, m);
+      return idx;
+    },
+    getCustomizations: () => [...rows.values()],
+    removeCustomization: (idx) => { rows.delete(String(idx)); },
+  };
+  const doc = { getElementById: () => null, addEventListener() {}, readyState: 'complete',
+    querySelectorAll: (sel) => (/cf-customization/.test(sel)
+      ? [...rows].map(([idx, m]) => ({ dataset: { custIdx: idx, custKey: `${m.name}|${m.class}` } })) : []) };
+  let sheet = [];
+  const CP = { getState: () => sheet, getStateB: () => [], isGestalt: () => false };
+  const CC = loadCustomClass(db, { ClassFeatures: CF, ClassPicker: CP, document: doc });
+  const entryOf = (r, level) => ({ className: r.name, source: r.source, level,
+    prog: { bab: 'good', fort: r.f, ref: r.r, will: r.w } });
+  // DB-wide: every class that leaves its saves to the player has a designation path.
+  for (const r of varies) {
+    const spec = CC.designationSpec(entryOf(r, 1));
+    assert(spec && (spec.good === 1 || spec.good === 2), `${r.name}: good-save count read from its label`);
+    assert(spec.free > 0 && spec.fixed.includes('Craft'), `${r.name}: how many skills it chooses, plus Craft`);
+  }
+  const warrior = varies.find(r => r.name === 'Warrior (Generic Class)');
+  const expert = varies.find(r => r.name === 'Expert (Generic Class)');
+  const spec = CC.designationSpec(entryOf(warrior, 5));
+  assertEq(`${spec.good}/${spec.free}/${spec.fixed.join(',')}`, '1/6/Craft',
+    'Warrior: one good save; six skills, plus Craft (UA L8954-8956)');
+  assertEq(CC.designationSpec(entryOf(varies.find(r => r.name === 'Spellcaster (Generic Class)'), 1)).fixed.join('|'),
+    'Craft|Knowledge (all)|Profession', 'Spellcaster: plus Craft, Knowledge (all), and Profession (UA L8866-8867)');
+  sheet = [entryOf(warrior, 5), entryOf(expert, 3)];
+  const six = ['Bluff', 'Hide', 'Intimidate', 'Jump', 'Move Silently', 'Tumble'];
+  assert(!CC.designate('Warrior (Generic Class)', { saves: { fort: 'good', ref: 'good', will: 'poor' }, skills: six }).ok,
+    'a warrior has ONE good save');
+  assert(!CC.designate('Expert (Generic Class)', { saves: { fort: 'poor', ref: 'good', will: 'poor' }, skills: [] }).ok,
+    'an expert has TWO good saves');
+  assertEq(rows.size, 0, 'a refusal writes nothing');
+  // UA's own example designates seven for "six class skills, plus Craft" (L8722-8727
+  // against L8956): more than printed is saved, with a warning, never refused.
+  const kevin = ['Bluff', 'Hide', 'Intimidate', 'Jump', 'Move Silently', 'Profession', 'Tumble'];
+  const seven = CC.designate('Warrior (Generic Class)', { saves: { fort: 'poor', ref: 'good', will: 'poor' },
+    skills: kevin.concat(['Craft']) });
+  assert(seven.ok, `UA's worked example is accepted (${seven.error})`);
+  assert(/6/.test(seven.warning || '') && /7/.test(seven.warning || ''),
+    `with a warning that names both counts (${seven.warning})`);
+  assertEq(rows.size, 1, 'one designation row');
+  // Changing it replaces the earlier row. Class Features keeps one row per (name,
+  // class), so a second write without the removal was turned away and nothing changed.
+  const r = CC.designate('Warrior (Generic Class)', { saves: { fort: 'poor', ref: 'good', will: 'poor' },
+    skills: six.concat(['Craft']) });
+  assert(r.ok, `designated (${r.error})`);
+  assert(!r.warning, 'six chosen: no warning');
+  assertEq(rows.size, 1, 're-designated: still one row');
+  assertEq([...rows.values()][0].classSkillChanges.add.length, 7,
+    'and it is the new one (Craft and six, not Kevin\'s seven and Craft)');
+  const again = CC.designate('Warrior (Generic Class)', { saves: { fort: 'poor', ref: 'poor', will: 'good' },
+    skills: six });
+  assert(again.ok, `and once more (${again.error})`);
+  assertEq(JSON.stringify([...rows.values()].map(m => m.saveProgressions)),
+    '[{"fort":"poor","ref":"poor","will":"good"}]', 'the latest choice, alone');
+  // The write is checked: a row Class Features turns away is a failure, not a success.
+  const stuck = { addCustomization: () => null, getCustomizations: () => [], removeCustomization() {} };
+  const CC2 = loadCustomClass(db, { ClassFeatures: stuck, ClassPicker: CP });
+  assertEq(CC2.designate('Warrior (Generic Class)', { saves: { fort: 'poor', ref: 'good', will: 'poor' },
+    skills: six }).ok, false, 'a designation Class Features did not take is reported as failed');
+  // The rest reads the Ref designation.
+  rows.clear();
+  assert(CC.designate('Warrior (Generic Class)', { saves: { fort: 'poor', ref: 'good', will: 'poor' },
+    skills: six.concat(['Craft']) }).ok, 'designated Ref');
+  const meta = [...rows.values()][0];
+  assertEq(meta.kind, 'Designation', 'written as a Class Features customization');
+  assertEq(meta.class, 'Warrior (Generic Class)', 'for that class');
+  assertEq(JSON.stringify(meta.saveProgressions), '{"fort":"poor","ref":"good","will":"poor"}', 'its saves');
+  assertEq(meta.classSkillChanges.add.join('|'), 'Craft|' + six.join('|'), 'Craft, then the six chosen');
+  assert(/^Choose any six skills/.test(meta.classSkillChanges.remove[0]), 'the printed sentence goes');
+  // The numbers, through the real synthesis: Warrior 5, Ref good, is F1 / R4 / W1.
+  const M = loadGestaltMath(db);
+  const row = classRow(db, 'Warrior (Generic Class)', 'Unearthed Arcana', 5);
+  const key = (t) => `${t.bab}/${t.fort}/${t.ref}/${t.will}`;
+  const prev = globalThis.ClassFeatures;
+  try {
+    globalThis.ClassFeatures = { getCustomizations: () => [] };
+    assertEq(key(M.aggregateTotals([row])), '5/0/0/0', 'undesignated: +0 to every save (the bug)');
+    globalThis.ClassFeatures = { getCustomizations: () => [meta] };
+    assertEq(key(M.aggregateTotals([row])), '5/1/4/1', 'designated Ref: F1 / R4 / W1');
+  } finally {
+    if (prev === undefined) delete globalThis.ClassFeatures; else globalThis.ClassFeatures = prev;
+  }
+  assert(!CC.isDesignatable({ className: 'Fighter', prog: { fort: 'good', ref: 'poor', will: 'poor' } }),
+    'a printed progression has nothing to designate');
+});
+
 (async function main() {
   let db;
   try {

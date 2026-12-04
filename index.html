@@ -374,7 +374,11 @@
                 <input type="number" id="class-lookup-level" min="1" max="40" value="1">
               </div>
               <button type="button" id="class-lookup-apply" class="btn-add btn-add-inline">Apply to Sheet</button>
+              <!-- custom-class.js: a class the DB doesn't have yet (report rmx5fwu09-3v9z). -->
+              <button type="button" id="class-custom-add" class="btn-add btn-add-inline"
+                      title="A class the database doesn't have yet: its base attack, saves, Hit Die and class skills, on the side Apply to names">+ Custom class</button>
             </div>
+            <div id="custom-class-form-host" hidden></div>
             <div id="class-info" class="race-info" style="display: none;"></div>
           </details>
 
@@ -1205,6 +1209,9 @@
       'race-picker.js', 'deity-picker.js',
       'template-picker.js', 'trait-picker.js', 'class-spell-additions.js',
       'class-variants.js', 'class-picker.js', 'metamagic-catalog.js',
+      // custom-class.js — the custom-class form and its name guard, and the UA
+      // generic classes' designation. ClassPicker is the model; after it.
+      'custom-class.js',
       'spell-picker.js', 'feat-picker.js', 'item-picker.js',
       'domain-picker.js', 'mantle-picker.js', 'maneuver-picker.js', 'power-picker.js',
       'mystery-picker.js', 'soulmeld-picker.js', 'vestige-picker.js',

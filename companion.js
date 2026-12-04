@@ -667,6 +667,9 @@ const Companion = (function () {
       const className = p.className;
       const classLevel = p.level;
       if (!className || !classLevel) continue;
+      // A custom class (custom-class.js) grants no companion, even if the DB has
+      // since gained a class of its name.
+      if (p.custom) continue;
       // Pull the class's features and look at each one's `companion`
       // block. A feature's role determines how this class contributes.
       const row = DB.queryOne(
