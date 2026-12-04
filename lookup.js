@@ -3605,13 +3605,26 @@
   // belonged.
   function formatBonuses(list) {
     const rows = (Array.isArray(list) ? list : []).filter(b => b && typeof b === 'object');
+    // An attack / damage row's scope lives in `applies_to` (DB canon, round 7
+    // T5: a printed "melee" moved out of `target`, which is then null). Words
+    // for canonical_fields.BONUS_APPLIES_TO.
+    const SCOPE_WORDS = { melee: 'melee', ranged: 'ranged', natural: 'natural weapons', bite: 'bite',
+      manufactured: 'manufactured weapons', unarmed: 'unarmed strikes', one_weapon: 'one weapon' };
+    const labelOf = (b) => {
+      const ty = String(b.bonus_type || '').toLowerCase();
+      if ((ty === 'attack' || ty === 'damage') && b.applies_to && b.applies_to !== 'all'
+          && (b.target == null || String(b.target).trim() === '' || /^all$/i.test(String(b.target)))) {
+        return SCOPE_WORDS[b.applies_to] || String(b.applies_to).replace(/_/g, ' ');
+      }
+      return b.target;
+    };
     const groups = [];
     for (const b of rows) {
       const key = JSON.stringify([b.amount ?? null, b.bonus_category || '', b.bonus_type || '',
-        b.condition || '', b.scaling || null]);
+        b.condition || '', b.scaling || null, b.applies_to || null]);
       const last = groups[groups.length - 1];
-      if (last && last.key === key) last.targets.push(b.target);
-      else groups.push({ key, b, targets: [b.target] });
+      if (last && last.key === key) last.targets.push(labelOf(b));
+      else groups.push({ key, b, targets: [labelOf(b)] });
     }
     const listOf = (ts) => {
       const t = ts.filter(x => x != null && String(x).trim() !== '').map(String);

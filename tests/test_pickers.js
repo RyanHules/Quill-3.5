@@ -13391,6 +13391,37 @@ test('resistance parser reads "class levels" (plural) and every race SR still pa
   assert(vals.size >= 6, `distinct race SR strings: ${vals.size}`);
 });
 
+test('round 7 DB contract: applies_to labels, NOCASE race index, per_level class key (r7-db T2/T5)', (db) => {
+  // formatBonuses words a scoped attack / damage row from applies_to (T5 moved
+  // the printed scope out of `target`).
+  const lk = readSource('lookup.js');
+  const start = lk.indexOf('function formatBonuses(list)');
+  const fb = new Function(`${lk.slice(start, lk.indexOf('\n  function renderRaceExtra', start))}; return formatBonuses;`)();
+  assertEq(fb([{ bonus_type: 'attack', target: null, applies_to: 'melee', amount: 1, bonus_category: 'morale' }])[0],
+    '+1 morale bonus on attack rolls (melee)', 'a melee-scoped attack row says so');
+  assertEq(fb([{ bonus_type: 'damage', target: null, applies_to: 'all', amount: 2, bonus_category: 'luck' }])[0],
+    '+2 luck bonus on damage rolls', 'applies_to all adds nothing');
+  assert(/\(b\.target \|\| b\.applies_to\)/.test(readSource('creature-race-picker.js')), 'the dormant creature-race path keeps scoped rows');
+  assert(/sc\.class && typeof ClassPicker !== 'undefined'/.test(readSource('buff-rules.js')),
+    'a per_level row with a class key scales with that class level');
+  // The race index: lift populate()'s query and its lower-cased first-wins rule.
+  const rp = readSource('race-picker.js');
+  const pop = rp.slice(rp.indexOf('function populate()'));
+  const call = pop.slice(pop.indexOf('DB.query(') + 'DB.query('.length, pop.indexOf(');'));
+  const sql = new Function(`return (${call.split('\n').map(l => l.replace(/^\s*\/\/.*$/, '')).join('\n')});`)();
+  const res = db.exec(sql)[0];
+  const ci = (c) => res.columns.indexOf(c);
+  const first = new Map();
+  const has35 = new Set();
+  for (const v of res.values) {
+    const k = String(v[ci('name')]).toLowerCase();
+    if (!first.has(k)) first.set(k, v[ci('version')]);
+    if (v[ci('version')] === '3.5') has35.add(k);
+  }
+  const bad = [...first].filter(([k, ver]) => ver !== '3.5' && has35.has(k)).map(([k]) => k);
+  assertEq(bad.join(', '), '', 'no race name resolves to a 3.0 printing while a 3.5 one exists (thri-kreen did)');
+});
+
 test('round 7 review: power index, filing, PP formatter, race lock, Move-to keys, autoscroll', (db) => {
   const pp = readSource('power-picker.js');
   const idx = extractFunctionBody(pp, 'rebuildIndex') || '';

@@ -380,8 +380,11 @@
       .concat(ac.special_attacks || [])
       .concat(ac.special_qualities || []);
     const bonusSummary = (ac.bonuses || [])
-      .filter(b => b && b.target && b.amount != null)
-      .map(b => `${b.amount >= 0 ? '+' : ''}${b.amount} ${b.target}` +
+      // `target || applies_to`: a scoped attack / damage row's target is null
+      // since the DB moved its scope to applies_to (round 7 T5). Dormant path
+      // today (no creature carries as_character), kept from regressing.
+      .filter(b => b && (b.target || b.applies_to) && b.amount != null)
+      .map(b => `${b.amount >= 0 ? '+' : ''}${b.amount} ${b.target || b.applies_to}` +
         (b.condition ? ` (${b.condition})` : ''));
     if (bonusSummary.length) {
       specials.push(`Racial skill bonuses: ${bonusSummary.join(', ')}`);

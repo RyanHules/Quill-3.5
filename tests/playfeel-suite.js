@@ -9457,9 +9457,12 @@
     expectIncludes(info, 'Neh-Thalggu (Brain Collector) creature ability', 'RQ72: the bracket\'s creature answers');
     expectIncludes(info, 'Once every 1d4 rounds', 'RQ72: with its own Extract Brains text');
     expect(/Mind Flayer/.test(info), false, 'RQ72: and nothing of the Mind Flayer\'s Extract');
-    // An npc owner resolves too (the picker offers 2,688 npc abilities).
-    Feats.addSpecialAbility('[Neanderthal Barbarian 1] Rage (Ex)');
-    expectIncludes(await rq6Info(rq6Row('[Neanderthal')), 'npc ability', 'RQ72: an npc\'s ability, not "class not found"');
+    // An npc owner resolves too (the picker offers 2,688 npc abilities). Round 7:
+    // the owner used to be 'Neanderthal Barbarian 1', which a later DB retype
+    // made a creature (it still resolves, as "creature ability"), so the spec
+    // stopped testing an npc; 'Neanderthal Hunter' is an npc today.
+    Feats.addSpecialAbility('[Neanderthal Hunter] Climate Tolerant');
+    expectIncludes(await rq6Info(rq6Row('[Neanderthal Hunter')), 'npc ability', 'RQ72: an npc\'s ability, not "class not found"');
     // An exact name beats a longer one containing it.
     Feats.addSpecialAbility('[Alabaster Aerial] Deflection (Ex)');
     const defl = await rq6Info(rq6Row('[Alabaster'));

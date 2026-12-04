@@ -108,7 +108,11 @@ const BuffRules = (function () {
   // still carries (CLAUDE.md: coerce in the DB, a fallback here is fine).
   function foldScaling(row, cl) {
     const sc = row && row.scaling;
-    const lvl = toNum(cl);
+    // A per_level row with a `class` key scales with THAT class's level, not
+    // the caster level (DB round 7 T5 deviation: Knight of Tyr's Holy
+    // Judgment, "add your paladin level").
+    const lvl = (sc && sc.kind === 'per_level' && sc.class && typeof ClassPicker !== 'undefined'
+      && ClassPicker.getClassLevel) ? toNum(ClassPicker.getClassLevel(sc.class)) : toNum(cl);
     if (!sc || typeof sc !== 'object') {
       const a = toNum(row && row.amount);
       return a == null ? { unresolved: 'its amount is not a fixed number' } : { amount: a };
