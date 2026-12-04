@@ -329,7 +329,9 @@
       nameIn.placeholder = (k === 'trick' && catSel.value)
         ? `${n} ${catSel.value} skill trick${n === 1 ? '' : 's'}`
         : (k === 'trick' ? spec.placeholder : `${spec.placeholder} (${n} names)`);
-      if (results) results.render(names, { typedFilter: nameIn.value.trim() });
+      // The header names what this Kind lists (report rmx4cy3rx-i6du: it read
+      // "skill tricks" for creature abilities and class features too).
+      if (results) results.render(names, { typedFilter: nameIn.value.trim(), itemNoun: spec.noun });
     }
 
     // The Printing list for the typed name: one option per creature / class

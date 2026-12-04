@@ -276,11 +276,16 @@
       // Show the live count whenever ANY filter (grade / sub / tag) is active,
       // so tag-only filtering surfaces its count too (matches the other pickers).
       const filtering = parts.length || (tags && tags.hasFilter());
+      // A Dragonfire Adept's breath effects are their own class feature, not
+      // invocations (Dragon Magic: "breath effects and invocations", Table
+      // 2-2), so the Breath Effect grade names them as such.
+      const breath = g === 'Breath Effect';
+      const noun = breath ? 'breath effect' : 'invocation';
+      const label = breath ? (s ? s + ' ' : '') : (parts.length ? parts.join(' + ') + ' ' : '');
       invoIn.placeholder = filtering
-        ? `${n} ${parts.length ? parts.join(' + ') + ' ' : ''}` +
-          `invocation${n === 1 ? '' : 's'}`
+        ? `${n} ${label}${noun}${n === 1 ? '' : 's'}`
         : 'e.g. Eldritch Spear';
-      if (results) results.render(names, { typedFilter: invoIn.value.trim() });
+      if (results) results.render(names, { typedFilter: invoIn.value.trim(), itemNoun: noun });
       if (tags) tags.refreshCounts(preTagIds);
     }
 

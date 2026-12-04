@@ -126,8 +126,8 @@
     const className = opts.className || 'picker-results';
     const chipClass = opts.chipClassName || 'picker-result-chip';
     const cap       = opts.cap        || DEFAULT_CAP;
-    const noun      = opts.itemNoun   || 'match';
-    const nounPlural = opts.pluralNoun || pluralize(noun);
+    const baseNoun   = opts.itemNoun   || 'match';
+    const baseNounPlural = opts.pluralNoun || pluralize(baseNoun);
     const collapsible = !!opts.collapsible;
     const collapsedByDefault = !!opts.collapsedByDefault;
 
@@ -196,8 +196,16 @@
     // Render `names` as chips. opts2.typedFilter, when truthy, applies
     // a case-insensitive substring filter to the names (so chips
     // narrow as the user types in the picker's name input).
+    // opts2.itemNoun / opts2.pluralNoun override the attach-time noun for
+    // this render (report rmx4cy3rx-i6du): one wall can switch what it
+    // lists (the special-ability picker's Kind select, the Dragonfire
+    // Adept's Breath Effect grade), and the header has to follow it. A
+    // per-render singular pluralizes itself, never the attach-time plural.
     function render(names, opts2, keepExpanded) {
       opts2 = opts2 || {};
+      const noun = opts2.itemNoun || baseNoun;
+      const nounPlural = opts2.pluralNoun
+        || (opts2.itemNoun ? pluralize(opts2.itemNoun) : baseNounPlural);
       // A fresh render means a fresh filter — collapse back to the cap
       // unless this call IS the show-all button replaying itself.
       if (!keepExpanded) expanded = false;

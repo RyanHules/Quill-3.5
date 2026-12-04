@@ -9647,6 +9647,23 @@
     await newCharacter();
   });
 
+  // ---- Report queue round 7 (2026-12-03), sheet half ----
+
+  regression('RQ79: the special-ability picker names what each Kind lists', async () => {
+    // Report rmx4cy3rx-i6du: the header said "skill tricks" for every Kind.
+    await newCharacter();
+    $('.tab[data-tab="tab-feats"]').click();
+    const kind = $('#sap-lookup-kind');
+    const header = () => ($('.special-ability-picker .picker-results') || {}).textContent || '';
+    for (const [k, want] of [['creature', /creature abilit/], ['feature', /class feature/], ['trick', /skill trick/]]) {
+      kind.value = k;
+      kind.dispatchEvent(new Event('change', { bubbles: true }));
+      await wait(150);
+      expect(want.test(header()), true, `RQ79: Kind ${k}: header "${header().slice(0, 60)}"`);
+      if (k !== 'trick') expect(/skill trick/.test(header()), false, `RQ79: Kind ${k} never says skill trick`);
+    }
+  });
+
   regression('RQ76: the lookup\'s Sheet mode finds a field on any tab and jumps to it', async () => {
     // Report rmx3rg49v-ixoo; Ryan's ruling: any field, labels too, jump to it.
     const savedMode = localStorage.getItem('dnd35-lookup-mode');

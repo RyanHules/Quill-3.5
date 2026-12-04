@@ -93,8 +93,14 @@ const _INNATE = (function () {
   // that moves a run of leading qualifiers to the end. Same idea as the
   // lookup's xrefNameVariants, extended to multi-word runs ("psionic greater
   // teleport" → "teleport, psionic greater").
+  // Every trailing qualifier the DB's power names carry ("Precognition,
+  // Defensive"), so a name printed the other way round ("defensive
+  // precognition", XPH's phrenic manticore) resolves. Measured over the DB's
+  // power names 2026-12-04; round 7 added defensive / offensive / true /
+  // forced / specified / thieving / implanted.
   const POWER_QUALIFIERS = new Set(["greater", "lesser", "mass", "psionic",
-    "improved", "superior", "personal", "hostile"]);
+    "improved", "superior", "personal", "hostile",
+    "defensive", "offensive", "true", "forced", "specified", "thieving", "implanted"]);
   function powerNameVariants(raw) {
     const n = String(raw || "").replace(/\*/g, "").trim().toLowerCase();
     const bare = n.replace(/\s*\([^)]*\)\s*$/, "").trim();

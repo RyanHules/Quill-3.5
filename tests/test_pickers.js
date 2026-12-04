@@ -12610,8 +12610,17 @@ test('psilike: the tab resolves the powers the DB names, as printed', (db) => {
   // Each is a name as PRINTED: "concussion" (XPH githzerai; the power is
   // Concussion Blast), "farhand" (SoS hashalaq), and two SoS forms with no
   // DB entry. The tab leaves their DC for the player.
-  assertEq([...unresolved].sort().join(', '),
-    'concussion, farhand, focused mind seed, psionic rage');
+  // Round 7 (DB 2026-12-04) adds 195 psi_likes rows; of their names only
+  // "psychic thrust" (XPH neothelid, L26673, printed beside a separate "mind
+  // thrust") names no power. "defensive precognition" resolves via the
+  // qualifier inversion. Written to hold on the blob before and after that
+  // deploy: the printed set, and nothing outside it.
+  const PRINTED_ONLY = ['concussion', 'farhand', 'focused mind seed', 'psionic rage', 'psychic thrust'];
+  const extra = [...unresolved].filter(x => !PRINTED_ONLY.includes(x));
+  assertEq(extra.sort().join(', '), '', 'every unresolved psi-like name is a known printed-only name');
+  for (const x of PRINTED_ONLY.slice(0, 4)) assert(unresolved.has(x), `${x} stays unresolved (printed form)`);
+  assertEq(I.resolvePower('defensive precognition') && I.resolvePower('defensive precognition').name,
+    'Precognition, Defensive', 'a printed "defensive X" resolves to "X, Defensive"');
 });
 
 test('lookup: psi_likes show as a Psi-likes row, never as a raw dump', (db) => {
@@ -13126,6 +13135,41 @@ test('gestalt: the same class on both sides at the same level warns; a split doe
   assertEq(G([c('Ogre (racial HD)', 2, { racialHD: true })],
              [c('Ogre (racial HD)', 2, { racialHD: true })]).length, 0,
     'racial Hit Dice rows are not classes');
+});
+
+// ---- tests: report queue round 7 (2026-12-03, sheet half) ------------------
+
+// Evaluate picker-results.js against a stub window and render into a stub
+// mount, so the header text can be read without a browser.
+function loadPickerResults() {
+  const src = readSource('picker-results.js');
+  const win = {};
+  new Function('window', 'document', src)(win, {});
+  const mount = { style: {}, innerHTML: '', addEventListener() {}, querySelector() { return null; } };
+  return { PR: win.PickerResults, mount };
+}
+
+test('picker-results: a per-render itemNoun names the header (rmx4cy3rx)', () => {
+  const { PR, mount } = loadPickerResults();
+  const r = PR.attach({}, { mount, itemNoun: 'skill trick', onPick() {} });
+  r.render(['A', 'B'], { itemNoun: 'creature ability' });
+  assert(/2 creature abilities/.test(mount.innerHTML), `header was: ${mount.innerHTML.slice(0, 120)}`);
+  assert(!/skill trick/.test(mount.innerHTML), 'the attach-time noun must not leak into a per-render header');
+  r.render(['A'], { itemNoun: 'class feature' });
+  assert(/1 class feature\b/.test(mount.innerHTML), 'singular follows the per-render noun');
+  r.render(['A', 'B']);
+  assert(/2 skill tricks/.test(mount.innerHTML), 'with no per-render noun the attach-time noun stays');
+  r.render(['Alpha', 'Beta'], { itemNoun: 'class feature', typedFilter: 'zzz' });
+  assert(/2 class features from filter/.test(mount.innerHTML), 'the zero-match line follows it too');
+});
+
+test('picker-results: the special-ability and invocation walls pass their noun (rmx4cy3rx)', () => {
+  assert(/results\.render\(names,\s*\{[^}]*itemNoun:\s*spec\.noun/.test(readSource('special-ability-picker.js')),
+    'special-ability-picker must pass KINDS[kind].noun to render');
+  const inv = readSource('invocation-picker.js');
+  assert(/results\.render\(names,\s*\{[^}]*itemNoun:\s*noun/.test(inv), 'invocation-picker must pass its grade-aware noun');
+  assert(/g === 'Breath Effect'/.test(inv) && /'breath effect'/.test(inv),
+    'a Breath Effect grade is named "breath effect", not "invocation" (Dragon Magic Table 2-2)');
 });
 
 // ---- tests: colour themes (report rmwsarr50-8hoh) --------------------------
