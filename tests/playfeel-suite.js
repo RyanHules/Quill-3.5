@@ -9732,6 +9732,52 @@
     await newCharacter();
   });
 
+  regression('RQ83: "Move to…" in a row\'s ⓘ sends it to a section or the top / bottom', async () => {
+    // Report rmx4de6z5-gk30. The panel closes and a toast says where it went.
+    await newCharacter();
+    $('.tab[data-tab="tab-feats"]').click();
+    appLoad({ specialAbilities: ['Alpha', 'Bravo', 'Charlie', 'Delta'],
+      specialAbilitySections: [{ name: 'COMBAT', at: 1 }, { name: 'UTILITY', at: 3 }] });
+    await wait(200);
+    const list = () => [...$('#special-abilities-container').children].map(el =>
+      el.classList.contains('list-section') ? `#${el.querySelector('.list-section-name').value}`
+        : (el.querySelector('.special-ability-entry') || {}).value);
+    expect(list().join('|'), 'Alpha|#COMBAT|Bravo|Charlie|#UTILITY|Delta', 'RQ83: the layout loads');
+    const rowOf = (t) => [...$$('#special-abilities-container .feat-row')]
+      .find(r => (r.querySelector('.special-ability-entry') || {}).value === t);
+    const moveTo = async (t, label) => {
+      const r = rowOf(t);
+      r.querySelector('.btn-feat-info').click();
+      await wait(60);
+      const sel = r.querySelector('.feat-rules .row-move');
+      expect(!!sel, true, `RQ83: ${t}'s ⓘ has the control`);
+      sel.dispatchEvent(new Event('focus'));
+      const opt = [...sel.options].find(o => o.textContent === label);
+      expect(!!opt, true, `RQ83: option "${label}" is offered`);
+      sel.value = opt.value;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      await wait(60);
+      expect(!!r.querySelector('.feat-rules'), false, 'RQ83: the panel closes after the move');
+    };
+    await moveTo('Alpha', 'UTILITY');
+    expect(list().join('|'), '#COMBAT|Bravo|Charlie|#UTILITY|Delta|Alpha', 'RQ83: to the end of UTILITY');
+    expectIncludes($('#notification').textContent, 'Moved to UTILITY', 'RQ83: and says so');
+    await moveTo('Delta', 'Top of list');
+    expect(list()[0], 'Delta', 'RQ83: Top of list');
+    await moveTo('Bravo', 'Bottom of list');
+    expect(list().slice(-1)[0], 'Bravo', 'RQ83: Bottom of list');
+    const blob = appCollect();
+    expect(JSON.stringify(blob.specialAbilitySections),
+      JSON.stringify([{ name: 'COMBAT', at: 1 }, { name: 'UTILITY', at: 2 }]), 'RQ83: the sections save where they now are');
+    Feats.addFeat('Track', { sourceLabel: 'Ranger 1', mark: { 'data-from-class-feat': '1' } });
+    await wait(60);
+    const derived = $$('#feats-container .feat-row').find(r => r.dataset.fromClassFeat === '1');
+    derived.querySelector('.btn-feat-info').click();
+    await wait(60);
+    expect(!!derived.querySelector('.row-move'), false, 'RQ83: a derived row (rebuilt on load) gets none');
+    await newCharacter();
+  });
+
   regression('RQ76: the lookup\'s Sheet mode finds a field on any tab and jumps to it', async () => {
     // Report rmx3rg49v-ixoo; Ryan's ruling: any field, labels too, jump to it.
     const savedMode = localStorage.getItem('dnd35-lookup-mode');

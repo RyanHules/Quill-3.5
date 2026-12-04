@@ -13296,6 +13296,21 @@ test('power-picker: + Known files at the panel\'s own class level (rmx5yirhw)', 
     'class-picker derives and exports the panel class');
 });
 
+test('feats: "Move to…" lives in both ⓘ panels, never on derived rows or the companion (rmx4de6z5)', () => {
+  const src = readSource('feats.js');
+  const body = (name) => extractFunctionBody(src, name) || '';
+  assert(/appendMoveControl\(panel, row, collapseFeatRules\)/.test(body('toggleFeatRules')), 'feat ⓘ has it');
+  assert(/appendMoveControl\(panel, row, collapseAbilityRules\)/.test(body('toggleAbilityRules')), 'special-ability ⓘ has it');
+  const fn = body('appendMoveControl');
+  assert(/isDerivedRow\(row\)/.test(fn), 'derived rows (rebuilt on load) get no control');
+  assert(/SECTION_KEYS\[container\.id\]/.test(fn), 'only the two section-bearing lists (not companion panels)');
+  assert(!/appendMoveControl/.test(body('renderFeatRules')), 'renderFeatRules (shared with the companion) stays clean');
+  assert(/addEventListener\("focus", fill\)/.test(fn), 'options are re-listed when opened, so a stale panel cannot misfile');
+  assert(/headers\[i \+ 1\] \|\| null/.test(fn), "a section move lands at that section's end");
+  const tf = body('toggleFeatRules');
+  assert(tf.indexOf('ErrataBadge.attach') < tf.indexOf('appendMoveControl'), 'the bar goes in after the errata badge');
+});
+
 // ---- tests: colour themes (report rmwsarr50-8hoh) --------------------------
 
 // Evaluate theme.js against a stub <html> + localStorage. `stored` seeds the

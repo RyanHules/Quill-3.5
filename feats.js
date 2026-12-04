@@ -304,6 +304,9 @@ const Feats = (function () {
         ErrataBadge.attach(panel, rendered.entryId);
       }
     }
+    // After the errata badge, which splices itself in after the panel's first
+    // <b>: the move bar has none, so it can't capture the badge.
+    appendMoveControl(panel, row, collapseFeatRules);
     row.appendChild(panel);
     btn.setAttribute("aria-expanded", "true");
     btn.classList.add("active");
@@ -808,6 +811,85 @@ const Feats = (function () {
     return row.dataset.fromSoulmeld === "1" || row.dataset.fromClassFeat === "1"
       || row.dataset.fromBloodline === "1";
   }
+
+  // ---- "Move to…" in a row's ⓘ (report rmx4de6z5-gk30) ----------------------
+  //
+  // Sends an existing row to a section's end or to the top / bottom of its
+  // list, without dragging it through a long list. It lives in the ⓘ panel, so
+  // it collapses with it. Sections are named by POSITION, resolved when the
+  // choice is made and re-listed every time the select is opened, so two
+  // sections with one name, an unnamed one, or one added / dragged / renamed
+  // while the panel is open all work. After the move the panel closes and a
+  // toast says where the row went: the player stays where they were sorting.
+  // Derived rows (rebuilt on load, so a place they can't keep) get no control.
+  function appendMoveControl(panel, row, collapse) {
+    if (!panel || !row || isDerivedRow(row)) return;
+    const container = row.parentNode;
+    if (!container || !SECTION_KEYS[container.id]) return;
+    const bar = document.createElement("div");
+    bar.className = "row-move-bar";
+    const sel = document.createElement("select");
+    sel.className = "row-move";
+    sel.setAttribute("aria-label", "Move this row");
+    const fill = () => {
+      sel.textContent = "";
+      const add = (value, text) => {
+        const o = document.createElement("option");
+        o.value = value;
+        o.textContent = text;
+        sel.appendChild(o);
+      };
+      add("", "Move to…");
+      add("top", "Top of list");
+      [...container.children].filter(isSectionHeader).forEach((h, i) =>
+        add("s" + i, sectionNameOf(h) || `(unnamed section ${i + 1})`));
+      add("bottom", "Bottom of list");
+      sel.value = "";
+    };
+    fill();
+    // A pointer choice moves at once. From the keyboard, Arrow / type-ahead on a
+    // closed select fires `change` with every step in Chromium (round 7
+    // review: Down sent the row to the top), so keys only choose and Enter
+    // moves.
+    let viaKeys = false;
+    sel.addEventListener("focus", fill);
+    sel.addEventListener("mousedown", () => { viaKeys = false; fill(); });
+    sel.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); viaKeys = false; commit(); return; }
+      if (e.key !== "Tab") viaKeys = true;
+    });
+    sel.addEventListener("change", () => { if (!viaKeys) commit(); });
+    const commit = () => {
+      const v = sel.value;
+      if (!v) return;
+      const headers = [...container.children].filter(isSectionHeader);
+      let where = "";
+      if (v === "top") {
+        if (container.firstElementChild !== row) container.insertBefore(row, container.firstElementChild);
+        where = "the top of the list";
+      } else if (v === "bottom") {
+        container.appendChild(row);
+        where = "the bottom of the list";
+      } else {
+        const i = parseInt(v.slice(1), 10);
+        const h = headers[i];
+        if (!h) { fill(); return; }
+        // The end of that section: in front of the next header, or the end.
+        container.insertBefore(row, headers[i + 1] || null);
+        where = sectionNameOf(h) || `unnamed section ${i + 1}`;
+      }
+      document.dispatchEvent(new CustomEvent("feats-reordered", { detail: { list: container.id } }));
+      collapse(row);
+      // The panel is gone with the select in it: focus stays on the row.
+      row.querySelector(".btn-feat-info")?.focus({ preventScroll: true });
+      if (window.App && typeof App.showNotification === "function") App.showNotification(`Moved to ${where}`);
+    };
+    const label = document.createElement("label");
+    label.className = "row-move-label";
+    label.append(sel);
+    bar.append(label);
+    panel.insertBefore(bar, panel.firstChild);
+  }
   function wireReorder(container) {
     if (!container || container.dataset.reorderWired) return;
     container.dataset.reorderWired = "1";
@@ -944,6 +1026,7 @@ const Feats = (function () {
       }
       appendAbilityDesc(panel, row, ta, resolved);
     }
+    appendMoveControl(panel, row, collapseAbilityRules);
     row.appendChild(panel);
     btn.setAttribute("aria-expanded", "true");
     btn.classList.add("active");

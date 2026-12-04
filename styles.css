@@ -1736,6 +1736,17 @@ input.atk-bonus-auto { background: var(--calc-bg); color: var(--calc-text); font
 }
 .class-level-row .field { margin-bottom: 0; }
 
+/* "Move to…" at the top of a feat / special-ability ⓘ (report rmx4de6z5-gk30). */
+.feat-rules .row-move-bar {
+  display: flex;
+  justify-content: flex-end;
+  margin: -0.1rem 0 0.35rem;
+}
+.feat-rules .row-move-bar select.row-move {
+  font-size: 0.85em;
+  padding: 0.1rem 0.3rem;
+  max-width: 16rem;
+}
 .feat-rules {
   flex: 1 1 100%;
   margin-top: 0.4rem;
