@@ -63,6 +63,11 @@
   // one means the name is shared by DIFFERENT creatures, which the dedupe
   // must not collapse. Filled by buildIndex; see creatureVariant.
   let creatureVariants = new Map();
+  // Books that are ADVENTURES: a web product whose rules key encounters (a rule
+  // with an encounter_level). Their section rules ("Adventure Background",
+  // "Concluding the Adventure", "Preparation") are each book's own text, so
+  // dedupeKeyOf keeps them apart. Filled by buildIndex from the DB.
+  let adventureSources = new Set();
   // Dedupe key (dedupeKeyOf) → every index entry under it, and entry id → its
   // index entry. The results list shows ONE row per key; the detail panel's
   // "Same name in other books" row offers the rest. Filled by buildIndex.
@@ -4803,6 +4808,10 @@
       }
       if (b.name) bookDateMap.set(b.name, b.publication_date || '');
     }
+    adventureSources = new Set(DB.query(
+      "SELECT DISTINCT e.source AS source FROM entry e JOIN book b ON b.name = e.source " +
+      "WHERE e.type = 'rule' AND b.book_type = 'web' " +
+      "AND json_extract(e.data, '$.encounter_level') IS NOT NULL").map(r => r.source));
     typeCounts.clear();
     tagCounts.clear();
     entries = rows.map(r => {
@@ -5177,6 +5186,15 @@
     // Spell (Eberron Campaign Setting / Monster Manual III, which differ on whose
     // caster level a multi-spell living spell uses).
     if (e.type === 'template') return k + '\u0000' + (e.source || '');
+    // An adventure's section rules never collapse across books either (Ryan,
+    // 2026-12-04: "yeah, they should definitely stay separate"): The Flow of Fresh
+    // Brains' and Vanrakdoom's "Adventure Background" are two adventures, and the
+    // newer one hid the other. "Adventure" is read from the data (adventureSources),
+    // not from a list of headings; a true reprint (the epic progressions in both the
+    // 3.5 Accessory Update and Epic Insights, neither an adventure) still collapses.
+    // Measured 2026-12-04: ten rule groups split, every one an adventure section or
+    // an adventure's own intro sharing a heading with another book's rule.
+    if (e.type === 'rule' && adventureSources.has(e.source)) return k + '\u0000' + e.source;
     const vs = creatureVariants.get(k);
     if (!vs || vs.size < 2) return k;
     const v = creatureVariant(e);

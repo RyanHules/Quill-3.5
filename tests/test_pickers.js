@@ -2163,6 +2163,49 @@ test('templates: same-name templates from different books stay apart (lookup + p
   assert(t && t.source === 'Planar Handbook', `a source-less "Axiomatic" resolved to ${t && t.source}`);
 });
 
+// An adventure's section rules from different books must not hide each other (Ryan,
+// 2026-12-04: "yeah, they should definitely stay separate"). The Flow of Fresh Brains and
+// Vanrakdoom each print an "Adventure Background", and the lookup folded both into the newer.
+// "Adventure" is DERIVED, as lookup.js derives it: a web book whose rules key encounters (a
+// rule with an encounter_level). The groups are derived too. Anchors keep it from passing
+// on nothing: an FFB / Vanrakdoom heading pair must exist, Dungeonscape's different
+// "Adventure Hooks" (a splat rule) keeps its own row, and a true reprint between two
+// non-adventure web books (the 3.5 Accessory Update's and Epic Insights' "Epic Duelist")
+// stays ONE row.
+function adventureSourcesOf(db) {
+  return new Set(execAll(db, "SELECT DISTINCT e.source AS source FROM entry e "
+    + "JOIN book b ON b.name = e.source WHERE e.type = 'rule' AND b.book_type = 'web' "
+    + "AND json_extract(e.data, '$.encounter_level') IS NOT NULL").map(r => r.source));
+}
+
+test('lookup: an adventure\'s section rules from different books stay apart', (db) => {
+  const adv = adventureSourcesOf(db);
+  assert(adv.has('The Flow of Fresh Brains') && adv.has('Curse of the Rusty Walrus'),
+    `anchor: the adventures derived are [${[...adv].join(' | ')}]`);
+  const groups = new Map();
+  for (const r of execAll(db, "SELECT name, version, source FROM entry WHERE type = 'rule'")) {
+    const k = (r.version || '') + '\u0000' + r.name.toLowerCase();
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(r);
+  }
+  const split = [...groups.values()].filter(rs => new Set(rs.map(r => r.source)).size > 1
+    && rs.some(r => adv.has(r.source)));
+  assert(split.some(rs => rs[0].name.toLowerCase() === 'beginning the adventure'),
+    'anchor: no "Beginning the Adventure" printed by two books');
+  const L = loadLookupReqRenderer(db);
+  const shown = (name, version) => L.rankResults(name).filter(e => e.type === 'rule'
+    && (e.version || '') === (version || '') && e.name.toLowerCase() === name.toLowerCase());
+  for (const rs of split) {
+    // one row per adventure book, plus one for every other book's printing together
+    const want = new Set(rs.map(r => adv.has(r.source) ? r.source : '')).size;
+    const got = shown(rs[0].name, rs[0].version);
+    assertEq(got.length, want, `lookup "${rs[0].name}" (${rs[0].version}): rows `
+      + `[${got.map(e => e.source).join(' | ')}] for printings [${rs.map(r => r.source).join(' | ')}]`);
+  }
+  const reprint = shown('Epic Duelist', '3.5');
+  assertEq(reprint.length, 1, `a true reprint must stay one row [${reprint.map(e => e.source).join(' | ')}]`);
+});
+
 test('template-picker: re-applying Alhoon gives Kell the lich, with provenance', async (db) => {
   // Kell (saves/active/kell.json): Mind Flayer monster class (appliedNA 3),
   // #ac-natural 7 because 4 more STACK (Ryan, 2026-11-04). The DB fills
@@ -12799,6 +12842,8 @@ test('lookup: every collapsed printing is reachable from the ones shown', (db) =
     // Templates never collapse across books (lookup.js dedupeKeyOf; Ryan, 2026-12-03): each
     // book's printing is its own results row, so it has no other printings to reach.
     if (r.type === 'template') k += '\u0000' + r.source;
+    // Nor do an adventure's section rules (lookup.js dedupeKeyOf; Ryan, 2026-12-04).
+    if (r.type === 'rule' && adventureSourcesOf(db).has(r.source)) k += '\u0000' + r.source;
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(r);
   }
