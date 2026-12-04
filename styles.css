@@ -2465,6 +2465,49 @@ tr.gear-stowed .gear-weight {
 }
 .condition-totals b { color: #fc8; }
 
+/* === Buff Stack (buffs.js), under Conditions. buff-* classes only: never
+   .magic-item-entry / .mi-*, which equipment.js reads document-wide. === */
+.buff-add-bar { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; margin-bottom: 0.4rem; }
+.buff-add-bar .buff-add-name { flex: 1; min-width: 10rem; }
+.buff-add-bar .buff-add-cl { width: 4.2em; }
+.buff-empty { font-size: 0.85em; color: var(--text-muted); line-height: 1.4; }
+.buff-list { display: flex; flex-direction: column; gap: 0.35rem; }
+.buff-card {
+  border: 1px solid var(--border);
+  border-left: 3px solid rgba(var(--success-rgb), 0.7);
+  border-radius: var(--radius);
+  padding: 0.3rem 0.45rem;
+  background: rgba(var(--overlay-rgb), 0.03);
+}
+.buff-card.buff-off { border-left-color: var(--border); opacity: 0.6; }
+.buff-card.buff-shadowed { border-left-style: dashed; }
+.buff-head { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
+.buff-head .buff-name { font-weight: bold; }
+.buff-head .buff-name-input { flex: 1; min-width: 8rem; }
+.buff-head .buff-src {
+  font-size: 0.75em; color: var(--text-muted);
+  border: 1px solid var(--border); border-radius: 999px; padding: 0 0.4rem;
+}
+.buff-head .buff-cl { width: 3.6em; }
+.buff-head .btn-feat-info, .buff-head .btn-remove, .buff-head .btn-small { margin-top: 0; }
+.buff-summary { font-size: 0.85em; line-height: 1.4; margin-top: 0.2rem; }
+.buff-summary > span { display: block; }
+.buff-summary .buff-hint, .buff-editor .buff-hint { color: var(--text-muted); }
+.buff-rules { margin-top: 0.3rem; }
+.buff-rules-effects, .buff-rules-notes { margin-top: 0.35rem; font-size: 0.9em; }
+.buff-editor { margin-top: 0.35rem; display: flex; flex-direction: column; gap: 0.3rem; }
+.buff-group-head { font-size: 0.8em; font-weight: bold; color: var(--text-muted); margin-bottom: 0.15rem; }
+.buff-row { display: flex; flex-wrap: wrap; gap: 0.25rem; align-items: center; margin-bottom: 0.15rem; }
+.buff-row.buff-row-other { opacity: 0.5; }
+.buff-row .buff-row-amount { width: 4.2em; }
+.buff-row .buff-row-cond { flex: 1; min-width: 7rem; }
+.buff-row .buff-row-wide { flex: 2; min-width: 10rem; }
+.buff-row .buff-row-scale, .buff-row .buff-row-kind { font-size: 0.8em; color: var(--text-muted); }
+.buff-editor-add { display: flex; gap: 0.3rem; align-items: center; flex-wrap: wrap; }
+.buff-notes { width: 100%; }
+/* The send button on spell / power / ability rows. */
+.btn-feat-info.buff-send { font-size: 0.8em; padding: 0.2rem 0.4rem; }
+
 /* === Universal lookup: per-type detail tables === */
 .lookup-class-table,
 .lookup-rule-table {

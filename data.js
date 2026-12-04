@@ -1320,6 +1320,8 @@ const DND35 = {
       typeof TraitPicker !== 'undefined' ? TraitPicker : null,
       // Worn magic items' DB rows (RQ5 deferral 5).
       typeof Equipment !== 'undefined' ? Equipment : null,
+      // The Buff Stack (buffs.js).
+      typeof Buffs !== 'undefined' ? Buffs : null,
     ];
     for (const m of mods) {
       if (!m || typeof m.getActiveAbilityCheckBonuses !== 'function') continue;
@@ -1367,6 +1369,8 @@ const DND35 = {
       typeof Feats !== 'undefined' ? Feats : null,
       typeof ClassPicker !== 'undefined' ? ClassPicker : null,
       typeof TraitPicker !== 'undefined' ? TraitPicker : null,
+      // The Buff Stack (buffs.js).
+      typeof Buffs !== 'undefined' ? Buffs : null,
     ];
     for (const m of mods) {
       if (!m || typeof m.getActiveGrappleBonuses !== 'function') continue;

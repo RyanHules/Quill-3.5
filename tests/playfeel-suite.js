@@ -10390,6 +10390,471 @@
     }
   });
 
+  // ---- Report queue round 7: the Buff Stack (report rmx5yyxyo-6e29) ------
+  //
+  // Everything through the UI a player uses: the send buttons, the add bar,
+  // the card's controls and its effect editor. The card list re-renders on a
+  // structural change, so each step re-finds its card and row.
+  const buffCards = () => $$('#buff-stack-container .buff-card');
+  const buffCard = (name) => buffCards().find(c =>
+    ((c.querySelector('.buff-name') || {}).textContent
+      || (c.querySelector('.buff-name-input') || {}).value) === name);
+  const buffClick = async (name, sel) => { buffCard(name).querySelector(sel).click(); await wait(150); };
+  // A control changed the way a player changes it: the value, then input + change.
+  const buffSet = async (el, value) => {
+    if (!el) fail('buffSet: no such control');
+    if (el.type === 'checkbox') el.checked = value; else el.value = value;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(150);
+  };
+  // One effect row of a kind, by the card's editor; `fields` are [selector,
+  // value] pairs, set in order (a scope last: it redraws the card).
+  async function buffAddRow(name, kind, fields) {
+    if (!buffCard(name).querySelector('.buff-editor')) await buffClick(name, '.buff-edit');
+    buffCard(name).querySelector('.buff-new-kind').value = kind;
+    await buffClick(name, '.buff-row-add');
+    const idx = Math.max(...[...buffCard(name).querySelectorAll('.buff-row')].map(r => +r.dataset.rowIdx));
+    for (const [sel, v] of fields) {
+      await buffSet(buffCard(name).querySelector(`.buff-row[data-row-idx="${idx}"] ${sel}`), v);
+    }
+  }
+  // The add bar: a name from the DB (book-filtered), who cast it, its CL.
+  async function buffAddByName(kind, name, castBy, cl) {
+    const bar = $('#buff-stack-container .buff-add-bar');
+    bar.querySelector('.buff-add-kind').value = kind;
+    bar.querySelector('.buff-add-name').value = name;
+    bar.querySelector('.buff-add-castby').value = castBy;
+    bar.querySelector('.buff-add-cl').value = cl == null ? '' : String(cl);
+    bar.querySelector('.buff-add-btn').click();
+    await wait(200);
+  }
+
+  regression('RQ100: a spell sent from a Known row is a buff; its typed Str does not stack with a belt', async () => {
+    await newCharacter();
+    setAbilities({ STR: 14, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 });
+    Spells.addCaster('spellcasting', { casterLevel: 5 });
+    await wait(300);
+    const panel = $$('[data-caster-type="spellcasting"]').pop();
+    const known = Spells.addKnownSpell(panel.querySelector('.sc-known-list[data-lvl="2"]'), 2, "Bull's Strength");
+    const send = known.querySelector('[data-buff-send="spell"]');
+    expect(!!send, true, 'RQ100: a Known row has a send button');
+    send.click();
+    await wait(250);
+    expect(!!buffCard("Bull's Strength"), true, 'RQ100: the spell is in the Buff Stack');
+    expect(buffCard("Bull's Strength").querySelector('.buff-cl').value, '5', 'RQ100: at the panel\'s caster level');
+    expect(buffCard("Bull's Strength").querySelector('.buff-castby').value, 'self', 'RQ100: cast by me');
+    expect(buffCard("Bull's Strength").querySelector('.buff-active').checked, true, 'RQ100: switched on');
+    await buffClick("Bull's Strength", '.buff-info');
+    expectIncludes(buffCard("Bull's Strength").querySelector('.buff-rules').textContent, 'Strength',
+      'RQ100: the ⓘ shows the spell\'s own rules');
+    // The book's rows, where the DB has them, plus the one authored here: a
+    // second +4 enhancement to Str is still +4, so this holds either way.
+    await buffAddRow("Bull's Strength", 'ability',
+      [['.buff-row-target', 'Str'], ['.buff-row-amount', '4'], ['.buff-row-type', 'enhancement']]);
+    expect($('#str-total').textContent.trim(), '18', 'RQ100: Str 14 + 4 enhancement');
+    expect($('#str-mod').textContent.trim(), '+4', 'RQ100: and the modifier follows');
+    // A belt of giant Strength +4 is an enhancement bonus too (PHB p.172).
+    const belt = await addNamedItem('Belt of Giant Strength +4');
+    window.recalcAll();
+    await wait(200);
+    expect($('#str-total').textContent.trim(), '18', 'RQ100: belt +4 and Bull\'s Strength +4: +4, not +8');
+    expectIncludes($('#str-misc').title, 'does not stack', 'RQ100: the Misc column says which one did not count');
+    await buffSet(buffCard("Bull's Strength").querySelector('.buff-active'), false);
+    expect($('#str-total').textContent.trim(), '18', 'RQ100: unticked, the belt alone is still +4 (control)');
+    removeMagicItemRow(belt);
+    window.recalcAll();
+    await wait(200);
+    expect($('#str-total').textContent.trim(), '14', 'RQ100: and with neither, the base');
+    await buffSet(buffCard("Bull's Strength").querySelector('.buff-active'), true);
+    expect($('#str-total').textContent.trim(), '18', 'RQ100: ticked again');
+    const saved = appCollect()._buffs;
+    expect(saved.length, 1, 'RQ100: saved');
+    expect(saved.every(b => !('id' in b)), true, 'RQ100: by name + source + type, never an id');
+    expect((saved[0].rows || []).some(r => r.bonus_type === 'ability' && r.amount === 4), true,
+      'RQ100: the authored row is saved');
+    await newCharacter();
+  });
+
+  regression('RQ101: buffs reach the auto attack by type, against conditions, by attack kind', async () => {
+    // Mirrors RQ32. Bless +1 morale and Heroism +2 morale are +2 (PHB p.171-172:
+    // same type, the better applies); Shaken's morale -2 is a penalty and
+    // resolves in the same stack.
+    await newCharacter();
+    setAbilities({ STR: 14, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 });
+    await applyClass('Fighter', 6);
+    await showTab('tab-character');
+    Character.addAttack({ name: 'Longsword', calcAuto: true, damageCalc: { dice: '1d8', auto: true } });
+    window.recalcAll();
+    await wait(200);
+    const auto = $$('#attacks-container .attack-entry').find(r => r.querySelector('.atk-name').value === 'Longsword');
+    const bonus = () => parseInt(auto.querySelector('.atk-bonus').value, 10);
+    const base = bonus();
+    expect(base, 8, 'RQ101: control: BAB 6 + Str 2');
+    await buffAddByName('spell', 'Bless', 'ally', 3);
+    expect(!!buffCard('Bless'), true, 'RQ101: the add bar finds Bless');
+    await buffAddRow('Bless', 'attack', [['.buff-row-amount', '1'], ['.buff-row-type', 'morale']]);
+    expect(bonus(), base + 1, 'RQ101: Bless +1 morale');
+    expect(auto.querySelector('.atk-calc-buff').textContent, '+1', 'RQ101: shown as a Buff term');
+    await buffAddByName('spell', 'Heroism', 'self', 5);
+    await buffAddRow('Heroism', 'attack', [['.buff-row-amount', '2'], ['.buff-row-type', 'morale']]);
+    expect(bonus(), base + 2, 'RQ101: Heroism +2 morale with Bless +1 morale is +2, not +3');
+    const tick = async (name, on) => {
+      const c = $(`.condition-toggle[data-condition="${name}"]`);
+      c.checked = on;
+      c.dispatchEvent(new Event('change', { bubbles: true }));
+      await wait(250);
+    };
+    await tick('Shaken', true);
+    expect(bonus(), base, 'RQ101: Shaken -2 morale against +2 morale: net 0');
+    expect(auto.querySelector('.atk-calc-cond').textContent, '-2', 'RQ101: the Cond term is the condition\'s share');
+    expect(auto.querySelector('.atk-calc-buff').textContent, '+2', 'RQ101: the Buff term the buffs\' share');
+    await tick('Shaken', false);
+    // A ranged-only row skips the melee attack.
+    $('#buff-stack-container .buff-add-custom').click();
+    await wait(150);
+    await buffAddRow('Custom buff', 'attack',
+      [['.buff-row-amount', '3'], ['.buff-row-type', 'insight'], ['.buff-row-scope', 'ranged']]);
+    expect(bonus(), base + 2, 'RQ101: a ranged-scoped row does not reach a melee row');
+    const kind = auto.querySelector('.atk-calc-kind');
+    kind.value = 'ranged';
+    kind.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(200);
+    expect(bonus(), base + 5, 'RQ101: it reaches the row once that row is ranged');
+    kind.value = 'melee';
+    kind.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(200);
+    // The damage half: a +1 luck damage row (Divine Favor) moves the auto
+    // damage and shows as a Buff term; Sickened's -2 resolves in the same
+    // stack; a ranged-scoped damage row leaves this melee row alone.
+    const dmg = () => auto.querySelector('.atk-damage').value;
+    expect(dmg(), '1d8+2', 'RQ101: control damage: Str 2');
+    await buffAddByName('spell', 'Divine Favor', 'self', 3);
+    await buffAddRow('Divine Favor', 'damage', [['.buff-row-amount', '1'], ['.buff-row-type', 'luck']]);
+    expect(dmg(), '1d8+3', 'RQ101: Divine Favor +1 luck reaches the damage');
+    expect(auto.querySelector('.dmg-buff').textContent, '+1', 'RQ101: as a damage Buff term');
+    await tick('Sickened', true);
+    expect(dmg(), '1d8+1', 'RQ101: Sickened -2 with it: 2 + 1 - 2');
+    expect(auto.querySelector('.dmg-cond').textContent, '-2', 'RQ101: the Cond term is the condition\'s share');
+    expect(auto.querySelector('.dmg-buff').textContent, '+1', 'RQ101: the Buff term the buff\'s');
+    await tick('Sickened', false);
+    await buffAddRow('Custom buff', 'damage',
+      [['.buff-row-amount', '2'], ['.buff-row-type', 'competence'], ['.buff-row-scope', 'ranged']]);
+    expect(dmg(), '1d8+3', 'RQ101: a ranged-scoped damage row does not reach a melee row');
+    for (const n of ['Bless', 'Heroism', 'Custom buff', 'Divine Favor']) await buffSet(buffCard(n).querySelector('.buff-active'), false);
+    expect(bonus(), base, 'RQ101: unticked, the base');
+    expect(dmg(), '1d8+2', 'RQ101: and the base damage');
+    expect(auto.querySelector('.atk-calc-buff-term').style.display, 'none', 'RQ101: and no Buff term');
+    await newCharacter();
+  });
+
+  regression('RQ102: a weapon enhancement buff reaches the one attack it names', async () => {
+    // Greater Magic Weapon (PHB): an enhancement bonus on ONE weapon, which
+    // does not stack with the weapon's own (the higher applies).
+    await newCharacter();
+    setAbilities({ STR: 14, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 });
+    await applyClass('Fighter', 6);
+    await showTab('tab-character');
+    Character.addAttack({ name: 'Longsword', calcAuto: true, damageCalc: { dice: '1d8', auto: true, enh: '1' } });
+    Character.addAttack({ name: 'Dagger', calcAuto: true, damageCalc: { dice: '1d4', auto: true } });
+    window.recalcAll();
+    await wait(200);
+    const row = (n) => $$('#attacks-container .attack-entry').find(r => r.querySelector('.atk-name').value === n);
+    const bonus = (n) => parseInt(row(n).querySelector('.atk-bonus').value, 10);
+    const dmg = (n) => row(n).querySelector('.atk-damage').value;
+    expect(bonus('Longsword'), 9, 'RQ102: control: BAB 6 + Str 2 + its own +1');
+    expect(dmg('Longsword'), '1d8+3', 'RQ102: control damage');
+    const dagger = bonus('Dagger');
+    await buffAddByName('spell', 'Greater Magic Weapon', 'self', 12);
+    // The DB's name is "Magic Weapon, Greater"; the add bar resolves either.
+    const name = buffCard('Magic Weapon, Greater') ? 'Magic Weapon, Greater' : 'Greater Magic Weapon';
+    await buffAddRow(name, 'attack', [['.buff-row-amount', '3'], ['.buff-row-type', 'enhancement'], ['.buff-row-scope', 'one_weapon']]);
+    await buffAddRow(name, 'damage', [['.buff-row-amount', '3'], ['.buff-row-type', 'enhancement'], ['.buff-row-scope', 'one_weapon']]);
+    expect(bonus('Longsword'), 9, 'RQ102: no weapon picked yet: nothing changes');
+    await buffSet(buffCard(name).querySelector('.buff-weapon'), 'Longsword');
+    expect(bonus('Longsword'), 11, 'RQ102: +3 replaces its own +1 on attack (the higher applies)');
+    expect(row('Longsword').querySelector('.atk-calc-enh').textContent, '+3', 'RQ102: in the Enh term');
+    expect(dmg('Longsword'), '1d8+5', 'RQ102: and on damage');
+    expect(bonus('Dagger'), dagger, 'RQ102: the other attack is untouched');
+    expect(dmg('Dagger'), '1d4+2', 'RQ102: its damage too');
+    await buffSet(buffCard(name).querySelector('.buff-active'), false);
+    expect(bonus('Longsword'), 9, 'RQ102: unticked, its own +1 again');
+    await newCharacter();
+  });
+
+  regression('RQ103: buffs round-trip save / New / load, and never leak into the next character', async () => {
+    // Save stability #5, #7, #9. Energy resistance is a DefenseRiders row keyed
+    // buff:<name>; it must leave with its character.
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 });
+    const ac = () => $('#ac-total').textContent.trim();
+    const riderKeys = () => DefenseRiders.sourceKeys().filter(k => String(k).indexOf('buff:') === 0).sort().join(',');
+    const acBase = ac();
+    await buffAddByName('spell', 'Resist Energy', 'ally', 7);
+    await buffAddRow('Resist Energy', 'energy_resistance',
+      [['.buff-row-target', 'fire'], ['.buff-row-amount', '20']]);
+    await buffAddByName('spell', 'Shield of Faith', 'ally', 6);
+    await buffAddRow('Shield of Faith', 'ac', [['.buff-row-amount', '3'], ['.buff-row-type', 'deflection']]);
+    await wait(150);
+    expect(String(parseInt(ac(), 10) - parseInt(acBase, 10)), '3', 'RQ103: +3 deflection reaches AC');
+    expect(riderKeys(), 'buff:Resist Energy', 'RQ103: the resistance is a rider row');
+    expectIncludes(DefenseRiders.getStructured().resistances.map(r => `${r.amount} ${r.damage_type}`).join(','),
+      '20 fire', 'RQ103: fire 20');
+    set('char-name', 'Buffed');
+    const A = appCollect();
+    expect(A._buffs.length, 2, 'RQ103: both saved');
+    await newCharacter();
+    expect(buffCards().length, 0, 'RQ103: New empties the stack');
+    expect(riderKeys(), '', 'RQ103: ...and its rider rows');
+    // The swap audit's `minimal` target: a save holding only a name, so no key
+    // of its own can mask a leak (it has no _buffs and no _defense_riders).
+    const fresh = { 'char-name': 'Swap target' };
+    appLoad(A);
+    await wait(300);
+    expect(buffCards().length, 2, 'RQ103: load restores the stack');
+    expect(riderKeys(), 'buff:Resist Energy', 'RQ103: and its rider');
+    expect(String(parseInt(ac(), 10) - parseInt(acBase, 10)), '3', 'RQ103: and the AC');
+    expect(JSON.stringify(appCollect()._buffs), JSON.stringify(A._buffs), 'RQ103: a fixed point');
+    // The swap: load(A) then load(B) must look like a fresh page after load(B).
+    // Everything is read right after load(B), BEFORE New, which would empty
+    // the stack whatever Buffs.loadData did.
+    appLoad(fresh);
+    await wait(300);
+    const acSwapped = ac();
+    const keysSwapped = riderKeys();
+    const cardsSwapped = buffCards().length;
+    const savedSwapped = (appCollect()._buffs || []).length;
+    await newCharacter();
+    appLoad(fresh);
+    await wait(300);
+    expect(cardsSwapped, 0, 'RQ103: no buff card survives into the next character');
+    expect(savedSwapped, 0, 'RQ103: ...nor into its next save');
+    expect(keysSwapped, '', 'RQ103: no stale buff: rider row survives either');
+    expect(acSwapped, ac(), 'RQ103: the next character\'s AC is its own');
+    // The stale-key sweep within ONE character (no load to rebuild the rider
+    // list): unticking, then removing, the resist energy takes its row away.
+    appLoad(A);
+    await wait(300);
+    expect(riderKeys(), 'buff:Resist Energy', 'RQ103: control: the rider is back with A');
+    await buffSet(buffCard('Resist Energy').querySelector('.buff-active'), false);
+    await wait(150);
+    expect(riderKeys(), '', 'RQ103: unticked, its rider row goes');
+    await buffSet(buffCard('Resist Energy').querySelector('.buff-active'), true);
+    await wait(150);
+    expect(riderKeys(), 'buff:Resist Energy', 'RQ103: ticked again, it is back');
+    await buffClick('Resist Energy', '.buff-remove');
+    await wait(150);
+    expect(riderKeys(), '', 'RQ103: removed, its rider row goes too');
+    await newCharacter();
+  });
+
+  regression('RQ104: a special ability sent to the stack keeps its pinned printing and prefills nothing', async () => {
+    await newCharacter();
+    $('.tab[data-tab="tab-feats"]').click();
+    const kind = $('#sap-lookup-kind'), name = $('#sap-lookup'), pr = $('#sap-printing');
+    kind.value = 'creature'; kind.dispatchEvent(new Event('change', { bubbles: true }));
+    name.value = 'Regeneration'; name.dispatchEvent(new Event('input', { bubbles: true }));
+    const i = [...pr.options].findIndex(o => /^Amnizu — Fiendish Codex II$/.test(o.textContent));
+    expect(i >= 0, true, 'RQ104: the FC II printing is offered (as in RQ73)');
+    pr.value = String(i); pr.dispatchEvent(new Event('change', { bubbles: true }));
+    $('#sap-lookup-add').click();
+    const row = rq6Row('[Amnizu]');
+    row.querySelector('[data-buff-send="special"]').click();
+    await wait(200);
+    await showTab('tab-character');
+    const n = '[Amnizu] Regeneration (Ex)';
+    expect(!!buffCard(n), true, 'RQ104: listed under its row name');
+    await buffClick(n, '.buff-info');
+    expectIncludes(buffCard(n).querySelector('.buff-rules').textContent, 'Fiendish Codex II',
+      'RQ104: the ⓘ reads the printing that was pinned');
+    const saved = appCollect()._buffs[0];
+    expect(saved.type, 'special', 'RQ104: a special ability');
+    expect(saved.ref && saved.ref.source, 'Fiendish Codex II', 'RQ104: with its pin');
+    expect((saved.rows || []).length, 0, 'RQ104: and no prefilled rows (its owner routes them)');
+    await newCharacter();
+  });
+
+  regression('RQ105: the live bus publishes the stack (schema 10), and its totals include it', async () => {
+    if (!window.LivePublish || !LivePublish.snapshot) fail('RQ105: live-publish.js not loaded');
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 });
+    const before = LivePublish.snapshot();
+    expect(before.schema, 10, 'RQ105: schema 10');
+    expect(before.buffs_tracked, true, 'RQ105: the sheet says it tracks buffs');
+    expect(JSON.stringify(before.buffs), '[]', 'RQ105: an empty stack is a real "none"');
+    await buffAddByName('spell', 'Shield of Faith', 'ally', 12);
+    await buffAddRow('Shield of Faith', 'ac', [['.buff-row-amount', '4'], ['.buff-row-type', 'deflection']]);
+    const snap = LivePublish.snapshot();
+    expect(snap.defense.ac - before.defense.ac, 4, 'RQ105: the published AC includes the active Shield of Faith');
+    const b = snap.buffs.find(x => x.name === 'Shield of Faith');
+    expect(!!b, true, 'RQ105: listed');
+    expect(`${b.cast_by}/${b.cl}/${b.active}/${b.counted}`, 'ally/12/true/true', 'RQ105: caster, CL, on, counted');
+    await buffSet(buffCard('Shield of Faith').querySelector('.buff-active'), false);
+    expect(LivePublish.snapshot().defense.ac, before.defense.ac, 'RQ105: unticked, out of the total');
+    expect(LivePublish.snapshot().buffs[0].active, false, 'RQ105: and published as off');
+    await newCharacter();
+  });
+
+  regression('RQ106: Rest unticks every buff and keeps its rows', async () => {
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 });
+    await buffAddByName('spell', 'Mage Armor', 'self', 3);
+    await buffAddRow('Mage Armor', 'ac', [['.buff-row-amount', '4'], ['.buff-row-type', 'armor']]);
+    const ac = () => parseInt($('#ac-total').textContent, 10);
+    const on = ac();
+    $('#btn-rest').click();
+    await wait(300);
+    expect(buffCard('Mage Armor').querySelector('.buff-active').checked, false, 'RQ106: Rest unticks it');
+    expect(ac(), on - 4, 'RQ106: and its armor bonus leaves the AC');
+    // .some, not a count: once the DB carries Mage Armor's own rows, the first
+    // edit copies them in beside this one.
+    expect((appCollect()._buffs[0].rows || []).some(r => r.bonus_type === 'ac' && r.amount === 4
+      && r.bonus_category === 'armor'), true, 'RQ106: its row is kept for the next casting');
+    await newCharacter();
+  });
+
+  regression('RQ107: a buffed ability raises save DCs but grants no bonus spells', async () => {
+    // PHB eagle's splendor: casters "do not gain any additional bonus spells
+    // for the increased Charisma, but the save DCs ... do increase".
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 10, CON: 10, INT: 14, WIS: 10, CHA: 10 });
+    const panel = await addSpellcastingPanelWithSlots(1, 3, 'RQ107');
+    const ab = panel.querySelector('.sc-ability');
+    ab.value = 'INT';
+    ab.dispatchEvent(new Event('change', { bubbles: true }));
+    window.recalcAll();
+    await wait(200);
+    const dc1 = () => panel.querySelector('.sc-dc[data-lvl="1"]').textContent.trim();
+    const bonus = (l) => panel.querySelector(`.sc-bonus[data-lvl="${l}"]`).value;
+    expect(`${dc1()} ${bonus(1)}/${bonus(2)}/${bonus(3)}`, '13 1/1/', 'RQ107: control: Int 14');
+    await showTab('tab-character');
+    await buffAddByName('spell', "Fox's Cunning", 'ally', 3);
+    await buffAddRow("Fox's Cunning", 'ability',
+      [['.buff-row-target', 'Int'], ['.buff-row-amount', '4'], ['.buff-row-type', 'enhancement']]);
+    expect($('#int-total').textContent.trim(), '18', 'RQ107: Int 18');
+    expect(dc1(), '15', 'RQ107: the DC rises with the modifier');
+    expect(`${bonus(1)}/${bonus(2)}/${bonus(3)}/${bonus(4)}`, '1/1//', 'RQ107: the bonus spells do not');
+    // The psionic twin (XPH animal affinity): "you do not gain the benefit of
+    // an increased ability score long enough to gain any bonus power points
+    // ..., but the save DCs of your powers increase".
+    Spells.addCaster('psionics', { ability: 'INT', manifesterLevel: 6, ppBase: 10 });
+    window.recalcAll();
+    await wait(200);
+    const psi = $$('[data-caster-type="psionics"]').pop();
+    expect(psi.querySelector('.psi-dc[data-lvl="1"]').textContent.trim(), '15', 'RQ107: the power DC rises (10 + 1 + 4)');
+    expect(psi.querySelector('.psi-pp-bonus').textContent.trim(), '6', 'RQ107: bonus PP from Int 14 (2 x 6 / 2), not 12');
+    await buffSet(buffCard("Fox's Cunning").querySelector('.buff-active'), false);
+    expect(psi.querySelector('.psi-dc[data-lvl="1"]').textContent.trim(), '13', 'RQ107: unticked, the DC drops back');
+    expect(psi.querySelector('.psi-pp-bonus').textContent.trim(), '6', 'RQ107: and the bonus PP never moved');
+    await newCharacter();
+  });
+
+  regression('RQ108: buff skill rows are typed, stack with the conditions, and reach custom skills', async () => {
+    // One typed stack per skill row (skills.js condBuffFor): Heroism's morale
+    // +2 against Shaken's morale -2 (a bonus and a penalty both apply: net 0);
+    // a competence bonus adds; a second morale bonus does not.
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 });
+    await showTab('tab-character');
+    const chips = (name) => rq5SkillRow(name).querySelector('.synergy-info').textContent;
+    const custom = () => [...document.querySelectorAll('#custom-skills-body tr')]
+      .find(r => r.querySelector('.custom-skill-name')?.value === 'Basket Weaving');
+    const customTotal = () => parseInt(custom().querySelector('.skill-total').textContent, 10);
+    Skills.addCustomSkill({ name: 'Basket Weaving', ability: 'DEX', ranks: 1 });
+    const kn = rq5SkillRow('Knowledge (Arcana)') || rq5SkillRow('Knowledge (arcana)');
+    const rk = kn.querySelector('.skill-ranks');
+    rk.value = '1';
+    rk.dispatchEvent(new Event('input', { bubbles: true }));
+    window.recalcAll();
+    await wait(200);
+    const hide0 = rq5Total('Hide');
+    const kn0 = parseInt(kn.querySelector('.skill-total').textContent, 10);
+    const bw0 = customTotal();
+    expect(`${hide0}/${kn0}/${bw0}`, '0/1/1', 'RQ108: control: Hide +0, Knowledge (Arcana) 1 rank, the custom skill 1 rank');
+    await buffAddByName('spell', 'Heroism', 'self', 5);
+    await buffAddRow('Heroism', 'skill', [['.buff-row-target', 'all'], ['.buff-row-amount', '2'], ['.buff-row-type', 'morale']]);
+    expect(rq5Total('Hide'), hide0 + 2, 'RQ108: Heroism +2 morale on all skills reaches Hide');
+    expectIncludes(chips('Hide'), '+2 buff', 'RQ108: shown as a buff chip');
+    expect(customTotal(), bw0 + 2, 'RQ108: ...and a custom skill');
+    const tick = async (name, on) => {
+      const c = $(`.condition-toggle[data-condition="${name}"]`);
+      c.checked = on;
+      c.dispatchEvent(new Event('change', { bubbles: true }));
+      await wait(250);
+    };
+    await tick('Shaken', true);
+    expect(rq5Total('Hide'), hide0, 'RQ108: Shaken -2 morale against +2 morale: net 0');
+    expectIncludes(chips('Hide'), '-2 cond', 'RQ108: the cond chip');
+    expectIncludes(chips('Hide'), '+2 buff', 'RQ108: the buff chip beside it');
+    expect(customTotal(), bw0, 'RQ108: the custom skill takes both too');
+    await tick('Shaken', false);
+    $('#buff-stack-container .buff-add-custom').click();
+    await wait(150);
+    await buffAddRow('Custom buff', 'skill', [['.buff-row-target', 'Hide'], ['.buff-row-amount', '2'], ['.buff-row-type', 'competence']]);
+    expect(rq5Total('Hide'), hide0 + 4, 'RQ108: a competence +2 on Hide adds to the morale +2');
+    await buffAddRow('Custom buff', 'skill', [['.buff-row-target', 'all'], ['.buff-row-amount', '1'], ['.buff-row-type', 'morale']]);
+    expect(rq5Total('Hide'), hide0 + 4, 'RQ108: a second morale bonus does not stack');
+    // "Knowledge (all)" is the base, so it reaches every Knowledge row; a row
+    // naming the custom skill reaches it.
+    await buffAddRow('Custom buff', 'skill', [['.buff-row-target', 'Knowledge (all)'], ['.buff-row-amount', '5'], ['.buff-row-type', 'insight']]);
+    await buffAddRow('Custom buff', 'skill', [['.buff-row-target', 'Basket Weaving'], ['.buff-row-amount', '1'], ['.buff-row-type', 'insight']]);
+    expect(parseInt(kn.querySelector('.skill-total').textContent, 10), kn0 + 2 + 5, 'RQ108: Knowledge (all) reaches Knowledge (Arcana)');
+    expect(customTotal(), bw0 + 2 + 1, 'RQ108: a row naming the custom skill reaches it');
+    // A row naming no skill on the sheet says so on the card, and adds nothing.
+    await buffAddRow('Custom buff', 'skill', [['.buff-row-target', 'Animal Empathy'], ['.buff-row-amount', '4'], ['.buff-row-type', 'competence']]);
+    expectIncludes(buffCard('Custom buff').querySelector('.buff-summary').textContent, 'names no skill',
+      'RQ108: the card says a 3.0 skill reaches nothing');
+    for (const n of ['Heroism', 'Custom buff']) await buffSet(buffCard(n).querySelector('.buff-active'), false);
+    expect(`${rq5Total('Hide')}/${customTotal()}`, `${hide0}/${bw0}`, 'RQ108: unticked, the base');
+    await newCharacter();
+  });
+
+  regression('RQ109: item ability boxes are typed by the item; an amulet of natural armor shares Barkskin\'s bucket', async () => {
+    // DMG: a manual of bodily health is an INHERENT bonus, an amulet of health
+    // an enhancement bonus, so they add (every box was enhancement: +4). An
+    // amulet of natural armor is "an enhancement bonus to his natural armor
+    // bonus": on top of natural armor, best-of against Barkskin (PHB).
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 });
+    const con = () => $('#con-total').textContent.trim();
+    await addNamedItem('Manual of Bodily Health +2');
+    await addNamedItem('Amulet of Health +4');
+    window.recalcAll();
+    await wait(200);
+    expect(con(), '16', 'RQ109: manual +2 (inherent) and amulet of health +4 (enhancement): +6');
+    await showTab('tab-character');
+    await buffAddByName('spell', "Bear's Endurance", 'ally', 5);
+    await buffAddRow("Bear's Endurance", 'ability',
+      [['.buff-row-target', 'Con'], ['.buff-row-amount', '4'], ['.buff-row-type', 'enhancement']]);
+    expect(con(), '16', 'RQ109: Bear\'s Endurance +4 and the amulet +4 (both enhancement) do not add; the manual still does');
+    const ac = () => parseInt($('#ac-total').textContent, 10);
+    const ac0 = ac();
+    const na = await addNamedItem('Amulet of Natural Armor +2');
+    window.recalcAll();
+    await wait(200);
+    const naRow = na.querySelector('.mi-ac-bonus-row .mi-ac-type');
+    expect(naRow && naRow.value, 'Natural Armor Enhancement', 'RQ109: the amulet fills as an enhancement to natural armor');
+    expect(ac(), ac0 + 2, 'RQ109: +2');
+    set('ac-natural', '3');
+    await wait(200);
+    expect(ac(), ac0 + 5, 'RQ109: on top of a natural armor bonus of 3 (it overlapped it before)');
+    await buffAddByName('spell', 'Barkskin', 'ally', 6);
+    await buffAddRow('Barkskin', 'natural_armor', [['.buff-row-amount', '3'], ['.buff-row-type', 'enhancement']]);
+    expect(ac(), ac0 + 6, 'RQ109: Barkskin +3 and the amulet +2: +3, not +5');
+    // An older save's amulet row says "Natural Armor" (the only choice then):
+    // it loads as the enhancement, and the AC is the same.
+    const blob = appCollect();
+    const item = blob.magicItems.find(m => /Natural Armor/.test(m.name));
+    item.acBonuses.forEach((b) => { b.type = 'Natural Armor'; delete b.typeChosen; });
+    await newCharacter();
+    appLoad(blob);
+    await wait(300);
+    const loaded = $$('.magic-item-entry').find(e => /Natural Armor/.test(e.querySelector('.mi-name').value));
+    expect(loaded.querySelector('.mi-ac-type').value, 'Natural Armor Enhancement', 'RQ109: an older amulet row migrates on load');
+    expect(ac(), ac0 + 6, 'RQ109: and the AC is the same after the reload');
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

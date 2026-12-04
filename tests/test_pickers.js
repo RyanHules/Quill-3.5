@@ -4872,7 +4872,9 @@ test('ItemBonuses: name-scaled families fill the right boxes', () => {
 
   // Natural armor must beat the bare "armor" test.
   const amulet = IB.forItem('Amulet of Natural Armor +3');
-  assertEq(amulet.ac[0].type, 'Natural Armor', 'amulet is natural armor');
+  // DMG: "an enhancement bonus to his natural armor bonus" (r7: it shares
+  // Barkskin's bucket and adds on top of a race's natural armor).
+  assertEq(amulet.ac[0].type, 'Natural Armor Enhancement', 'amulet is an enhancement to natural armor');
   assert(amulet.ac[0].touch === false, 'natural armor does NOT apply to touch AC');
 
   const bracers = IB.forItem('Bracers of Armor +4');
@@ -13434,6 +13436,16 @@ test('round 7 review: power index, filing, PP formatter, race lock, Move-to keys
   assert(/document\.addEventListener\("dragleave", onDocDragLeave\)/.test(fe), 'leaving the window stops the scroll');
 });
 
+test('buffs: a "Knowledge (all)" skill row reaches the fixed Knowledge rows (round 7 merge)', () => {
+  // skillKey maps "Knowledge (all)" to the base "knowledge"; the Knowledge
+  // rows are fixed rows ("Knowledge (Arcana)") with no data-subtype-of, so the
+  // row's key list must carry the base taken from its name. Found by RQ108 in
+  // the browser after the merge: the +5 insight never arrived.
+  const sk = readSource('skills.js');
+  assert(/const nameBase = \(\(\/\^\(craft\|knowledge\|perform\|profession\)/.test(sk), 'the base comes from the row name');
+  assert(/condBuffFor\(\["all", blKey, blBaseKey, nameBase\]/.test(sk), 'and joins the key list the buff rows are matched against');
+});
+
 test('racial psionics: level, counts and discipline arrive on a race pick; race PR reaches the box (round 7)', () => {
   const rp = readSource('race-picker.js');
   const spawn = extractFunctionBody(rp, 'spawnRacialCasterPanels') || '';
@@ -14385,9 +14397,12 @@ test('conditions, all-skills notes, companion saves and worn items reach the she
   const man = strip(extractFunctionBody(readSource('conditions.js'), 'aggregateManualNotes') || '');
   assert(!/all skill checks|ability checks/.test(man), 'and no longer list them as "apply manually"');
   const sk = strip(readSource('skills.js'));
-  assert(/\+ checkAbilBonus \+ condSkillBonus;/.test(sk) && /misc \+ condSkillBonus;/.test(sk),
+  // Since the Buff Stack (r7), the conditions' rows and the buffs' rows are one
+  // typed stack per skill row (condBuffFor), not a separate condition total.
+  assert(/\+ checkAbilBonus \+ cb\.total;/.test(sk) && /misc \+ cb\.total;/.test(sk),
     'the condition share reaches every skill total, custom skills included');
-  assert(/DND35\.stackBonuses\(condSkill\)/.test(sk), 'stacked by type (shaken + frightened = -2)');
+  assert(/condSkill\.concat\(/.test(sk) && /DND35\.stackBonuses\(list\)/.test(sk),
+    'stacked by type (shaken + frightened = -2)');
   assert(/getElementById\("skills-situational-all"\)/.test(sk) && /ALL_SKILLS\.has/.test(sk),
     'conditional all-skills bonuses are listed once above the table');
   assert(/DND35\.stackBonuses\(chkAbil\.map/.test(sk), 'ability-skill bonuses stack by type');
@@ -15337,6 +15352,582 @@ test('UA generic classes: the designation writer moves the saves (it was +0 to e
   }
   assert(!CC.isDesignatable({ className: 'Fighter', prog: { fort: 'good', ref: 'poor', will: 'poor' } }),
     'a printed progression has nothing to designate');
+});
+
+// ---- Report queue round 7: the Buff Stack (report rmx5yyxyo-6e29) ---------
+//
+// buffs.js evaluated in Node with the real data.js and, where a test needs it,
+// the real DB behind a DB-shaped stub. No DOM: the module's renderers find no
+// host and return, which is the path a load-before-build takes too.
+function loadBuffs(db, extra = {}) {
+  const DND35 = new Function(readSource('data.js') + '\nreturn DND35;')();
+  // extra.DB: a crafted DB-shaped stub (an entry the real DB does not carry).
+  const DBstub = extra.DB || (db ? { isLoaded: () => true, query: (s, p) => execAll(db, s, p),
+    queryOne: (s, p) => execOne(db, s, p) } : undefined);
+  const doc = { addEventListener() {}, getElementById: () => null,
+    querySelectorAll: (s) => (s === '.custom-skill-name' ? (extra.customSkills || []).map(value => ({ value })) : []),
+    readyState: 'complete' };
+  // buff-rules.js first, as index.html loads it: buffs.js reads it at load.
+  const BuffRules = new Function('document', 'DB', 'DND35', 'ClassPicker',
+    readSource('buff-rules.js') + '\nreturn BuffRules;')(doc, DBstub, DND35, extra.ClassPicker);
+  const fn = new Function('window', 'document', 'DB', 'DND35', 'DefenseRiders',
+    'Lookup', 'Feats', 'Spells', 'setTimeout', 'clearTimeout', 'BuffRules',
+    readSource('buffs.js') + '\nreturn Buffs;');
+  // Riders sync synchronously here, so a test can read what was pushed.
+  const Buffs = fn({ recalcAll() {} }, doc, DBstub, DND35, extra.DefenseRiders,
+    extra.Lookup, extra.Feats, undefined, (f) => { f(); return 0; }, () => {}, BuffRules);
+  return { Buffs, DND35, BuffRules };
+}
+const ROW = (bonus_type, target, amount, bonus_category, more = {}) =>
+  Object.assign({ bonus_type, target, amount, bonus_category, condition: null }, more);
+
+test('buffs: every aggregator lists Buffs', () => {
+  const app = readSource('app.js');
+  const cab = extractFunctionBody(app, 'collectActiveBonuses');
+  for (const g of ['getActiveSaveBonuses', 'getActiveACBonuses', 'getActiveInitiativeBonuses',
+                   'getActiveAbilityRows', 'getActiveAttackDamage']) {
+    assert(new RegExp(`Buffs\\.${g}\\(\\)`).test(cab), `collectActiveBonuses must read Buffs.${g}`);
+  }
+  assert(/typeof Buffs !== "undefined" \? Buffs : null/.test(cab), 'the speed module list carries Buffs');
+  const data = readSource('data.js');
+  // Method shorthand in the DND35 object: sliced to the next method.
+  for (const [fn, next] of [['collectAbilityCheckBonuses', 'categorizeGrappleBonuses('],
+                            ['collectGrappleBonuses', 'categorizeACBonuses(']]) {
+    const i = data.indexOf(`${fn}() {`);
+    assert(i > 0 && /typeof Buffs !== 'undefined' \? Buffs : null/.test(data.slice(i, data.indexOf(next, i))),
+      `DND35.${fn}'s module list carries Buffs`);
+  }
+  assert(/Buffs\.getActiveSkillBonuses\(\)/.test(readSource('skills.js')), 'skills.js stacks the buff skill rows');
+  const ch = readSource('character.js');
+  assert(/Buffs\.rowApplies\(b, rowCtx\)/.test(ch) && /bonuses\.attackEnh/.test(ch)
+    && /buffDamageEnh: bonuses\.damageEnh/.test(ch), 'the attack row filters buff rows by scope and maxes their enhancement');
+  const dc = readSource('damage-calc.js');
+  assert(/ctx\.buffDamageEnh/.test(dc) && /\.filter\(applies\)/.test(dc), 'the damage row filters and maxes them too');
+  assert(/flat_total: [^\n]*\+ buffs \+/.test(dc), 'and the published components still sum');
+  // In load order: before app.js, which builds it.
+  const html = readSource('index.html');
+  assert(html.indexOf("'buffs.js'") > 0 && html.indexOf("'buffs.js'") < html.indexOf("'app.js'"),
+    'index.html loads buffs.js before app.js');
+  assert(html.indexOf("'buff-rules.js'") > 0 && html.indexOf("'buff-rules.js'") < html.indexOf("'buffs.js'"),
+    'and buff-rules.js before buffs.js, which reads it at load');
+  assert(html.includes('id="buff-stack-container"')
+    && html.indexOf('id="buff-stack-container"') > html.indexOf('id="conditions-container"'),
+    'the Buff Stack section sits under Conditions');
+});
+
+test('buffs: per_level scaling folds by caster level and caps (Shield of Faith, Barkskin)', () => {
+  const { Buffs } = loadBuffs(null);
+  // PHB Shield of Faith: +2 deflection, +1 per six caster levels, max +5.
+  const sof = ROW('ac', null, 2, 'deflection', { scaling: { kind: 'per_level', step: 1, per: 6, max: 5 } });
+  assertEq([1, 6, 12, 18].map(cl => Buffs.foldScaling(sof, cl).amount).join('/'), '2/3/4/5',
+    'Shield of Faith at CL 1/6/12/18');
+  // PHB Barkskin: +2 enhancement to natural armor, +1 per three caster levels
+  // ABOVE 3rd, max +5 at 12th.
+  const bark = ROW('natural_armor', null, 2, 'enhancement',
+    { scaling: { kind: 'per_level', step: 1, per: 3, offset: 3, max: 5 } });
+  assertEq([3, 6, 9, 12, 15].map(cl => Buffs.foldScaling(bark, cl).amount).join('/'), '2/3/4/5/5',
+    'Barkskin at CL 3/6/9/12/15');
+  assertEq(Buffs.foldScaling(bark, 1).amount, 2, 'below its offset it adds nothing, never subtracts');
+  const none = Buffs.foldScaling(sof, null);
+  assertEq(none.amount, 2, 'no caster level: the minimum');
+  assert(none.needsCL, '...and the card says so');
+  const tbl = ROW('ac', null, null, 'deflection', { scaling: { kind: 'table',
+    rows: [{ level: 1, amount: 3 }, { level: 4, amount: 4 }, { level: 8, amount: 5 }] } });
+  assertEq([1, 5, 9].map(cl => Buffs.foldScaling(tbl, cl).amount).join('/'), '3/4/5', 'a level table');
+  assert(Buffs.foldScaling(ROW('ability', 'Cha', null, 'enhancement'), 5).unresolved,
+    'a row with no fixed amount (rolled) is unresolved, not a 0');
+});
+
+test('buffs: who cast it picks the rows (target_scope), so debuffs land', () => {
+  const { Buffs } = loadBuffs(null);
+  // Battletide's shape: unscoped rows are the caster's own, 'enemies' rows
+  // are the penalty on everyone else.
+  const tide = [ROW('attack', null, 1, 'untyped'), ROW('attack', null, -2, 'untyped', { target_scope: 'enemies' })];
+  const amounts = (rows) => rows.map(r => r.amount).join(',');
+  assertEq(amounts(Buffs.selectRows(tide, 'self')), '1', 'cast by me: the caster\'s row');
+  assertEq(amounts(Buffs.selectRows(tide, 'enemy')), '-2', 'cast by an enemy: the debuff lands');
+  assertEq(amounts(Buffs.selectRows(tide, 'ally')), '', 'cast by an ally: neither is mine');
+  const allies = [ROW('ability', 'Str', 2, 'morale', { target_scope: 'allies' }),
+                  ROW('save', 'all', 1, 'morale', { target_scope: 'self_and_allies' })];
+  assertEq(amounts(Buffs.selectRows(allies, 'ally')), '2,1', 'ally: allies and self_and_allies');
+  assertEq(amounts(Buffs.selectRows(allies, 'self')), '1', 'self: self_and_allies only');
+  // A touch buff names no audience: its rows are its target's, whoever cast it.
+  const bulls = [ROW('ability', 'Str', 4, 'enhancement')];
+  for (const c of ['self', 'ally', 'enemy']) {
+    assertEq(amounts(Buffs.selectRows(bulls, c)), '4', `an unscoped entry reaches its target (${c})`);
+  }
+  assertEq(amounts(Buffs.selectRows([ROW('ac', null, 2, 'luck', { target_scope: 'touched animal' })], 'ally')), '',
+    'a scope naming someone else reaches no one here');
+  Buffs.loadData({ _buffs: [{ name: 'Battletide', type: 'custom', castBy: 'enemy', rows: tide }] });
+  const atk = Buffs.getActiveAttackDamage().attack;
+  assertEq(amounts(atk), '-2', 'the routed attack rows follow the caster too');
+});
+
+test('buffs: the same spell twice counts once, the strongest instance', () => {
+  const { Buffs, DND35 } = loadBuffs(null);
+  const sof = [ROW('ac', null, 2, 'deflection', { scaling: { kind: 'per_level', step: 1, per: 6, max: 5 } })];
+  const haste = [ROW('ac', null, 1, 'dodge')];
+  Buffs.loadData({ _buffs: [
+    { name: 'Shield of Faith', type: 'custom', cl: 1, rows: sof },
+    { name: 'Shield of Faith', type: 'custom', cl: 12, castBy: 'ally', rows: sof },
+    { name: 'Haste', type: 'custom', cl: 5, rows: haste },
+    { name: 'haste', type: 'custom', cl: 7, castBy: 'ally', rows: haste },
+  ] });
+  const counted = Buffs.countedBuffs().map(b => `${b.name}@${b.cl}`).join(',');
+  assertEq(counted, 'Shield of Faith@12,haste@7', 'the CL 12 shield (+4) and one haste');
+  const items = Buffs.getActiveACBonuses().items;
+  assertEq(items.map(i => `${i.type}${i.ac}`).join(','), 'Deflection4,Dodge1',
+    'two hastes do not give +2 dodge (stackBonuses sums dodge, so the dedupe is load-bearing)');
+  // Same CL: the larger effect (two rays of enfeeblement, -4 and -6: the -6).
+  Buffs.loadData({ _buffs: [
+    { name: 'Ray of Enfeeblement', type: 'custom', castBy: 'enemy', cl: 3, rows: [ROW('ability', 'Str', -4, 'untyped')] },
+    { name: 'Ray of Enfeeblement', type: 'custom', castBy: 'enemy', cl: 3, rows: [ROW('ability', 'Str', -6, 'untyped')] },
+  ] });
+  assertEq(Buffs.getActiveAbilityRows().map(r => r.amount).join(','), '-6', 'only the best one applies (PHB p.172)');
+  // Unticked ones never count.
+  Buffs.loadData({ _buffs: [{ name: 'Bless', type: 'custom', active: false, rows: [ROW('attack', null, 1, 'morale')] }] });
+  assertEq(Buffs.activeRows().length, 0, 'an unticked buff adds nothing');
+  assert(DND35.stackBonuses, 'data.js loaded');
+});
+
+test('buffs: ability scores are typed across sources; bonus spells leave buffs out', () => {
+  const { Buffs, DND35 } = loadBuffs(null);
+  const body = extractFunctionBody(readSource('app.js'), 'collectActiveBonuses');
+  const names = ['ClassFeatures', 'Equipment', 'Conditions', 'Bloodline', 'Buffs', 'DND35'];
+  const collect = new Function(...names, body);
+  const belt = { getActiveBonuses: () => ({ abilities: { STR: 4 },
+    abilityRows: [{ ability: 'STR', amount: 4, bonus_category: 'enhancement', source: 'Belt of Giant Strength +4' }] }) };
+  const rage = (on) => ({ getActiveBonuses: () => ({ abilities: on ? { STR: 4, CON: 4 } : {}, saveBonuses: [], ac: 0 }) });
+  const run = (buffs, opts = {}) => {
+    Buffs.loadData({ _buffs: buffs });
+    return collect(rage(opts.rage), opts.equipment || belt, undefined, undefined, Buffs, DND35);
+  };
+  const bulls = { name: "Bull's Strength", type: 'custom', rows: [ROW('ability', 'Str', 4, 'enhancement')] };
+  let b = run([bulls]);
+  assertEq(b.abilities.STR, 4, "Bull's Strength +4 and a belt +4 (both enhancement): +4, not +8");
+  assertEq(b.abilityStacks.STR.suppressed.length, 1, 'the other one is kept, shown as not stacking');
+  b = run([{ name: 'Rage (spell)', type: 'custom', rows: [ROW('ability', 'Str', 2, 'morale')] }]);
+  assertEq(b.abilities.STR, 6, 'morale +2 and enhancement +4 add');
+  b = run([bulls], { equipment: { getActiveBonuses: () => ({ abilities: { STR: 2 },
+    abilityRows: [{ ability: 'STR', amount: 2, bonus_category: 'enhancement' }, { ability: 'STR', amount: 2, bonus_category: 'enhancement' }] }) } });
+  assertEq(b.abilities.STR, 4, 'two enhancement items do not add either');
+  b = run([bulls], { rage: true });
+  assertEq(b.abilities.STR, 8, "a barbarian's rage is an untyped +4 (PHB), so it adds to Bull's Strength");
+  assertEq(b.abilities.CON, 4, 'and Con +4');
+  // The case that tells untyped from morale (enhancement + anything adds either
+  // way): rage's +4 with the rage SPELL's +2 morale. Untyped: +6; morale: +4.
+  const none = { getActiveBonuses: () => ({ abilities: {}, abilityRows: [] }) };
+  b = run([{ name: 'Rage (spell)', type: 'custom', rows: [ROW('ability', 'Str', 2, 'morale')] }], { rage: true, equipment: none });
+  assertEq(b.abilities.STR, 6, "a barbarian's rage (untyped, PHB 2778-2779) adds to a morale bonus: +6, not +4");
+  // Bonus spells: PHB eagle's splendor, "do not gain any additional bonus
+  // spells ... but the save DCs ... do increase".
+  b = run([{ name: "Fox's Cunning", type: 'custom', rows: [ROW('ability', 'Int', 4, 'enhancement')] }]);
+  assertEq(b.abilities.INT, 4, "Fox's Cunning raises Int");
+  assertEq(b.abilitiesNoBuffs.INT || 0, 0, '...but not the Int bonus spells read');
+  assertEq(b.abilitiesNoBuffs.STR, 4, 'items still count for bonus spells (only buffs are left out)');
+  const app = readSource('app.js');
+  assert(/bonuses\.bonusSpellAbilityMod = \(ability\) => getAbilityMod\(ability, bonuses\.abilitiesNoBuffs\)/.test(app),
+    'recalcAll hands Spells the no-buff modifier');
+  const rec = extractFunctionBody(readSource('spells.js'), 'recalc');
+  assert(/_getBonusSpellMod = bonuses\.bonusSpellAbilityMod/.test(rec)
+    && /const bonusAbilityMod = bonusAbility && bonusSpellModFn \? bonusSpellModFn\(bonusAbility\)/.test(rec)
+    && /const abilityMod = ability && abilityModFn \? abilityModFn\(ability\)/.test(rec),
+    'Spells.recalc: the DC uses the full modifier, bonus spells the no-buff one');
+  // And the rest of the routing, through the same harness.
+  b = run([{ name: 'Bless', type: 'custom', rows: [ROW('attack', null, 1, 'morale'), ROW('save', 'all', 1, 'morale', { condition: 'against fear effects' })] },
+           { name: 'Greater Magic Weapon', type: 'custom', weaponTarget: 'Longsword', rows: [ROW('attack', null, 3, 'enhancement', { applies_to: 'one_weapon' })] },
+           { name: 'Resistance', type: 'custom', rows: [ROW('save', 'all', 1, 'resistance')] }]);
+  assertEq(b.attackTyped.filter(r => r.origin === 'buff').map(r => r.amount).join(','), '1', 'Bless reaches attackTyped');
+  assertEq(b.attackEnh.map(r => `${r.amount}${r.appliesTo}:${r.weaponTarget}`).join(','), '3one_weapon:Longsword',
+    'a weapon enhancement goes to the Enh max, aimed at its weapon');
+  assertEq(b.saveTyped.will.map(r => `${r.amount} ${r.bonus_category}`).join(','), '1 resistance', 'Resistance reaches the saves');
+  assert(b.saveSituational.some(s => /fear/.test(s.condition)), 'a conditional save row is a note, never a total');
+});
+
+test('buffs: a row reaches the attacks its scope names', () => {
+  const { Buffs } = loadBuffs(null);
+  const ctx = (kind, style, weaponName) => ({ kind, style, weaponName });
+  const sword = ctx('melee', 'one-hand', 'longsword'), bow = ctx('ranged', 'two-hand', 'longbow');
+  const bite = ctx('melee', 'natural', 'bite'), claw = ctx('melee', 'natural', 'claw');
+  const fist = ctx('melee', 'unarmed', 'unarmed strike');
+  const on = (scope, c, w) => Buffs.rowApplies({ appliesTo: scope, weaponTarget: w }, c);
+  assert(on(undefined, bow) && on('all', bite), 'all: everything');
+  assert(on('melee', sword) && !on('melee', bow) && on('ranged', bow) && !on('ranged', sword), 'melee / ranged');
+  assert(on('natural', claw) && !on('natural', sword), 'natural');
+  assert(on('bite', bite) && !on('bite', claw), 'bite: a natural attack named bite');
+  assert(on('manufactured', sword) && !on('manufactured', fist) && !on('manufactured', claw), 'manufactured');
+  assert(on('unarmed', fist) && !on('unarmed', sword), 'unarmed');
+  assert(on('one_weapon', sword, 'Longsword') && !on('one_weapon', bow, 'Longsword') && !on('one_weapon', sword),
+    'one weapon: only the attack it names, and none when it names none');
+  // PHB magic fang: "a slam attack, fist, bite, or other natural weapon"; a
+  // monk's unarmed strike is "treated both as a manufactured weapon and a
+  // natural weapon" for magic fang AND magic weapon (PHB p.41).
+  assert(on('natural', fist), 'a natural-weapon row (magic fang) reaches a fist');
+  assert(!on('manufactured', fist) && Buffs.rowApplies({ appliesTo: 'manufactured' }, Object.assign({ monk: true }, fist)),
+    'a manufactured-weapon row (magic weapon) reaches an unarmed strike only for a monk');
+  const monkLevels = { getClassLevel: (n) => (n === 'Monk' ? 3 : 0) };
+  const asMonk = loadBuffs(null, { ClassPicker: monkLevels }).Buffs;
+  assert(asMonk.rowApplies({ appliesTo: 'manufactured' }, fist) && !asMonk.rowApplies({ appliesTo: 'manufactured' }, claw),
+    '...read from the class list (ClassPicker.getClassLevel), and never a claw');
+  // An unscoped ENHANCEMENT attack row is its one weapon (Boneblade), never every attack.
+  const { BuffRules } = loadBuffs(null);
+  assertEq(BuffRules.attackScope(ROW('attack', null, 1, 'enhancement')), 'one_weapon', 'unscoped enhancement: one weapon');
+  assertEq(BuffRules.attackScope(ROW('attack', null, 1, 'luck')), 'all', 'unscoped luck: every attack');
+  assertEq(BuffRules.attackScope(ROW('attack', 'all', 1, 'enhancement', { applies_to: 'all' })), 'all', 'applies_to wins');
+  assertEq(BuffRules.attackScope(ROW('attack', 'ranged attacks', 1, 'morale')), null, 'a prose target is a note');
+});
+
+test('buffs: an unscoped enhancement row from the DB waits for its weapon (Boneblade)', (db) => {
+  const { Buffs } = loadBuffs(db);
+  const e = Buffs.findEntry('Boneblade', 'spell', '');
+  assert(e && e.rows.some(r => r.bonus_type === 'attack' && !r.applies_to && String(r.bonus_category).toLowerCase() === 'enhancement'),
+    'Boneblade carries an unscoped enhancement attack row (the case this guards)');
+  Buffs.loadData({ _buffs: [{ name: 'Boneblade', source: e.source, type: 'spell', cl: 9 }] });
+  const ad = Buffs.getActiveAttackDamage();
+  assert(ad.attackEnh.length > 0 && ad.attackEnh.every(r => r.appliesTo === 'one_weapon'), 'its enhancement is one weapon\'s');
+  const sword = { kind: 'melee', style: 'one-hand', weaponName: 'Longsword' };
+  assert(!ad.attackEnh.some(r => Buffs.rowApplies(r, sword)), 'with no weapon picked it reaches no attack');
+  Buffs.loadData({ _buffs: [{ name: 'Boneblade', source: e.source, type: 'spell', cl: 9, weaponTarget: 'Longsword' }] });
+  const picked = Buffs.getActiveAttackDamage().attackEnh;
+  assert(picked.some(r => Buffs.rowApplies(r, sword)) && !picked.some(r => Buffs.rowApplies(r, Object.assign({}, sword, { weaponName: 'Dagger' }))),
+    'picked, it reaches that attack and no other');
+});
+
+test('buffs: natural armor, riders and the DB rows of an unedited buff', (db) => {
+  const pushed = new Map();
+  const cleared = [];
+  const DefenseRiders = {
+    applyFromSource: (k, spec) => { if (spec) pushed.set(k, spec); else { pushed.delete(k); cleared.push(k); } },
+    sourceKeys: () => [...pushed.keys()].concat(['buff:Gone', 'race:Elf']) };
+  const { Buffs } = loadBuffs(db, { DefenseRiders });
+  Buffs.loadData({ _buffs: [
+    { name: 'Barkskin', type: 'custom', cl: 6, rows: [ROW('natural_armor', null, 2, 'enhancement', { scaling: { kind: 'per_level', step: 1, per: 3, offset: 3, max: 5 } })] },
+    { name: 'Stone Body', type: 'custom', rows: [ROW('ac', null, 2, 'natural')] },
+    { name: 'Resist Energy', type: 'custom', rows: [ROW('energy_resistance', 'Fire', 10, 'untyped')] },
+  ] });
+  const items = Buffs.getActiveACBonuses().items.map(i => `${i.type}:${i.ac}:${i.touch}:${i.stacks}`).join(',');
+  assertEq(items, 'Natural Armor Enhancement:3:false:false,Natural Armor:2:false:false',
+    'an enhancement TO natural armor is its own best-of bucket; a natural armor bonus overlaps the field');
+  assert(pushed.has('buff:Resist Energy') && pushed.get('buff:Resist Energy').resistances[0].damage_type === 'fire',
+    'energy resistance becomes a DefenseRiders row, keyed buff:<name>');
+  assert(cleared.includes('buff:Gone') && !cleared.includes('race:Elf'),
+    'a stale buff: key is swept on load, and nobody else\'s');
+  const soul = readSource('soulmeld-effects.js');
+  assert(/type: enh \? 'Natural Armor Enhancement' : 'Natural Armor'/.test(soul),
+    'a soulmeld\'s enhancement to natural armor shares the bucket, so it and Barkskin do not add');
+  // The DB: "Greater Magic Weapon" is "Magic Weapon, Greater"; name + source, never an id.
+  const gmw = Buffs.findEntry('Greater Magic Weapon', 'spell', '');
+  assert(gmw && gmw.name === 'Magic Weapon, Greater' && Array.isArray(gmw.rows), 'the inverted name resolves');
+  // Asserted, not `if`-guarded: a DB change must not quietly switch this off.
+  const anyRows = execOne(db, "SELECT name, source FROM entry WHERE type='spell' " +
+    "AND json_array_length(json_extract(data,'$.bonuses')) > 0 " +
+    "AND json_extract(data,'$.bonuses') NOT LIKE '%target_scope%' " +
+    "AND json_extract(data,'$.bonuses') NOT LIKE '%scaling%' ORDER BY name LIMIT 1");
+  assert(anyRows, 'the DB has a spell with plain bonus rows to read live');
+  Buffs.loadData({ _buffs: [{ name: anyRows.name, source: anyRows.source, type: 'spell' }] });
+  assert(Buffs.list()[0].rows === null, 'an unedited book buff stores no rows');
+  assert(Buffs.resolveBuff(Buffs.list()[0]).applied.length + Buffs.resolveBuff(Buffs.list()[0]).unresolved.length > 0,
+    `its rows are read live from the DB (${anyRows.name})`);
+  assertEq(Buffs.collectData()._buffs[0].rows, undefined, '...and are not saved, so a DB fix reaches the character');
+});
+
+// R7 review, rules finding: 82 spells / powers / invocations carry their
+// energy resistance, DR, immunities and fast healing in the DB's top-level
+// fields (DefenseRiders' vocabulary), never as `bonuses` rows. A sent Heart of
+// Fire showed "No effects yet" and pushed no rider.
+test('buffs: a book buff\'s resistances, DR and immunities reach DefenseRiders', (db) => {
+  const pushed = new Map();
+  const DefenseRiders = { applyFromSource: (k, spec) => { if (spec) pushed.set(k, spec); else pushed.delete(k); },
+    sourceKeys: () => [...pushed.keys()] };
+  const { Buffs } = loadBuffs(db, { DefenseRiders });
+  // Every shape the DB ships on these types, read off the DB itself.
+  const kinds = execAll(db, "SELECT " +
+    "SUM(json_extract(data,'$.resistances') IS NOT NULL) AS res, SUM(json_extract(data,'$.damage_reduction') IS NOT NULL) AS dr, " +
+    "SUM(json_extract(data,'$.immunities') IS NOT NULL) AS imm, SUM(json_extract(data,'$.fast_healing') IS NOT NULL) AS fh, " +
+    "SUM(json_extract(data,'$.regeneration') IS NOT NULL) AS regen, SUM(json_extract(data,'$.vulnerabilities') IS NOT NULL) AS vuln " +
+    "FROM entry WHERE type IN ('spell','power','invocation','mystery','maneuver')")[0];
+  assert(kinds.res > 0 && kinds.dr > 0 && kinds.imm > 0, 'the DB still carries these fields (else this guards nothing)');
+  assertEq(`${kinds.regen}/${kinds.vuln}`, '0/0',
+    'no buff entry carries regeneration or vulnerabilities (buff-rules.js reads neither: add them if this changes)');
+  const heart = Buffs.findEntry('Heart of Fire', 'spell', '');
+  assert(heart && heart.rows.some(r => r.bonus_type === 'energy_resistance' && r.target === 'fire' && r.amount === 20),
+    'Heart of Fire\'s resistances (fire 20) become a row');
+  Buffs.loadData({ _buffs: [{ name: 'Heart of Fire', source: heart.source, type: 'spell', cl: 9 }] });
+  const spec = pushed.get('buff:Heart of Fire');
+  assert(spec && spec.resistances.some(r => r.damage_type === 'fire' && r.amount === 20), 'and a DefenseRiders row, unedited');
+  assertEq(Buffs.collectData()._buffs[0].rows, undefined, 'read live, so not saved');
+  // DR: a named bypass, and both dashes the DB uses for "nothing bypasses"
+  // (Ice Shield an em dash, Shield of Lathander an en dash). Read from the
+  // printing the sheet resolves; the Spell Compendium reprints of 19 such
+  // spells (Stone Body, Angelskin, ...) carry none of these fields today.
+  for (const [n, bypass] of [['Ice Shield', null], ['Shield of Lathander', null], ['Transcend Mortality', 'epic']]) {
+    const e = Buffs.findEntry(n, 'spell', '');
+    assert(e, `${n} is in the DB`);
+    const dr = e.rows.find(r => r.bonus_type === 'damage_reduction');
+    assert(dr && dr.amount > 0, `${n}: a DR row`);
+    assertEq(dr.target, bypass, `${n}: its bypass (null = DR X/—)`);
+  }
+  Buffs.loadData({ _buffs: [{ name: 'Shield of Lathander', type: 'spell', cl: 10 }, { name: 'Empyreal Ecstasy', type: 'spell', cl: 10 }] });
+  const lath = pushed.get('buff:Shield of Lathander');
+  assert(lath && lath.damage_reduction.length === 1 && lath.damage_reduction[0].bypass === '' && lath.damage_reduction[0].stacks === false,
+    'Shield of Lathander: DR 15/— (blank bypass), not stacking');
+  const ecstasy = pushed.get('buff:Empyreal Ecstasy');
+  assert(ecstasy && ecstasy.immunities.includes('mind-affecting'), 'Empyreal Ecstasy: immune to mind-affecting');
+  // Fast healing is listed on the card but not pushed: DefenseRiders takes no
+  // fast healing from a source.
+  const fhName = execOne(db, "SELECT name FROM entry WHERE type='spell' AND json_extract(data,'$.fast_healing') IS NOT NULL " +
+    "AND json_extract(data,'$.resistances') IS NULL AND json_extract(data,'$.damage_reduction') IS NULL " +
+    "AND json_extract(data,'$.immunities') IS NULL ORDER BY name LIMIT 1");
+  assert(fhName, 'a spell with fast healing');
+  Buffs.loadData({ _buffs: [{ name: fhName.name, type: 'spell', cl: 10 }] });
+  assert(Buffs.resolveBuff(Buffs.list()[0]).applied.some(r => r.bonus_type === 'fast_healing'), `${fhName.name}: fast healing is a row`);
+  assert(!pushed.has('buff:' + Buffs.list()[0].name), '...that no rider claims');
+});
+
+test('buffs: a friend\'s casting and an enemy\'s are two effects; notes never shadow a total', () => {
+  const { Buffs } = loadBuffs(null);
+  // PHB prayer: +1 luck to allies, -1 luck to enemies. One of each lands both.
+  const prayer = [ROW('attack', null, 1, 'luck', { target_scope: 'self_and_allies', applies_to: 'all' }),
+                  ROW('attack', null, -1, 'luck', { target_scope: 'enemies', applies_to: 'all' })];
+  Buffs.loadData({ _buffs: [{ name: 'Prayer', type: 'custom', castBy: 'ally', cl: 5, rows: prayer },
+                            { name: 'Prayer', type: 'custom', castBy: 'enemy', cl: 9, rows: prayer }] });
+  assertEq(Buffs.countedBuffs().map(b => b.castBy).join(','), 'ally,enemy', 'both castings count');
+  assertEq(Buffs.getActiveAttackDamage().attack.map(r => r.amount).sort().join(','), '-1,1', 'the +1 and the -1 both land');
+  // Two enemies' prayers are one effect.
+  Buffs.loadData({ _buffs: [{ name: 'Prayer', type: 'custom', castBy: 'enemy', cl: 5, rows: prayer },
+                            { name: 'Prayer', type: 'custom', castBy: 'enemy', cl: 9, rows: prayer }] });
+  assertEq(Buffs.countedBuffs().map(b => b.cl).join(','), '9', 'two enemy prayers: one, the higher CL');
+  // A casting whose bigger row is a conditional note does not shadow one that
+  // adds to a total.
+  Buffs.loadData({ _buffs: [
+    { name: 'Same', type: 'custom', cl: 10, rows: [ROW('save', 'all', 4, 'morale', { condition: 'against fear' })] },
+    { name: 'Same', type: 'custom', cl: 1, rows: [ROW('save', 'all', 2, 'morale')] }] });
+  assertEq(Buffs.countedBuffs().map(b => b.cl).join(','), '1', 'the +2 that counts beats the +4 that is a note');
+  assertEq(Buffs.getActiveSaveBonuses().direct.will.map(r => r.amount).join(','), '2', 'so Will gets its +2');
+});
+
+test('buffs: skill rows key to the row skills.js matches, or say they reach none', () => {
+  const { Buffs } = loadBuffs(null, { customSkills: ['Basket Weaving'] });
+  Buffs.loadData({ _buffs: [{ name: 'Skills', type: 'custom', rows: [
+    ROW('skill', 'All skills', 2, 'morale'), ROW('skill', 'Hide', 2, 'competence'),
+    ROW('skill', 'Knowledge (all)', 5, 'insight'), ROW('skill', 'Knowledge (nature)', 1, 'insight'),
+    ROW('skill', 'Hide (in forests)', 4, 'circumstance'), ROW('skill', 'Listen', 3, 'competence', { condition: 'while asleep' }),
+    ROW('skill', 'Animal Empathy', 4, 'competence'), ROW('skill', 'Basket Weaving', 1, 'competence'),
+  ] }] });
+  const sk = Buffs.getActiveSkillBonuses();
+  assertEq(sk.direct.map(r => `${r.skill}:${r.amount}`).join(','),
+    'all:2,hide:2,knowledge:5,knowledge (nature):1,basket weaving:1',
+    '"all skills" is all; a name is lower-cased; "Knowledge (all)" is the base, which reaches every Knowledge row; a custom skill counts');
+  assertEq(sk.situational.map(r => `${r.skill}:${r.amount}:${r.condition}`).join(','),
+    'hide:4:in forests,listen:3:while asleep', 'a parenthetical on a non-subtype skill, and a condition, are notes');
+  assert(!sk.direct.concat(sk.situational).some(r => /animal/.test(r.skill)), 'a 3.0 skill the sheet lacks lands nowhere...');
+  assert(sk.direct.every(r => r.origin === 'buff' && r.bonus_category), '...and every row is typed, tagged buff');
+  // skills.js stacks these per row with the conditions, custom skills too.
+  const s = readSource('skills.js');
+  // nameBase: a fixed Knowledge row's base from its name (it has no
+  // data-subtype-of), so "Knowledge (all)" reaches it (found by RQ108).
+  assert(/const cb = condBuffFor\(\["all", blKey, blBaseKey, nameBase\]\.filter\(Boolean\)\);/.test(s),
+    'a standard row stacks its own name, its subtype base (or its name\'s, for Knowledge) and "all"');
+  assert(/const cb = condBuffFor\(\["all", customName\]\.filter\(Boolean\)\);/.test(s)
+    && /const total = abilityMod \+ ranks \+ misc \+ cb\.total;/.test(s),
+    'a custom skill gets the conditions AND the all-skills buffs (one stack, not a separate condition total)');
+});
+
+test('buffs: speed, initiative, grapple, ability checks, DR and the published counted flag', () => {
+  const { Buffs, DND35 } = loadBuffs(null);
+  const mix = [ROW('speed', 'land', 10, 'enhancement'), Object.assign(ROW('speed', null, 20, 'enhancement'), { mode: 'fly' }),
+    ROW('initiative', null, 2, 'insight'), ROW('grapple', null, 4, 'enhancement'),
+    ROW('ability_check', 'Str', 2, 'competence'), ROW('damage_reduction', 'magic', 5, 'untyped'),
+    ROW('immunity', 'poison', null, 'untyped')];
+  Buffs.loadData({ _buffs: [{ name: 'Mix', type: 'custom', rows: mix }, { name: 'Mix', type: 'custom', castBy: 'ally', rows: [ROW('initiative', null, 1, 'insight')] }] });
+  const sp = DND35.categorizeSpeedBonuses(Buffs.getActiveSpeedBonuses());
+  assertEq(`${sp.land.addTotal}/${sp.fly.addTotal}`, '10/20', 'each speed row lands in its own mode');
+  assertEq(Buffs.getActiveInitiativeBonuses().direct.map(r => `${r.amount} ${r.bonus_category}`).join(','), '2 insight', 'initiative');
+  assertEq(Buffs.getActiveGrappleBonuses().direct.map(r => `${r.amount} ${r.bonus_category}`).join(','), '4 enhancement', 'grapple');
+  assertEq(Buffs.getActiveAbilityCheckBonuses().direct.map(r => `${r.ability} ${r.amount}`).join(','), 'STR 2', 'Str checks');
+  const spec = Buffs.getDefenseRiderSpec().find(s => s.key === 'buff:Mix').spec;
+  assertEq(JSON.stringify(spec.damage_reduction), JSON.stringify([{ amount: 5, bypass: 'magic', stacks: false }]),
+    'DR 5/magic, flagged not stacking (DMG p.292: the sheet never resolves it)');
+  assertEq(spec.immunities.join(','), 'poison', 'an immunity row');
+  // The weaker same-name casting is published, and published as not counted.
+  const pub = Buffs.publish();
+  assertEq(pub.map(b => `${b.cast_by}:${b.active}:${b.counted}`).join(','), 'self:true:true,ally:true:false',
+    'live bus: the shadowed casting says counted:false');
+});
+
+// The editor's property the triage singled out (soulmeld-effects.js readBlock
+// rebuilt a row from the DOM and dropped its scaling and scope): an edit
+// changes ONE field of the row object, and the first edit takes the book's
+// rows over, whole.
+test('buffs: an edit changes one field and keeps the book row\'s scaling and scope', () => {
+  const book = [{ bonus_type: 'ac', target: null, amount: 2, bonus_category: 'deflection', condition: null,
+    target_scope: 'self_and_allies', scaling: { kind: 'per_level', step: 1, per: 6, max: 5 } }];
+  const DB = { isLoaded: () => true, query: () => [],
+    queryOne: () => ({ id: 7, name: 'Test Ward', type: 'spell', source: 'Testbook', version: '3.5',
+      b: JSON.stringify(book), res: null, dr: null, imm: null, fh: null }) };
+  const { Buffs } = loadBuffs(null, { DB });
+  Buffs.loadData({ _buffs: [{ name: 'Test Ward', source: 'Testbook', type: 'spell', cl: 12 }] });
+  const b = Buffs.list()[0];
+  assertEq(b.rows, null, 'unedited: the book\'s rows, read live');
+  assertEq(Buffs.getActiveACBonuses().items.map(i => i.ac).join(','), '4', 'CL 12: +2 and two steps');
+  const rowEl = { dataset: { rowIdx: '0' } };
+  const control = (cls, value) => ({ value, classList: { contains: (c) => c === cls },
+    closest: (s) => (s === '.buff-row' ? rowEl : null) });
+  assert(Buffs.applyField(b, control('buff-row-amount', '3')), 'the amount box edits the row');
+  assert(Array.isArray(b.rows) && b.rows !== book, 'the first edit copies the book\'s rows into the buff');
+  const r = b.rows[0];
+  assertEq(r.amount, 3, 'the amount changed');
+  assertEq(JSON.stringify(r.scaling), JSON.stringify(book[0].scaling), 'its scaling did not');
+  assertEq(r.target_scope, 'self_and_allies', 'nor its scope');
+  assertEq(r.bonus_category, 'deflection', 'nor its type');
+  assert(Buffs.applyField(b, control('buff-row-type', 'luck')), 'the type select edits the row');
+  assertEq(`${r.amount}/${r.bonus_category}/${r.scaling && r.scaling.max}`, '3/luck/5', 'one field at a time');
+  assertEq(Buffs.getActiveACBonuses().items.map(i => `${i.type}${i.ac}`).join(','), 'Luck5', 'CL 12: 3 + 2, capped at 5');
+  const saved = Buffs.collectData()._buffs[0];
+  assert(Array.isArray(saved.rows) && saved.rows[0].scaling && saved.rows[0].target_scope === 'self_and_allies',
+    'the owned rows are saved whole, scaling and scope included');
+  assert(/if \(t\.closest\('\.buff-reset-db'\)\) \{ b\.rows = null;/.test(readSource('buffs.js')),
+    '"Use the book\'s rows" drops the edits and reads the DB again');
+});
+
+// The damage half of the attack route, through the real DamageCalc.recalcRow
+// on a fake attack entry (only the controls it reads).
+test('buffs: a damage row reaches the damage figure, typed with the conditions, by scope', () => {
+  const { Buffs, DND35 } = loadBuffs(null);
+  const DamageCalc = new Function('window', 'DND35', readSource('damage-calc.js') + '\nreturn DamageCalc;')({}, DND35);
+  const el = (fields = {}, kids = {}) => Object.assign({ value: '', textContent: '', title: '', checked: false,
+    readOnly: false, dataset: {}, style: {}, classList: { add() {}, remove() {} },
+    querySelector: (s) => kids[s] || null, querySelectorAll: (s) => kids[s + '*'] || [] }, fields);
+  function swing(name, style, kind, conditions) {
+    const term = el({}, { '.dmg-abil': el({ value: 'STR' }), '.dmg-abil-mult': el({ value: 'auto' }), '.dmg-abil-val': el() });
+    const kids = { '.dmg-style': el({ value: style }), '.dmg-enh': el({ value: '0' }), '.dmg-misc': el(),
+      '.dmg-dice': el({ value: '1d8' }), '.dmg-total': el(), '.dmg-auto-cb': el({ checked: true }),
+      '.dmg-buff': el(), '.dmg-cond': el(), '.dmg-buff-term': el(), '.dmg-cond-term': el(), '.dmg-abil-term*': [term] };
+    const out = el();
+    const entry = el({}, { '.damage-calc-row': el({ parentElement: el() }, kids), '.atk-name': el({ value: name }), '.atk-damage': out });
+    const bd = Buffs.getActiveAttackDamage();
+    const at = { kind, style, weaponName: name };
+    DamageCalc.recalcRow(entry, { getAbilityMod: () => 2, kind, conditionDamage: (conditions || []).concat(bd.damage),
+      applies: (b) => Buffs.rowApplies(b, at), buffDamageEnh: bd.damageEnh });
+    return `${out.value} buff ${kids['.dmg-buff'].textContent || '+0'} cond ${kids['.dmg-cond'].textContent || '+0'}`;
+  }
+  const luck = (n, more) => ROW('damage', null, n, 'luck', Object.assign({ applies_to: 'all' }, more));
+  Buffs.loadData({ _buffs: [{ name: 'Divine Favor', type: 'custom', rows: [luck(1)] }] });
+  assertEq(swing('Longsword', 'one-hand', 'melee'), '1d8+3 buff +1 cond +0', 'Divine Favor +1 luck: Str 2 + 1');
+  const sickened = [{ amount: -2, bonus_category: 'untyped', source: 'Sickened' }];
+  assertEq(swing('Longsword', 'one-hand', 'melee', sickened), '1d8+1 buff +1 cond -2', 'with Sickened: one stack, two terms');
+  Buffs.loadData({ _buffs: [{ name: 'Divine Favor', type: 'custom', rows: [luck(1)] },
+                            { name: 'Other Luck', type: 'custom', rows: [luck(3)] }] });
+  assertEq(swing('Longsword', 'one-hand', 'melee'), '1d8+5 buff +3 cond +0', 'two luck bonuses: the better one (+3), not +4');
+  Buffs.loadData({ _buffs: [{ name: 'Archer', type: 'custom', rows: [ROW('damage', null, 2, 'competence', { applies_to: 'ranged' })] }] });
+  assertEq(swing('Longsword', 'one-hand', 'melee'), '1d8+2 buff +0 cond +0', 'a ranged row leaves the melee row alone');
+  assertEq(swing('Longbow', 'two-hand', 'ranged'), '1d8+5 buff +2 cond +0', '...and reaches the ranged one (two-hand Str 3 + 2)');
+  Buffs.loadData({ _buffs: [{ name: 'Magic Weapon', type: 'custom', weaponTarget: 'Longsword',
+    rows: [ROW('damage', null, 3, 'enhancement', { applies_to: 'one_weapon' })] }] });
+  assertEq(swing('Longsword', 'one-hand', 'melee'), '1d8+5 buff +0 cond +0', 'an enhancement row goes to Enh (+3), on its weapon');
+  assertEq(swing('Dagger', 'one-hand', 'melee'), '1d8+2 buff +0 cond +0', '...and nowhere else');
+});
+
+test('buffs: item ability boxes are typed by the item; amulets of natural armor share Barkskin\'s bucket', () => {
+  const eq = readSource('equipment.js');
+  const itemAbilityType = new Function('itemDbRows',
+    `return function itemAbilityType(name, ab) {${extractFunctionBody(eq, 'itemAbilityType')}};`)((name) =>
+    (/purple plume/i.test(name) ? [{ bonus_type: 'ability', target: 'Cha', amount: 2, bonus_category: 'untyped', condition: null }]
+      : /bones/i.test(name) ? [{ bonus_type: 'ability', target: 'Con', amount: 2, bonus_category: 'inherent', condition: null }] : []));
+  assertEq(itemAbilityType('Belt of Giant Strength +4', 'STR'), 'enhancement', 'a belt: enhancement (PHB p.172)');
+  assertEq(itemAbilityType('Manual of Bodily Health +2', 'CON'), 'inherent', 'a manual: inherent (DMG)');
+  assertEq(itemAbilityType('Tome of Clear Thought +3', 'INT'), 'inherent', 'a tome: inherent');
+  assertEq(itemAbilityType('Helm of the Purple Plume', 'CHA'), 'untyped', 'a DB row\'s own type wins (Complete Divine: untyped)');
+  assertEq(itemAbilityType('Silthilar Bones', 'CON'), 'inherent', '...for its ability');
+  assertEq(itemAbilityType('Helm of the Purple Plume', 'STR'), 'enhancement', '...and only for its ability');
+  assert(/bonus_category: itemAbilityType\(name, ab\)/.test(extractFunctionBody(eq, 'getActiveBonuses')),
+    'getActiveBonuses types each box by its item');
+  // Through the real collectActiveBonuses: a manual (inherent) and an amulet of
+  // health (enhancement) add; it was +4 when every box was enhancement.
+  const { Buffs, DND35 } = loadBuffs(null);
+  const collect = new Function('ClassFeatures', 'Equipment', 'Conditions', 'Bloodline', 'Buffs', 'DND35',
+    extractFunctionBody(readSource('app.js'), 'collectActiveBonuses'));
+  const items = { getActiveBonuses: () => ({ abilities: { CON: 6 }, abilityRows: [
+    { ability: 'CON', amount: 2, bonus_category: itemAbilityType('Manual of Bodily Health +2', 'CON'), source: 'Manual' },
+    { ability: 'CON', amount: 4, bonus_category: itemAbilityType('Amulet of Health +4', 'CON'), source: 'Amulet' }] }) };
+  Buffs.loadData({});
+  const b = collect({ getActiveBonuses: () => ({ abilities: {}, saveBonuses: [], ac: 0 }) }, items, undefined, undefined, Buffs, DND35);
+  assertEq(b.abilities.CON, 6, 'manual +2 (inherent) and amulet of health +4 (enhancement): Con +6');
+  // The amulet: an enhancement TO natural armor (DMG), the bucket Barkskin uses.
+  assert(/"Natural Armor Enhancement"/.test(eq.slice(eq.indexOf('const BONUS_TYPES'), eq.indexOf('];', eq.indexOf('const BONUS_TYPES')))),
+    'a protective row can be typed Natural Armor Enhancement');
+  const migrate = new Function(`return function migrateAcBonus(itemName, b) {${extractFunctionBody(eq, 'migrateAcBonus')}};`)();
+  const old = { ac: '2', type: 'Natural Armor', touch: false, flatfooted: true };
+  assertEq(migrate('Amulet of Natural Armor +2', old).type, 'Natural Armor Enhancement', 'an older amulet row moves to it');
+  assertEq(migrate('Amulet of Natural Armor +2', Object.assign({ typeChosen: true }, old)).type, 'Natural Armor', 'a type the player picked stays');
+  assertEq(migrate('Hide Armor of Bark', old).type, 'Natural Armor', 'any other item is left alone');
+  assert(/data\.acBonuses\.forEach\(b => addACBonus\(div, migrateAcBonus\(data\.name, b\)\)\)/.test(eq)
+    && /if \(row\.dataset\.typeChosen === "1"\) b\.typeChosen = true;/.test(eq)
+    && /if \(data\.typeChosen\) row\.dataset\.typeChosen = "1";/.test(eq),
+    'the loader migrates, and the player\'s pick round-trips');
+  // Barkskin +3 and an amulet +2 in one bucket: +3, not +5 (PHB barkskin: "not
+  // with other enhancement bonuses to natural armor").
+  const onion = [{ type: 'Natural Armor Enhancement', ac: 2 }, { type: 'Natural Armor Enhancement', ac: 3 }];
+  const best = {};
+  for (const i of onion) if (!best[i.type] || i.ac > best[i.type]) best[i.type] = i.ac;
+  assertEq(best['Natural Armor Enhancement'], 3, 'best of the bucket');
+});
+
+test('buffs: no buff send on a soulmeld\'s row, and bonus power points leave buffs out', () => {
+  const f = readSource('feats.js');
+  assert(/if \(typeof Buffs !== "undefined" && !div\.hasAttribute\(SA_DERIVED\)\) \{/.test(f),
+    'a soulmeld-derived special ability has no send button (SoulmeldEffects already applies it)');
+  // XPH animal affinity: a buffed manifesting ability gives no bonus power
+  // points, but the power DCs rise.
+  const rec = extractFunctionBody(readSource('spells.js'), 'recalc');
+  assert(/const ppAbilityMod = ability && bonusSpellModFn \? bonusSpellModFn\(ability\) : 0;/.test(rec)
+    && /Math\.floor\(ppAbilityMod \* manifesterLevel \/ 2\)/.test(rec), 'bonus PP read the no-buff modifier');
+  assert(/dcEl\.textContent = ability \? 10 \+ i \+ abilityMod/.test(rec), 'the power DC keeps the full one');
+});
+
+test('save: buffs persist by name + source + type, never an entry id', () => {
+  const { Buffs } = loadBuffs(null);
+  Buffs.loadData({ _buffs: [
+    { id: 4242, name: "Bull's Strength", source: "Player's Handbook (Premium Edition)", type: 'spell', castBy: 'ally', cl: 5, active: true },
+    { name: '[Kraken] Improved Grab (Ex)', type: 'special', ref: { kind: 'creature', owner: 'Kraken', source: 'Monster Manual', name: 'Improved Grab' } },
+    { name: 'Odd', type: 'nonsense', castBy: 'goblin' },
+  ] });
+  const saved = Buffs.collectData()._buffs;
+  assertEq(saved.length, 3, 'all three');
+  assert(saved.every(b => !('id' in b) && 'name' in b && 'source' in b && 'type' in b), 'name + source + type, no id');
+  assertEq(saved[0].castBy + saved[0].cl + saved[0].active, 'ally5true', 'caster, CL and on/off round-trip');
+  assertEq(saved[1].ref.source, 'Monster Manual', 'a special ability keeps its pin');
+  assertEq(saved[1].rows.length, 0, 'and prefills nothing: its owner already routes its rows');
+  assertEq(`${saved[2].type}/${saved[2].castBy}`, 'custom/self', 'an unknown type or caster loads as a safe default');
+  const body = extractFunctionBody(readSource('buffs.js'), 'collectData');
+  assert(!/\bid\b/.test(body.replace(/\/\/[^\n]*/g, '')), 'collectData writes no id');
+  Buffs.loadData({});
+  assertEq(Buffs.collectData()._buffs.length, 0, 'an old save without _buffs loads an empty stack');
+  const app = readSource('app.js');
+  const load = extractFunctionBody(app, 'loadData');
+  assert(load.indexOf('DefenseRiders.loadData(data)') < load.indexOf('Buffs.loadData(data)'),
+    'Buffs loads after DefenseRiders, whose buff: rows it re-pushes');
+  assert(/lastRiderSig = null;/.test(extractFunctionBody(readSource('buffs.js'), 'loadData')),
+    'a load resets the rider signature (save-stability #9)');
+});
+
+test('buffs: the UI never reuses the magic-item classes, and every select has value=', () => {
+  const src = readSource('buffs.js').split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n');
+  assert(!/magic-item-entry/.test(src), 'no .magic-item-entry (equipment.js reads it document-wide)');
+  assert(!/["'. ]mi-[a-z]/.test(src), 'no .mi-* class');
+  const opts = src.match(/<option[^>]*>/g) || [];
+  assert(opts.length > 0 && opts.every(o => /value=/.test(o)), 'every <option> carries value=');
+  assert(!/\.label\s*=/.test(src), 'no option.label on a datalist');
+  // The send buttons: one per row builder, one delegated handler.
+  for (const [file, kind] of [['spells.js', 'spell'], ['spells.js', 'power'], ['spells.js', 'invocation'],
+                              ['shadowcaster.js', 'mystery'], ['feats.js', 'special']]) {
+    assert(readSource(file).includes(`Buffs.sendButtonHtml("${kind}")`), `${file} rows send ${kind}`);
+  }
+  assertEq((readSource('spells.js').match(/Buffs\.sendButtonHtml\("spell"\)/g) || []).length, 2,
+    'a spell is sent from its Known row and its Prepared row');
+  assert(/sendButtonHtml\(cfg\.type === "psilike" \? "psilike" : "sla"\)/.test(readSource('sla.js')), 'the SLA / psi-like factory');
+  assert(/prep\.dataset\.base/.test(src), 'a prepared row sends its base spell, not the metamagic display name');
+  assert(/renderAbilityRules,/.test(readSource('feats.js')), 'Feats exports renderAbilityRules for the ⓘ');
 });
 
 (async function main() {

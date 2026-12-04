@@ -156,6 +156,8 @@ const DamageCalc = (function () {
         <span class="atk-calc-term dmg-spec-term" style="display:none" title="Weapon Specialization / Greater Weapon Specialization for this weapon, read from the Feats tab."><span class="atk-calc-k">Spec</span><span class="calc-field dmg-spec">+0</span></span>
         <span class="atk-calc-op dmg-cond-op" style="display:none">+</span>
         <span class="atk-calc-term dmg-cond-term" style="display:none"><span class="atk-calc-k">Cond</span><span class="calc-field dmg-cond">+0</span></span>
+        <span class="atk-calc-op dmg-buff-op" style="display:none">+</span>
+        <span class="atk-calc-term dmg-buff-term" style="display:none"><span class="atk-calc-k">Buff</span><span class="calc-field dmg-buff">+0</span></span>
         <span class="atk-calc-op">+</span>
         <span class="atk-calc-term"><span class="atk-calc-k">Other</span><input type="text" class="dmg-misc" value="${esc(data.misc || '')}" placeholder="0"></span>
         <span class="atk-calc-op">=</span>
@@ -304,19 +306,33 @@ const DamageCalc = (function () {
       ? CombatOptions.damageBonus(paMult) : 0;
     setTerm(row, '.dmg-pa', '.dmg-pa-term', '.dmg-pa-op', pa);
 
-    // Conditions on weapon damage (Sickened -2, report rmwq0eoqi-ik8v),
-    // stacked as typed modifiers like the attack side.
-    const condList = Array.isArray(ctx.conditionDamage) ? ctx.conditionDamage : [];
-    const cond = condList.length
+    // Conditions on weapon damage (Sickened -2, report rmwq0eoqi-ik8v) and the
+    // Buff Stack's damage rows (origin 'buff'), stacked as typed modifiers in
+    // ONE pass like the attack side, filtered to the rows that reach this
+    // weapon (melee / ranged / natural / one named weapon: ctx.applies, from
+    // the attack calculator). Shown as two terms, Cond and Buff.
+    const applies = typeof ctx.applies === 'function' ? ctx.applies
+      : (b) => !b.appliesTo || b.appliesTo === (ctx.kind === 'ranged' ? 'ranged' : 'melee');
+    const condList = (Array.isArray(ctx.conditionDamage) ? ctx.conditionDamage : []).filter(applies);
+    const condStack = condList.length
       ? ((typeof DND35 !== 'undefined' && DND35.stackBonuses)
-          ? DND35.stackBonuses(condList).total
-          : condList.reduce((s, b) => s + b.amount, 0))
-      : 0;
+          ? DND35.stackBonuses(condList)
+          : { total: condList.reduce((s, b) => s + b.amount, 0), applied: condList })
+      : { total: 0, applied: [] };
+    const buffDmg = (condStack.applied || []).filter(b => b.origin === 'buff')
+      .reduce((s, b) => s + b.amount, 0);
+    const cond = condStack.total - buffDmg;
     setTerm(row, '.dmg-cond', '.dmg-cond-term', '.dmg-cond-op', cond);
+    setTerm(row, '.dmg-buff', '.dmg-buff-term', '.dmg-buff-op', buffDmg);
     const condTerm = row.querySelector('.dmg-cond-term');
     if (condTerm) {
       condTerm.title = 'Conditions (Character tab): '
-        + condList.map(b => `${b.amount > 0 ? '+' : ''}${b.amount} ${b.source}`).join(', ');
+        + condList.filter(b => b.origin !== 'buff').map(b => `${b.amount > 0 ? '+' : ''}${b.amount} ${b.source}`).join(', ');
+    }
+    const buffTerm = row.querySelector('.dmg-buff-term');
+    if (buffTerm) {
+      buffTerm.title = 'Buff Stack (Character tab): '
+        + (condStack.applied || []).filter(b => b.origin === 'buff').map(b => `${b.amount > 0 ? '+' : ''}${b.amount} ${b.source}`).join(', ');
     }
 
     // Weapon Specialization, matched to this row's weapon name by the same
@@ -350,12 +366,16 @@ const DamageCalc = (function () {
     // comes from a soulmeld — so the damage row showed nothing while the
     // attack row showed "+3", which reads as "it applies to attack and not to
     // damage". It applies to both; this says so.
+    // A Buff Stack enhancement (Greater Magic Weapon on this weapon).
+    const buffEnh = (Array.isArray(ctx.buffDamageEnh) ? ctx.buffDamageEnh : []).filter(applies)
+      .reduce((m, b) => Math.max(m, b.amount), 0);
     const enhChip = row.querySelector('.dmg-enh-meld');
     if (enhChip) {
-      const show = meldEnh > (num(row.querySelector('.dmg-enh').value));
-      enhChip.textContent = show ? `+${meldEnh}` : '';
+      const best = Math.max(meldEnh, buffEnh);
+      const show = best > (num(row.querySelector('.dmg-enh').value));
+      enhChip.textContent = show ? `+${best}` : '';
       enhChip.title = show
-        ? 'Enhancement bonus from a soulmeld. Enhancement bonuses do not '
+        ? `Enhancement bonus from ${buffEnh >= meldEnh ? 'the Buff Stack' : 'a soulmeld'}. Enhancement bonuses do not `
           + 'stack — the highest applies, so this supersedes the box.'
         : '';
       enhChip.style.display = show ? '' : 'none';
@@ -364,13 +384,13 @@ const DamageCalc = (function () {
     // HIGHEST enhancement applies, they do not sum. `.dmg-enh` stays the
     // player's own field — the effective value shows in the attack row's Enh
     // term and in this total, rather than being written into a box they own.
-    const enhEff = Math.max(enh, meldEnh);
+    const enhEff = Math.max(enh, meldEnh, buffEnh);
     // Stashed so the structured publisher reports the enhancement that ACTUALLY
     // applied. It used to read the input box, which meant a soulmeld's +3 was
     // in the damage string and absent from `damage_structured.enhancement` —
     // the components not summing to the total they sit beside.
     row.dataset.enhEffective = String(enhEff);
-    const flat = abilTotal + enhEff + pa + spec + meld + misc + cond;
+    const flat = abilTotal + enhEff + pa + spec + meld + misc + cond + buffDmg;
     const typedDice = (row.querySelector('.dmg-dice').value || '').trim();
 
     // DAMAGE STEPS — effects that move the die UP the progression rather than
@@ -653,6 +673,8 @@ const DamageCalc = (function () {
     // Sickened's -2 and the like (report rmwq0eoqi-ik8v), so the components
     // still sum to flat_total.
     const conditions = readTerm('.dmg-cond');
+    // The Buff Stack's share (schema 10), so the components still sum.
+    const buffs = readTerm('.dmg-buff');
     const ranged = entry.querySelector('.atk-calc-kind')?.value === 'ranged';
     return {
       dice: (row.querySelector('.dmg-dice').value || '').trim() || null,
@@ -669,9 +691,10 @@ const DamageCalc = (function () {
       weapon_specialization: weaponSpec,
       soulmeld: soulmeld,
       conditions: conditions,
+      buffs: buffs,
       misc: misc,
       // Everything that is not dice, summed the way the sheet sums it.
-      flat_total: abilityTotal + enh + powerAttack + weaponSpec + soulmeld + conditions + misc,
+      flat_total: abilityTotal + enh + powerAttack + weaponSpec + soulmeld + conditions + buffs + misc,
       // What the sheet renders, for a consumer that just wants the line.
       rendered: (row.querySelector('.dmg-total') || {}).textContent || null,
       // Whether the equation is DRIVING the free-text box. Unticked, the string

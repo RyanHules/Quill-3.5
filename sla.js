@@ -214,6 +214,7 @@ const _INNATE = (function () {
           <div class="field field-sm"><label>Save DC</label><input type="number" class="sla-dc" value="${esc(s.dc || "")}" data-auto="${auto}"></div>
           <div class="field sla-src-wrap"><label>Source</label><input type="text" class="sla-source" value="${esc(s.source || "")}" placeholder="race / feat / class"></div>
           <button class="btn-feat-info sla-info" type="button" title="${cfg.infoTitle}" aria-expanded="false">ⓘ</button>
+          ${typeof Buffs !== "undefined" ? Buffs.sendButtonHtml(cfg.type === "psilike" ? "psilike" : "sla") : ""}
           <button class="btn-remove sla-remove" type="button" title="Remove">X</button>
         </div>${cond}
       </div>`;

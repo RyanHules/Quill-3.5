@@ -185,6 +185,22 @@ def test_structural_fields_are_refused_with_a_reason():
           "structural" in reasons.get("abilities.str.score", ""), str(reasons))
 
 
+def test_the_buff_stack_is_refused_with_a_reason():
+    """Schema 10: the Buff Stack is the sheet's. A consumer writing `buffs`
+    (its own overlay) is refused, and told why, rather than silently dropped
+    by default-deny: the reason is what stops a double count."""
+    key = "active/Buffs"
+    publish(key, snapshot("Buffs"))
+    for field in ["buffs", "buffs.0.active", "buffs_tracked"]:
+        status, data = call("POST", "/api/live-write/" + urllib.request.quote(key, safe=""),
+                            {"fields": {field: []}})
+        reasons = [r["reason"] for r in (data or {}).get("rejected", [])]
+        check(f"buffs: `{field}` is refused before queueing",
+              status == 400 and (data or {}).get("reason") == "no-writable-fields", f"{status} {data}")
+        check(f"buffs: `{field}` names the Buff Stack and the double count",
+              any("Buff Stack" in r and "twice" in r for r in reasons), str(reasons))
+
+
 def test_an_unrecognised_field_is_refused_by_default():
     """DEFAULT-DENY, tested on its own.
 
@@ -780,6 +796,7 @@ def main():
                    test_write_without_a_tab_is_refused,
                    test_write_to_a_stale_tab_is_refused,
                    test_structural_fields_are_refused_with_a_reason,
+                   test_the_buff_stack_is_refused_with_a_reason,
                    test_an_unrecognised_field_is_refused_by_default,
                    test_type_errors_come_back_to_the_writer,
                    test_round_trip_returns_the_post_write_snapshot,

@@ -102,7 +102,18 @@
   //    and an auto damage figure Sickened's -2; Power Attack and Combat
   //    Expertise reach melee rows only (report rmwq0eoqi-ik8v). A typed bonus
   //    is unchanged. Additive.
-  var SCHEMA = 9;
+  // 10: + `buffs` and `buffs_tracked`, and `buffs` in `damage_structured`. The
+  //    Buff Stack (report rmx5yyxyo-6e29, Ryan's ruling 2026-12-03) folds every
+  //    ACTIVE buff into the published totals — AC, saves, initiative, grapple,
+  //    skills, ability scores and modifiers, speed, an auto attack bonus and an
+  //    auto damage figure — typed, so it never stacks with a same-type bonus
+  //    the sheet already counts. A consumer that keeps its own buff overlay
+  //    must stop adding the ones listed here, or it counts them twice.
+  //    `buffs_tracked: true` says the sheet owns this list: an EMPTY `buffs` is
+  //    then a real "no buffs", not "nobody entered them here" (the consumer's
+  //    stated reason for declining a sheet-side surface). Not writable: the
+  //    player ticks buffs on the sheet. Additive.
+  var SCHEMA = 10;
   var DEBOUNCE_MS = 400;      // recalcAll can fire in bursts; publish the tail
   var WATCH_MS = 1500;        // change-detection poll (the reliable path)
   var HEARTBEAT_MS = 20000;   // well inside the server's 90s stale window
@@ -974,6 +985,20 @@
     return null;
   }
 
+  // Schema 10. Each buff: {name, source, type, cast_by, cl, active, counted}.
+  // `counted` is false for an active buff a stronger casting of the same spell
+  // supersedes (PHB p.171: only the best one applies). The totals above
+  // already include every counted one. Both keys absent when the module is,
+  // so "not modelled" never reads as "none".
+  function buffs() {
+    try {
+      if (typeof Buffs !== 'undefined' && Buffs.publish) {
+        return { buffs: Buffs.publish(), buffs_tracked: true };
+      }
+    } catch (e) { /* module mid-load */ }
+    return {};
+  }
+
   // NOTE: deliberately carries NO timestamp. `published_at` is stamped on in
   // publish() instead, because this object doubles as the change-detection
   // fingerprint — embedding a clock here would make every comparison differ
@@ -1046,6 +1071,8 @@
       // "Energy drained" (negative levels). Absent key = 1, like the save.
       condition_counts: (typeof Conditions !== 'undefined' && Conditions.collectData)
         ? (Conditions.collectData().conditionCounts || {}) : {},
+      // Schema 10: the Buff Stack and the flag that it is tracked here.
+      ...buffs(),
       // Null when nothing is shaped — an incarnum character with no melds up
       // and a character who has never heard of incarnum are different states,
       // but neither is one a consumer needs to distinguish, and null is the

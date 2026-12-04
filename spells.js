@@ -8,6 +8,7 @@ const Spells = (function () {
   const int = (v) => parseInt(v) || 0;
   let casterIndex = 0;
   let _getAbilityMod = null;
+  let _getBonusSpellMod = null;   // bonus spells: no Buff Stack rows (recalc)
   const SPELL_LABELS = ["0 (Cantrips)", "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th"];
   const SPELL_LIST_LABELS = ["0-Level (Cantrips)", "1st Level", "2nd Level", "3rd Level", "4th Level", "5th Level", "6th Level", "7th Level", "8th Level", "9th Level"];
   const SPELL_SHORT = ["0", "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th"];
@@ -681,6 +682,7 @@ const Spells = (function () {
       `<button class="btn-feat-info sc-prep-info" title="Show rules">ⓘ</button>` +
       `<button class="btn-feat-info sc-prep-edit-mm" title="Edit metamagic" ` +
       `style="display:${hasMM ? '' : 'none'}">✏</button>` +
+      (typeof Buffs !== "undefined" ? Buffs.sendButtonHtml("spell") : "") +
       `<button class="btn-remove sc-prep-remove" title="Remove">X</button>`;
     listEl.appendChild(row);
 
@@ -991,6 +993,7 @@ const Spells = (function () {
       `<button class="btn-feat-info sc-known-mm" title="Prepare with metamagic" ` +
       `style="display:none">&#10024;</button>` +
       `<button class="btn-feat-info sc-known-to-prep" title="Copy to Prepared">&rarr;</button>` +
+      (typeof Buffs !== "undefined" ? Buffs.sendButtonHtml("spell") : "") +
       `<button class="btn-remove sc-known-remove" title="Remove">X</button>`;
     listEl.appendChild(row);
     const nameInput = row.querySelector(".sc-known-name");
@@ -1883,6 +1886,7 @@ const Spells = (function () {
       `value="${escapeAttr(powerName || "")}" placeholder="Power name">` +
       `<button class="btn-feat-info psi-known-info sc-known-info" ` +
       `title="Show rules">ⓘ</button>` +
+      (typeof Buffs !== "undefined" ? Buffs.sendButtonHtml("power") : "") +
       `<button class="btn-remove psi-known-remove sc-known-remove" ` +
       `title="Remove">X</button>`;
     listEl.appendChild(row);
@@ -2460,6 +2464,7 @@ const Spells = (function () {
       `<input type="text" class="invo-known-name" autocomplete="off" ` +
       `value="${escapeAttr(name)}" placeholder="Invocation name">` +
       `<button class="btn-feat-info invo-known-info" title="Show rules">&#9432;</button>` +
+      (typeof Buffs !== "undefined" ? Buffs.sendButtonHtml("invocation") : "") +
       `<button class="btn-remove invo-known-remove" title="Remove">X</button>`;
     listEl.appendChild(row);
     const nameInput = row.querySelector(".invo-known-name");
@@ -2766,9 +2771,14 @@ const Spells = (function () {
 
   function recalc(getAbilityMod, bonuses) {
     if (getAbilityMod) _getAbilityMod = getAbilityMod;
+    // Bonus spells use the modifier WITHOUT the Buff Stack (app.js): a buffed
+    // ability raises save DCs but grants no bonus spells (PHB, eagle's
+    // splendor). Cached like the other, for argument-less calls.
+    if (getAbilityMod && bonuses) _getBonusSpellMod = bonuses.bonusSpellAbilityMod || null;
     // Fall back to the cached ability-mod accessor when called without
     // args (e.g. from intra-module live-update handlers).
     const abilityModFn = getAbilityMod || _getAbilityMod;
+    const bonusSpellModFn = _getBonusSpellMod || abilityModFn;
     // Get arcane spell failure from character tab
     const spellFail = int($("#arcane-spell-failure")?.value);
 
@@ -2823,7 +2833,7 @@ const Spells = (function () {
       // ability (the common case).
       const bonusAbilityOverride = panel.querySelector(".sc-bonus-ability")?.value || "";
       const bonusAbility = bonusAbilityOverride || ability;
-      const bonusAbilityMod = bonusAbility && abilityModFn ? abilityModFn(bonusAbility) : 0;
+      const bonusAbilityMod = bonusAbility && bonusSpellModFn ? bonusSpellModFn(bonusAbility) : 0;
       const failEl = panel.querySelector(".sc-spell-fail");
       if (failEl) failEl.textContent = spellFail + "%";
 
@@ -2966,9 +2976,13 @@ const Spells = (function () {
         if (dcEl) dcEl.textContent = ability ? 10 + i + abilityMod : "--";
       }
 
-      // Bonus PP = ability modifier × manifester level ÷ 2 (round down), min 0
+      // Bonus PP = ability modifier × manifester level ÷ 2 (round down), min 0,
+      // from the modifier WITHOUT the Buff Stack: a buffed manifesting ability
+      // raises the DCs above but grants no bonus power points (XPH animal
+      // affinity, the psionic twin of the bonus-spell rule).
+      const ppAbilityMod = ability && bonusSpellModFn ? bonusSpellModFn(ability) : 0;
       const bonusPP = (ability && manifesterLevel > 0)
-        ? Math.max(0, Math.floor(abilityMod * manifesterLevel / 2))
+        ? Math.max(0, Math.floor(ppAbilityMod * manifesterLevel / 2))
         : 0;
       const basePP = int(panel.querySelector(".psi-pp-base")?.value);
       const extraPP = int(panel.querySelector(".psi-pp-extra")?.value);

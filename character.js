@@ -520,6 +520,11 @@ const Character = (function () {
       // Misc column — non-bloodline active bonuses; hides when empty.
       const miscEl = $(`#${lower}-misc`);
       if (miscEl) miscEl.textContent = miscBonus ? fmt(miscBonus) : "";
+      // What the typed stack counted, and what it did not (two enhancement
+      // bonuses: the better one). app.js's abilityStacks.
+      const st = (bonuses.abilityStacks || {})[ab];
+      if (miscEl) miscEl.title = st ? st.applied.map((b) => `${fmt(b.amount)} ${b.category} (${b.source || "?"})`)
+        .concat(st.suppressed.map((b) => `${fmt(b.amount)} ${b.category} (${b.source || "?"}): does not stack`)).join("\n") : "";
       if (miscBonus !== 0) anyMisc = true;
       // Template / Bloodline column — template adjustment + bloodline bumps.
       const tplblVal = tplMod + bloodlineBonus;
@@ -1160,16 +1165,24 @@ const Character = (function () {
       // Attack's share onto AC instead, which CombatOptions resolves.
       const coPenalty = (rowKind === "melee" && typeof CombatOptions !== "undefined")
         ? CombatOptions.attackPenalty() : 0;
-      // Conditions: typed, stacked for THIS row (one fear penalty however many
-      // fear conditions are ticked), Prone's -4 on melee rows only.
-      const condList = (bonuses.attackTyped || [])
-        .filter(b => !b.appliesTo || b.appliesTo === rowKind);
+      // Conditions AND the Buff Stack: typed, stacked for THIS row in one pass
+      // (one fear penalty however many fear conditions are ticked; Shaken's
+      // morale -2 against Heroism's morale +2), Prone's -4 on melee rows only,
+      // a buff's row by its scope (Buffs.rowApplies: melee / ranged / natural
+      // / one named weapon). Shown as two terms, Cond and Buff.
+      const rowCtx = { kind: rowKind, weaponName,
+        style: entry.querySelector(".dmg-style")?.value || "one-hand" };
+      const appliesHere = (typeof Buffs !== "undefined" && Buffs.rowApplies)
+        ? (b) => Buffs.rowApplies(b, rowCtx) : (b) => !b.appliesTo || b.appliesTo === rowKind;
+      const condList = (bonuses.attackTyped || []).filter(appliesHere);
       const condStack = (typeof DND35 !== "undefined" && DND35.stackBonuses)
         ? DND35.stackBonuses(condList)
         : { total: condList.reduce((s, b) => s + b.amount, 0), applied: condList, suppressed: [] };
-      const condAtk = condStack.total || 0;
+      const buffAtk = (condStack.applied || []).filter(b => b.origin === "buff")
+        .reduce((s, b) => s + b.amount, 0);
+      const condAtk = (condStack.total || 0) - buffAtk;
       const proneRanged = rowKind === "ranged"
-        && (bonuses.attackTyped || []).some(b => b.appliesTo === "melee");
+        && (bonuses.attackTyped || []).some(b => b.appliesTo === "melee" && b.origin !== "buff");
       // Soulmeld attack effects, filtered by this row's fighting style for the
       // same reason the damage side filters: Dread Carapace's penalty is a
       // natural-weapon penalty and must not touch a longsword.
@@ -1191,7 +1204,10 @@ const Character = (function () {
       // +1 enhancement give +1. Declared here rather than earlier because it
       // reads meldEnhAtk, which the block above produces.
       const enhTyped = int(entry.querySelector(".dmg-enh")?.value) || 0;
-      const enhAtk = Math.max(enhTyped, meldEnhAtk);
+      // A buff's enhancement (Greater Magic Weapon on this weapon) joins the max.
+      const buffEnhAtk = (bonuses.attackEnh || []).filter(appliesHere)
+        .reduce((m, b) => Math.max(m, b.amount), 0);
+      const enhAtk = Math.max(enhTyped, meldEnhAtk, buffEnhAtk);
       // Soulmeld binds that IMPROVE this weapon rather than adding to it —
       // Mauling Gauntlets doubling the threat range of "any melee weapon
       // wielded", Dread Carapace doubling it for "all natural attacks". Those
@@ -1231,7 +1247,7 @@ const Character = (function () {
         critMeldEl.title = why;
         critMeldEl.style.display = shown ? "" : "none";
       }
-      const total = bab1 + atkSizeMod + abilMod + misc + focus + enhAtk + coPenalty + meldAtk + condAtk;
+      const total = bab1 + atkSizeMod + abilMod + misc + focus + enhAtk + coPenalty + meldAtk + condAtk + buffAtk;
       // Crit CONFIRMATION. Deliberately NOT in `total` above: it applies only
       // to the confirmation roll, and folding it into the attack bonus would
       // inflate every swing. Power Critical is the only unconditional
@@ -1287,9 +1303,9 @@ const Character = (function () {
       if (condEl) condEl.textContent = fmt(condAtk);
       if (condTerm) {
         condTerm.style.display = showCond ? "" : "none";
-        const why = (condStack.applied || []).map(b => `${fmt(b.amount)} ${b.source}`);
-        for (const b of (condStack.suppressed || [])) {
-          why.push(`${fmt(b.amount)} ${b.source} (does not stack with the other ${b.category} penalty)`);
+        const why = (condStack.applied || []).filter(b => b.origin !== "buff").map(b => `${fmt(b.amount)} ${b.source}`);
+        for (const b of (condStack.suppressed || []).filter(b => b.origin !== "buff")) {
+          why.push(`${fmt(b.amount)} ${b.source} (does not stack with the other ${b.category} ${b.amount < 0 ? "penalty" : "bonus"})`);
         }
         if (proneRanged) {
           why.push("Prone: most ranged weapons cannot be used while prone; a crossbow or shuriken can, at no penalty");
@@ -1297,12 +1313,25 @@ const Character = (function () {
         condTerm.title = "Conditions (Character tab):\n" + why.join("\n");
       }
       if (condOp) condOp.style.display = showCond ? "" : "none";
+      // The Buff Stack's share of the same stack.
+      const buffTerm = entry.querySelector(".atk-calc-buff-term");
+      if (buffTerm) {
+        entry.querySelector(".atk-calc-buff").textContent = fmt(buffAtk);
+        buffTerm.style.display = buffAtk ? "" : "none";
+        entry.querySelector(".atk-calc-buff-op").style.display = buffAtk ? "" : "none";
+        buffTerm.title = "Buff Stack (Character tab):\n" + (condStack.applied || []).filter(b => b.origin === "buff")
+          .map(b => `${fmt(b.amount)} ${b.category} ${b.source}`).concat((condStack.suppressed || [])
+          .filter(b => b.origin === "buff").map(b => `${fmt(b.amount)} ${b.category} ${b.source} (does not stack)`)).join("\n");
+      }
       const enhEl = entry.querySelector(".atk-calc-enh");
       const enhTerm = entry.querySelector(".atk-calc-enh-term");
       const enhOp = entry.querySelector(".atk-calc-enh-op");
       if (enhEl) {
         enhEl.textContent = fmt(enhAtk);
-        enhEl.title = meldEnhAtk && meldEnhAtk >= enhTyped
+        enhEl.title = buffEnhAtk && buffEnhAtk === enhAtk && buffEnhAtk > enhTyped
+          ? "Enhancement bonus from the Buff Stack. Enhancement bonuses do not "
+            + "stack — the highest applies."
+          : meldEnhAtk && meldEnhAtk >= enhTyped
           ? "Enhancement bonus from a soulmeld. Enhancement bonuses do not "
             + "stack — the highest applies."
           : "";
@@ -1343,6 +1372,10 @@ const Character = (function () {
           // conditions' weapon-damage share (Sickened -2).
           kind: rowKind,
           conditionDamage: bonuses.damageTyped || [],
+          // Buff Stack damage rows ride in conditionDamage (origin 'buff');
+          // these pick the ones that reach this row, and its enhancement.
+          applies: appliesHere,
+          buffDamageEnh: bonuses.damageEnh || [],
         });
       }
     });
@@ -1521,6 +1554,8 @@ const Character = (function () {
         <span class="atk-calc-term atk-calc-co-term" style="display:none" title="Power Attack + Combat Expertise, declared in Combat Options. Heedless Charge moves the Power Attack half onto AC instead of the attack roll."><span class="atk-calc-k">Options</span><span class="calc-field atk-calc-co">+0</span></span>
         <span class="atk-calc-op atk-calc-cond-op" style="display:none">+</span>
         <span class="atk-calc-term atk-calc-cond-term" style="display:none"><span class="atk-calc-k">Cond</span><span class="calc-field atk-calc-cond">+0</span></span>
+        <span class="atk-calc-op atk-calc-buff-op" style="display:none">+</span>
+        <span class="atk-calc-term atk-calc-buff-term" style="display:none"><span class="atk-calc-k">Buff</span><span class="calc-field atk-calc-buff">+0</span></span>
         <span class="atk-calc-op">=</span>
         <span class="calc-field atk-calc-total atk-calc-total-big">+0</span>
         <label class="atk-calc-auto" title="Auto-fill the Attack Bonus field above from this total"><input type="checkbox" class="atk-calc-auto-cb"${data.calcAuto ? " checked" : ""}> fill bonus</label>

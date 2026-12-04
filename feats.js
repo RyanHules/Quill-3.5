@@ -584,6 +584,12 @@ const Feats = (function () {
     div.appendChild(makeDragHandle());
     div.appendChild(ta);
     div.appendChild(info);
+    // Send to the Buff Stack (buffs.js): after the ⓘ, so `.btn-feat-info`
+    // still finds the ⓘ first. Not on a soulmeld's row: SoulmeldEffects
+    // already applies it, and a buff of it would count twice.
+    if (typeof Buffs !== "undefined" && !div.hasAttribute(SA_DERIVED)) {
+      div.insertAdjacentHTML("beforeend", Buffs.sendButtonHtml("special"));
+    }
     div.appendChild(btn);
     renderAbilityLock(div);
     refreshDescMark(div);
@@ -2351,6 +2357,9 @@ const Feats = (function () {
     // (DB query by feat name + parenthetical-stripping fallback) used
     // by the per-row ⓘ toggle on the main Feats tab.
     renderFeatRules,
+    // A special-ability row's rules (its pinned printing first), for the Buff
+    // Stack's ⓘ on a sent ability.
+    renderAbilityRules,
     // Effects-aggregator phase 3.
     getResolvedFeatBonuses, getActiveSkillBonuses,
     getActiveSaveBonuses, getActiveACBonuses, getActiveSpeedBonuses,

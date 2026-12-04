@@ -208,8 +208,11 @@ const ItemBonuses = (function () {
 
     // --- AC ---------------------------------------------------------
     // Natural armor BEFORE plain armor, else "amulet of natural armor"
-    // would match the armor family.
-    if (/\bnatural armor\b/.test(n)) return acSpec(base, plus, 'Natural Armor', false);
+    // would match the armor family. The amulet is "an enhancement bonus to
+    // his natural armor bonus" (DMG), so it is the AC onion's Natural Armor
+    // Enhancement bucket: on top of a race's natural armor, best-of against
+    // Barkskin. As 'Natural Armor' it overlapped the race's instead.
+    if (/\bnatural armor\b/.test(n)) return acSpec(base, plus, 'Natural Armor Enhancement', false);
     if (/\bprotection\b/.test(n))    return acSpec(base, plus, 'Deflection', true);
     if (/\bdeflection\b/.test(n))    return acSpec(base, plus, 'Deflection', true);
     if (/\bbracers of armor\b/.test(n) || /\barmor\b/.test(n) && /\bbracers\b/.test(n)) {

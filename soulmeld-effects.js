@@ -1149,15 +1149,17 @@ const SoulmeldEffects = (function () {
                            source: e.source });
         continue;
       }
+      // Both soulmeld sources are ENHANCEMENT bonuses to natural armor, which
+      // in 3.5 add to the creature's own natural armor rather than overlapping
+      // it. They go in the same best-of bucket as Barkskin's (buffs.js), a
+      // type of its own that the AC onion adds on top of Natural Armor: two
+      // enhancements to natural armor do not stack with each other. A plain
+      // (untyped) natural armor bonus overlaps, so the type follows the
+      // category rather than being hardcoded.
+      const enh = String(e.bonus_category || '').toLowerCase() === 'enhancement';
       items.push({
-        type: 'Natural Armor', ac: e.amount, touch: false, flatfooted: true,
-        // Both soulmeld sources are ENHANCEMENT bonuses to natural armor,
-        // which in 3.5 add to the creature's own natural armor rather than
-        // overlapping it — the same "increase to natural armor" the ability-AC
-        // rows model with their stack toggle. A plain (untyped) natural armor
-        // bonus would overlap, so the flag follows the category rather than
-        // being hardcoded.
-        stacks: String(e.bonus_category || '').toLowerCase() === 'enhancement',
+        type: enh ? 'Natural Armor Enhancement' : 'Natural Armor',
+        ac: e.amount, touch: false, flatfooted: true, stacks: false,
         source: e.source,
       });
     }

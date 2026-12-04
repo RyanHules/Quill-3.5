@@ -363,6 +363,10 @@ LIVE_NOT_WRITABLE = [
     (r"^pools\.",
      "the only writable pool fields are `.spent` on a power-point block and "
      "`.used` on a spell-slot level"),
+    (r"^buffs",
+     "the Buff Stack is the sheet's (schema 10): the player ticks buffs on the "
+     "Character tab, and every published total already includes the active "
+     "ones, so an overlay that adds them again counts them twice"),
 ]
 
 

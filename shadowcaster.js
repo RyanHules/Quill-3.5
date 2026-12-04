@@ -110,6 +110,7 @@ const Shadowcaster = (function () {
         <div class="field field-sm sh-dc-wrap"><label>DC</label><span class="sh-myst-dc calc-field">--</span></div>
         <div class="field field-sm sh-extra-wrap"><label>+Extra Uses</label><input type="number" class="sh-myst-extra" min="0" value="${m.extra || ""}"></div>
         <div class="sh-myst-checks" data-used="${usedCount}"></div>
+        ${typeof Buffs !== "undefined" ? Buffs.sendButtonHtml("mystery") : ""}
         <button class="btn-remove sh-remove-mystery" title="Remove">X</button>
       </div>
     </div>`;

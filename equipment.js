@@ -225,10 +225,20 @@ const Equipment = (function () {
   // ============================================================
   // Magic Items (formerly Protective Items)
   // ============================================================
+  // "Natural Armor Enhancement": an enhancement bonus TO natural armor (an
+  // amulet of natural armor, DMG; Barkskin), a best-of bucket of its own that
+  // adds on top of a race's natural armor, never against touch.
   const BONUS_TYPES = [
-    "Untyped", "Deflection", "Dodge", "Natural Armor", "Sacred", "Profane",
+    "Untyped", "Deflection", "Dodge", "Natural Armor", "Natural Armor Enhancement", "Sacred", "Profane",
     "Insight", "Luck", "Morale", "Circumstance", "Enhancement", "Shield", "Armor",
   ];
+  // Rows saved before that type existed say "Natural Armor" on an amulet (the
+  // only choice then): they move to it, unless the player picked the type since
+  // (`typeChosen`, saved with the row).
+  function migrateAcBonus(itemName, b) {
+    return (b && b.type === "Natural Armor" && !b.typeChosen && /\bamulet of natural armor\b/i.test(itemName || ""))
+      ? Object.assign({}, b, { type: "Natural Armor Enhancement" }) : b;
+  }
 
   function buildSlotOptions(selected) {
     let html = '<option value="">None</option>';
@@ -359,7 +369,7 @@ const Equipment = (function () {
 
     // Load existing AC bonuses
     if (data.acBonuses && data.acBonuses.length > 0) {
-      data.acBonuses.forEach(b => addACBonus(div, b));
+      data.acBonuses.forEach(b => addACBonus(div, migrateAcBonus(data.name, b)));
     } else if (data.ac && parseInt(data.ac)) {
       // Backwards compat: old single AC bonus format
       addACBonus(div, { ac: data.ac, type: data.type || "Untyped", touch: data.touch || false, flatfooted: data.flatfooted !== false });
@@ -551,6 +561,11 @@ const Equipment = (function () {
       <label class="mi-toggle"><input type="checkbox" class="mi-ac-ff" ${data.flatfooted !== false ? "checked" : ""}> Flat-Footed</label>
       <button class="btn-remove" style="font-size:0.6rem;padding:0.15rem 0.4rem" onclick="this.closest('.mi-ac-bonus-row').remove()">X</button>
     `;
+    // A type the player picks is theirs: migrateAcBonus leaves it alone.
+    if (data.typeChosen) row.dataset.typeChosen = "1";
+    row.querySelector(".mi-ac-type").addEventListener("change", (e) => {
+      if (e.isTrusted) row.dataset.typeChosen = "1";
+    });
     container.appendChild(row);
   }
 
@@ -1687,6 +1702,7 @@ const Equipment = (function () {
           flatfooted: row.querySelector(".mi-ac-ff").checked,
         };
         if (row.dataset.fromItem === "1") b.fromItem = true;
+        if (row.dataset.typeChosen === "1") b.typeChosen = true;
         item.acBonuses.push(b);
       });
       // Which inputs the name filled (and a rename may therefore rewrite).
@@ -2061,15 +2077,36 @@ const Equipment = (function () {
       ? DND35.categorizeGrappleBonuses(wornItemDbRows()).situational : [];
   }
 
+  // The bonus type an item's ability box counts as, for app.js's typed stack.
+  // The item's own DB row when it prints one (Helm of the Purple Plume: untyped;
+  // the grafts: inherent); a manual or tome is INHERENT (DMG: "he gains an
+  // inherent bonus of from +1 to +5"), so it adds to a belt; anything else is
+  // ENHANCEMENT (belts, gloves, headbands; PHB p.172).
+  function itemAbilityType(name, ab) {
+    for (const b of itemDbRows(name)) {
+      if (!b || b.bonus_type !== "ability" || !b.bonus_category) continue;
+      if (b.condition != null && String(b.condition).trim() !== "") continue;
+      const t = String(b.target || "").trim().toLowerCase();
+      if (t === "all" || t.slice(0, 3) === ab.toLowerCase()) return String(b.bonus_category).toLowerCase();
+    }
+    return /\b(manual|tome)\b/i.test(name) ? "inherent" : "enhancement";
+  }
+
+  // `abilityRows`: the same numbers one row per item, TYPED (itemAbilityType),
+  // for app.js's typed ability stack: two enhancement items on one ability, or
+  // a belt and Bull's Strength, do not add; a manual's inherent bonus does.
   function getActiveBonuses() {
-    const bonuses = { abilities: {}, saves: {}, ac: 0 };
+    const bonuses = { abilities: {}, abilityRows: [], saves: {}, ac: 0 };
     $$(".magic-item-entry").forEach((entry) => {
       const worn = entry.querySelector(".mi-worn")?.checked;
       const hasAbility = entry.querySelector(".mi-ability-toggle")?.checked;
       if (!worn || !hasAbility) return;
+      const name = (entry.querySelector(".mi-name")?.value || "").trim();
+      const source = name || "magic item";
       DND35.abilities.forEach(ab => {
         const val = parseInt(entry.querySelector(`.mi-ab-${ab.toLowerCase()}`)?.value) || 0;
         if (val) bonuses.abilities[ab] = (bonuses.abilities[ab] || 0) + val;
+        if (val) bonuses.abilityRows.push({ ability: ab, amount: val, bonus_category: itemAbilityType(name, ab), source });
       });
     });
     return bonuses;

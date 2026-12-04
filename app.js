@@ -155,23 +155,34 @@
     const pushSave = (sb) => {
       if (sb && bonuses.saveTyped[sb.save]) bonuses.saveTyped[sb.save].push(sb);
     };
+    // Ability-score bonuses are TYPED (report rmx5yyxyo-6e29): each source adds
+    // rows here and every ability is stacked ONCE below, so Bull's Strength and
+    // a belt of giant Strength (both enhancement) give +4, not +8 (PHB p.172).
+    const abilityRows = [];
+    const pushAbilities = (map, bonus_category, source) => {
+      for (const [ab, val] of Object.entries(map || {})) {
+        if (val) abilityRows.push({ ability: ab, amount: val, bonus_category, source });
+      }
+    };
 
-    // Class features (rage, future: other toggles)
+    // Class features (rage, future: other toggles). A barbarian's rage is an
+    // UNTYPED +4 Str / +4 Con (PHB: "a +4 bonus to Strength, a +4 bonus to
+    // Constitution, and a +2 morale bonus on Will saves"); only the Will part
+    // is morale, and that one arrives typed in saveBonuses.
     if (typeof ClassFeatures.getActiveBonuses === "function") {
       const cf = ClassFeatures.getActiveBonuses();
-      for (const [ab, val] of Object.entries(cf.abilities || {})) {
-        bonuses.abilities[ab] = (bonuses.abilities[ab] || 0) + val;
-      }
+      pushAbilities(cf.abilities, "untyped", "Rage");
       (cf.saveBonuses || []).forEach(pushSave);
       bonuses.ac += cf.ac || 0;
     }
 
-    // Equipment: worn item ability bonuses
+    // Equipment: worn item ability bonuses, one row per item, typed by the
+    // item (enhancement for a belt or headband, inherent for a manual or tome:
+    // equipment.js itemAbilityType).
     if (typeof Equipment.getActiveBonuses === "function") {
       const eq = Equipment.getActiveBonuses();
-      for (const [ab, val] of Object.entries(eq.abilities || {})) {
-        bonuses.abilities[ab] = (bonuses.abilities[ab] || 0) + val;
-      }
+      if (Array.isArray(eq.abilityRows)) abilityRows.push(...eq.abilityRows);
+      else pushAbilities(eq.abilities, "enhancement", "worn item");
     }
 
     // Conditions: penalties from active conditions (Fatigued/Exhausted
@@ -186,9 +197,7 @@
     if (typeof Conditions !== "undefined" &&
         typeof Conditions.getActiveBonuses === "function") {
       const cn = Conditions.getActiveBonuses();
-      for (const [ab, val] of Object.entries(cn.abilities || {})) {
-        bonuses.abilities[ab] = (bonuses.abilities[ab] || 0) + val;
-      }
+      pushAbilities(cn.abilities, "untyped", "conditions");
       (cn.saveBonuses || []).forEach(pushSave);
       bonuses.attackTyped.push(...(cn.attackBonuses || []));
       bonuses.damageTyped.push(...(cn.damageBonuses || []));
@@ -198,6 +207,37 @@
       if (cn.dexToZero)   bonuses.dexToZero = true;
       if (cn.strToZero)   bonuses.strToZero = true;
     }
+
+    // Buff Stack (buffs.js): typed ability rows join the stack; attack and
+    // damage rows join the conditions' lists, so a buff's morale bonus and
+    // Shaken's morale penalty resolve in ONE stacking pass per attack row.
+    // Enhancement rows go to each row's Enh term (the highest applies).
+    bonuses.attackEnh = [];
+    bonuses.damageEnh = [];
+    bonuses.attackSituational = [];
+    // Only the ability rows here: they FEED the layer. The buffs' attack and
+    // damage rows are read below, once the layer is set, because a self-cast
+    // buff's ability-linked row (Mystic Lash: Cha to damage) resolves through
+    // the shared reader (round 7 review: it read the bare score in between).
+    if (typeof Buffs !== "undefined" && Buffs.getActiveAbilityRows) {
+      abilityRows.push(...Buffs.getActiveAbilityRows());
+    }
+    // One stackBonuses pass per ability. `abilitiesNoBuffs` is the same stack
+    // without the Buff Stack's rows: bonus spells and bonus power points read
+    // it, because a buffed ability raises save DCs but grants neither (PHB
+    // eagle's splendor, XPH animal affinity). Bloodline bumps are untyped, so
+    // they are added after.
+    const stackAbility = (rows) => {
+      const out = {}, why = {};
+      for (const ab of DND35.abilities) {
+        const st = DND35.stackBonuses(rows.filter((r) => r.ability === ab));
+        if (st.total) out[ab] = st.total;
+        if (st.applied.length || st.suppressed.length) why[ab] = st;
+      }
+      return [out, why];
+    };
+    [bonuses.abilities, bonuses.abilityStacks] = stackAbility(abilityRows);
+    [bonuses.abilitiesNoBuffs] = stackAbility(abilityRows.filter((r) => r.origin !== "buff"));
 
     // Bloodline: permanent ability-score bumps from the active traits
     // of the selected UA bloodline + strength (e.g. Fireclaw CHA at L3,
@@ -209,6 +249,7 @@
       const bl = Bloodline.getActiveBonuses();
       for (const [ab, val] of Object.entries(bl.abilities || {})) {
         bonuses.abilities[ab] = (bonuses.abilities[ab] || 0) + val;
+        bonuses.abilitiesNoBuffs[ab] = (bonuses.abilitiesNoBuffs[ab] || 0) + val;
         bonuses.bloodlineAbilities[ab] =
           (bonuses.bloodlineAbilities[ab] || 0) + val;
       }
@@ -219,6 +260,16 @@
     // rows, so Divine Grace and its kin read the same modifier the Character
     // tab shows (report rmx5za1qi-jjbx: a +6 Cha item left Divine Grace at +5).
     if (typeof DND35 !== "undefined" && DND35.setActiveAbilityBonuses) DND35.setActiveAbilityBonuses(bonuses.abilities);
+
+    // The Buff Stack's attack and damage rows, now that the layer is final.
+    if (typeof Buffs !== "undefined" && Buffs.getActiveAttackDamage) {
+      const bd = Buffs.getActiveAttackDamage();
+      bonuses.attackTyped.push(...bd.attack);
+      bonuses.damageTyped.push(...bd.damage);
+      bonuses.attackEnh = bd.attackEnh;
+      bonuses.damageEnh = bd.damageEnh;
+      bonuses.attackSituational = bd.situational;
+    }
 
     // Class features granting an ability bonus to TOUCH AC only (Wilder's
     // Elude Touch). Kept as specs rather than a number because the ability
@@ -248,6 +299,8 @@
       // invested essentia already folded into `amount`, so they arrive here in
       // exactly the shape every other source uses.
       (typeof SoulmeldEffects !== "undefined" && SoulmeldEffects.getActiveSaveBonuses) ? SoulmeldEffects.getActiveSaveBonuses() : null,
+      // The Buff Stack (Resistance, Bless's fear save, an enemy's Bane).
+      (typeof Buffs !== "undefined" && Buffs.getActiveSaveBonuses) ? Buffs.getActiveSaveBonuses() : null,
     ]) {
       if (!src) continue;
       if (src.direct) {
@@ -282,6 +335,9 @@
       // AC (untyped, applies everywhere). Two rows, because netting them made
       // flat-footed AC wrong.
       (typeof CombatOptions !== "undefined" && CombatOptions.getActiveACBonuses) ? CombatOptions.getActiveACBonuses() : null,
+      // The Buff Stack (Shield of Faith, Mage Armor, Barkskin's enhancement
+      // to natural armor in its own best-of bucket).
+      (typeof Buffs !== "undefined" && Buffs.getActiveACBonuses) ? Buffs.getActiveACBonuses() : null,
     ]) {
       if (!src) continue;
       if (Array.isArray(src.items)) bonuses.acItems.push(...src.items);
@@ -303,6 +359,7 @@
       // shaped. (Its arms bind extends the same bonus to allies, which
       // DND35.flatBonusRowOk drops from the character's own total by scope.)
       (typeof SoulmeldEffects !== "undefined" && SoulmeldEffects.getActiveInitiativeBonuses) ? SoulmeldEffects.getActiveInitiativeBonuses() : null,
+      (typeof Buffs !== "undefined" && Buffs.getActiveInitiativeBonuses) ? Buffs.getActiveInitiativeBonuses() : null,
     ]) {
       if (!src) continue;
       if (Array.isArray(src.direct)) bonuses.initiativeTyped.push(...src.direct);
@@ -379,6 +436,8 @@
       // Cerulean Sandals (+5 ft land per essentia), Worg Pelt's feet bind,
       // Lamia Belt, Kraken Mantle's swim rate.
       typeof SoulmeldEffects !== "undefined" ? SoulmeldEffects : null,
+      // Longstrider, Expeditious Retreat (enhancement: the better one applies).
+      typeof Buffs !== "undefined" ? Buffs : null,
     ]) {
       if (mod && typeof mod.getActiveSpeedBonuses === "function") {
         const s = mod.getActiveSpeedBonuses();
@@ -436,6 +495,8 @@
     if (recalcSuspended > 0) { recalcPending = true; return; }
     const bonuses = collectActiveBonuses();
     const getModWithBonuses = (ability) => getAbilityMod(ability, bonuses.abilities);
+    // Bonus spells and bonus PP only: the modifier without the Buff Stack's rows.
+    bonuses.bonusSpellAbilityMod = (ability) => getAbilityMod(ability, bonuses.abilitiesNoBuffs);
 
     Character.recalc(getModWithBonuses, bonuses);
     Skills.recalc(getModWithBonuses);
@@ -478,6 +539,7 @@
       typeof DefenseRiders !== "undefined" ? DefenseRiders.collectData() : {},
       typeof CombatOptions !== "undefined" ? CombatOptions.collectData() : {},
       typeof SoulmeldEffects !== "undefined" ? SoulmeldEffects.collectData() : {},
+      typeof Buffs !== "undefined" ? Buffs.collectData() : {},
       typeof StaffUse !== "undefined" ? StaffUse.collectData() : {},
       typeof Senses !== "undefined" ? Senses.collectData() : {},
       typeof Audit !== "undefined" ? Audit.collectData() : {},
@@ -627,6 +689,9 @@
       if (typeof DefenseRiders !== "undefined") DefenseRiders.loadData(data);
       if (typeof CombatOptions !== "undefined") CombatOptions.loadData(data);
       if (typeof SoulmeldEffects !== "undefined") SoulmeldEffects.loadData(data);
+      // After DefenseRiders.loadData: its buff: rider rows are re-pushed (and
+      // stale ones swept) from the stack this restores.
+      if (typeof Buffs !== "undefined") Buffs.loadData(data);
       // After Equipment.loadData, whose gear rows it reads.
       if (typeof StaffUse !== "undefined") StaffUse.loadData(data);
       if (typeof Senses !== "undefined") Senses.loadData(data);
@@ -1060,6 +1125,7 @@
     if (typeof DefenseRiders !== "undefined") DefenseRiders.loadData({});
     if (typeof CombatOptions !== "undefined") CombatOptions.loadData({});
     if (typeof SoulmeldEffects !== "undefined") SoulmeldEffects.loadData({});
+    if (typeof Buffs !== "undefined") Buffs.loadData({});
     if (typeof StaffUse !== "undefined") StaffUse.loadData({});
     if (typeof Senses !== "undefined") Senses.loadData({});
     if (typeof Audit !== "undefined") Audit.loadData({});
@@ -1374,6 +1440,7 @@
   if (typeof DefenseRiders !== "undefined") DefenseRiders.build();
   if (typeof CombatOptions !== "undefined") CombatOptions.build();
   if (typeof SoulmeldEffects !== "undefined") SoulmeldEffects.build();
+  if (typeof Buffs !== "undefined") Buffs.build();
   if (typeof Senses !== "undefined") Senses.build();
   if (typeof Audit !== "undefined") Audit.build();
   if (typeof BuildTimeline !== "undefined") BuildTimeline.init();

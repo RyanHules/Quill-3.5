@@ -678,14 +678,28 @@ const Skills = (function () {
     // once, above the skills table, instead of on forty rows.
     const ALL_SKILLS = new Set(["all", "all skills", "all skill checks", "skills", "*"]);
     // Conditions' skill penalties (shaken, sickened, negative levels), typed
-    // and stacked once: they apply to every skill (RQ5 deferral 6, Ryan: into
-    // the totals). Shaken + frightened is one -2 (both morale).
+    // and stacked once per row (condBuffFor, below): they apply to every skill
+    // (RQ5 deferral 6, Ryan: into the totals). Shaken + frightened is one -2
+    // (both morale).
     const condSkill = (typeof Conditions !== "undefined" && Conditions.getActiveBonuses)
       ? (Conditions.getActiveBonuses().skillBonuses || []) : [];
-    const condSkillBonus = condSkill.length && typeof DND35 !== "undefined" && DND35.stackBonuses
-      ? DND35.stackBonuses(condSkill).total : 0;
     const condSkillWhy = condSkill.map((b) => `${b.source}: ${b.amount}`
       + (b.bonus_category && b.bonus_category !== "untyped" ? ` ${b.bonus_category}` : "")).join(", ");
+    // The Buff Stack's skill rows (Guidance, Heroism, an enemy's Bane) are
+    // TYPED and join the conditions' rows in ONE stack per skill row: Heroism's
+    // morale +2 against Shaken's morale -2. Keys: a lower-case skill name, or
+    // "all". Conditional ones are notes (racialSituational below).
+    const buffSkill = (typeof Buffs !== "undefined" && Buffs.getActiveSkillBonuses)
+      ? Buffs.getActiveSkillBonuses() : { direct: [], situational: [] };
+    const condBuffFor = (keys) => {
+      const list = condSkill.concat(buffSkill.direct.filter((b) => keys.includes(b.skill)));
+      const st = list.length && typeof DND35 !== "undefined" && DND35.stackBonuses
+        ? DND35.stackBonuses(list) : { total: 0, applied: [] };
+      const buffs = st.applied.filter((b) => b.origin === "buff");
+      const buff = buffs.reduce((s, b) => s + b.amount, 0);
+      return { total: st.total, cond: st.total - buff, buff,
+        buffWhy: buffs.map((b) => `${b.source}: ${b.amount > 0 ? "+" : ""}${b.amount} ${b.category}`).join(", ") };
+    };
     const racialSituational = [].concat(
       Array.isArray(raceSkill.situational) ? raceSkill.situational : [],
       Array.isArray(tmplSkill.situational) ? tmplSkill.situational : [],
@@ -693,7 +707,8 @@ const Skills = (function () {
       Array.isArray(classSkill.situational) ? classSkill.situational : [],
       Array.isArray(meldSkill.situational) ? meldSkill.situational : [],
       Array.isArray(traitSkill.situational) ? traitSkill.situational : [],
-      Array.isArray(itemSkill.situational) ? itemSkill.situational : []);
+      Array.isArray(itemSkill.situational) ? itemSkill.situational : [],
+      buffSkill.situational);
 
     // Ensure a subtype row exists for any Craft/Perform/Profession-specific
     // structured bonus so the bonus has somewhere to land (Gnome "+2 Craft
@@ -846,11 +861,18 @@ const Skills = (function () {
             bonus_category: b.bonus_category || "untyped" }))).total
         : 0;
 
+      // Conditions + the Buff Stack, one typed stack for this row. The
+      // Knowledge rows are fixed rows ("Knowledge (Arcana)") with no
+      // data-subtype-of, so their base comes from the name: a buff row on
+      // "Knowledge (all)" keys to "knowledge" and must reach every one.
+      const nameBase = ((/^(craft|knowledge|perform|profession)\s*\(/i.exec(skillName || "") || [])[1] || "")
+        .toLowerCase() || null;
+      const cb = condBuffFor(["all", blKey, blBaseKey, nameBase].filter(Boolean));
       const total = abilityMod + ranks + misc + penalty + synergyBonus
         + equipBonus + ifamBonus + bloodlineBonus + sizeBonus + speedBonus
         + moveSkillBonus
         + raceBonus + tmplBonus + featBonus + classBonus + meldBonus + traitBonus
-        + checkAbilBonus + condSkillBonus;
+        + checkAbilBonus + cb.total;
 
       // Mark the row unusable if Rage forbids this skill. The number stays —
       // it is still correct, you just cannot make the check right now.
@@ -933,9 +955,11 @@ const Skills = (function () {
                   + `that the book says also covers ${row.dataset.ability}-based `
                   + `skill checks (${meldAbil.froms.join(", ")})`
                 : ""));
-        chip(condSkillBonus, "cond", "210,120,120",
+        chip(cb.cond, "cond", "210,120,120",
              `Condition penalty on all skill checks (${condSkillWhy}); same-type `
              + "penalties do not stack");
+        chip(cb.buff, "buff", "120,190,170",
+             `Buff Stack (Character tab): ${cb.buffWhy}; same-type bonuses do not stack`);
         chip(checkAbilBonus, "check", "150,150,210",
              `A bonus on ${row.dataset.ability} checks that the book says also covers `
              + `${row.dataset.ability}-based skill checks (`
@@ -1057,14 +1081,19 @@ const Skills = (function () {
       if (abilityKey && abilityKey !== "NONE") {
         abilityMod = getAbilityMod(abilityKey);
       }
-      // A condition's penalty is on ALL skill checks, custom ones included.
-      const total = abilityMod + ranks + misc + condSkillBonus;
+      // A condition's penalty is on ALL skill checks, custom ones included;
+      // so is a buff on all skills (or one named for this skill).
+      const customName = String(row.querySelector(".custom-skill-name")?.value || "").trim().toLowerCase();
+      const cb = condBuffFor(["all", customName].filter(Boolean));
+      const total = abilityMod + ranks + misc + cb.total;
       const abilityModEl = row.querySelector(".skill-ability-mod");
       if (abilityModEl) abilityModEl.textContent = fmt(abilityMod);
       const totalEl = row.querySelector(".skill-total");
       if (totalEl) {
         totalEl.textContent = fmt(total);
-        if (condSkillBonus) totalEl.title = `Includes ${condSkillBonus} from conditions (${condSkillWhy})`;
+        const why = [cb.cond ? `${cb.cond} from conditions (${condSkillWhy})` : "",
+          cb.buff ? `${cb.buff} from the Buff Stack (${cb.buffWhy})` : ""].filter(Boolean);
+        if (why.length) totalEl.title = `Includes ${why.join(" and ")}`;
         else totalEl.removeAttribute("title");
       }
     });
