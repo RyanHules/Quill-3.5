@@ -903,14 +903,23 @@ const DND35 = {
     return out;
   },
 
-  // Read an ability MOD straight off the Character tab — the same four
-  // fields app.js's getAbilityMod sums (score + racial + template + temp,
-  // with the "—" no-score → +0 guard), minus the transient active-bonus
-  // layer (rage / bloodline bumps), which is a recalc-time input this
-  // standalone reader doesn't have. Used to resolve ability-LINKED bonus
-  // rows; a temporary bump to the linked ability won't flow in until the
-  // accessor is centralized (Phase 3b). Returns null outside a browser or
-  // when the ability's inputs aren't present.
+  // The active-bonus layer (worn items' ability boxes, rage, conditions,
+  // bloodline bumps): app.js collectActiveBonuses sums it each recalc, resets
+  // this to {} at its top and sets it once the layer is final, BEFORE any
+  // ability-linked row is resolved. Keys are the upper-case codes ('CHA').
+  _activeAbilityBonuses: {},
+  setActiveAbilityBonuses(map) {
+    this._activeAbilityBonuses = Object.assign({}, map || {});
+  },
+
+  // Read an ability MOD straight off the Character tab: the same fields
+  // app.js's getAbilityMod sums (score + racial + template + the active-bonus
+  // layer + temp, with the nonability → +0 guard). Used to resolve
+  // ability-LINKED bonus rows (Divine Grace, Exemplar, Insightful Reflexes).
+  // It ignored the active-bonus layer until report rmx5za1qi-jjbx (2026-12-03):
+  // a +6 Cha item raised the score to 26 (+8) and Divine Grace still gave +5,
+  // because worn-item ability bonuses live only in that layer. Returns null
+  // outside a browser or when the ability's inputs aren't present.
   readAbilityModFromSheet(ability) {
     if (typeof document === 'undefined') return null;
     const ab = String(ability || '').toLowerCase().slice(0, 3);
@@ -927,6 +936,7 @@ const DND35 = {
     let score = parseInt(base) || 0;
     score += parseInt(field('race')?.value) || 0;
     score += parseInt(field('template')?.value) || 0;
+    score += (this._activeAbilityBonuses || {})[ab.toUpperCase()] || 0;
     score += parseInt(field('temp')?.value) || 0;
     return this.abilityModifier(score);
   },

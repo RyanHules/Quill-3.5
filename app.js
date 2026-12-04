@@ -147,6 +147,11 @@
     // {save?, amount, bonus_category}; `pushSave` routes one in.
     const bonuses = { abilities: {}, saveTyped: { fort: [], ref: [], will: [] },
                       ac: 0, bloodlineAbilities: {} };
+    // The shared ability reader sees the layer only once it is final (set
+    // below, after the bloodline block). Cleared first so nothing resolved
+    // early in this pass can read the previous pass's (or the previous
+    // character's) layer — save stability #9.
+    if (typeof DND35 !== "undefined" && DND35.setActiveAbilityBonuses) DND35.setActiveAbilityBonuses({});
     const pushSave = (sb) => {
       if (sb && bonuses.saveTyped[sb.save]) bonuses.saveTyped[sb.save].push(sb);
     };
@@ -208,6 +213,12 @@
           (bonuses.bloodlineAbilities[ab] || 0) + val;
       }
     }
+
+    // The ability layer is final here. Hand it to the shared reader BEFORE the
+    // save / AC / initiative / skill collectors below resolve ability-linked
+    // rows, so Divine Grace and its kin read the same modifier the Character
+    // tab shows (report rmx5za1qi-jjbx: a +6 Cha item left Divine Grace at +5).
+    if (typeof DND35 !== "undefined" && DND35.setActiveAbilityBonuses) DND35.setActiveAbilityBonuses(bonuses.abilities);
 
     // Class features granting an ability bonus to TOUCH AC only (Wilder's
     // Elude Touch). Kept as specs rather than a number because the ability

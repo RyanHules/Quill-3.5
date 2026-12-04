@@ -13190,6 +13190,39 @@ function loadDnd35WithSheet(fields) {
   return new Function('document', readSource('data.js') + '\nreturn DND35;')(doc);
 }
 
+test('ability-linked rows read the active-bonus layer (rmx5za1qi: Divine Grace + a +6 Cha item)', () => {
+  const D = loadDnd35WithSheet({ 'cha-score': 20, 'cha-race': '', 'cha-template': '', 'cha-temp': '', 'int-score': 14 });
+  const grace = { bonus_type: 'save', target: 'all', amount: null, bonus_category: 'untyped',
+                  condition: null, scaling: { kind: 'ability', ability: 'Cha' } };
+  assertEq(D.resolveAbilityLinkedBonus(grace).amount, 5, 'Cha 20, no item: +5');
+  D.setActiveAbilityBonuses({ CHA: 6 });
+  assertEq(D.resolveAbilityLinkedBonus(grace).amount, 8, 'Cha 20 + a worn +6 item = 26: +8, as the Character tab shows');
+  D.setActiveAbilityBonuses({ CHA: -14 });
+  assertEq(D.resolveAbilityLinkedBonus(grace).amount, 0, 'an additive row still clamps a negative modifier at 0');
+  D.setActiveAbilityBonuses({ INT: 4 });
+  const swap = { bonus_type: 'save', target: 'Reflex', amount: null, bonus_category: 'untyped', condition: null,
+                 scaling: { kind: 'ability', ability: 'Int', replaces: 'Dex' } };
+  assertEq(D.resolveAbilityLinkedBonus(swap).amount, 4,
+    'a swap reads the layered score too (Insightful Reflexes: Int 14 + a +4 item = 18, +4)');
+  D.setActiveAbilityBonuses({});
+  assertEq(D.resolveAbilityLinkedBonus(grace).amount, 5, 'clearing the layer restores the bare score');
+});
+
+test('ability-linked rows: app.js sets the layer before any collector resolves a row (rmx5za1qi)', () => {
+  const src = readSource('app.js');
+  const body = src.slice(src.indexOf('function collectActiveBonuses()'));
+  const reset = body.indexOf('DND35.setActiveAbilityBonuses({})');
+  const set = body.indexOf('DND35.setActiveAbilityBonuses(bonuses.abilities)');
+  // Every collector that resolves ability-linked rows, the Buff Stack's attack
+  // and damage rows included (round 7 review: they sat between the clear and
+  // the set). Buffs.getActiveAbilityRows may come first: it FEEDS the layer.
+  const firstResolver = body.search(/ClassPicker\.getActiveSaveBonuses|Feats\.getActiveSaveBonuses|Buffs\.getActiveAttackDamage\(\)/);
+  const bloodline = body.indexOf('Bloodline.getActiveBonuses()');
+  assert(reset >= 0 && reset < bloodline, 'the layer is cleared at the top of collectActiveBonuses');
+  assert(set > bloodline, 'the layer is set after the last ability source (bloodline)');
+  assert(firstResolver > set, 'and before the first collector that resolves ability-linked rows');
+});
+
 // ---- tests: colour themes (report rmwsarr50-8hoh) --------------------------
 
 // Evaluate theme.js against a stub <html> + localStorage. `stored` seeds the

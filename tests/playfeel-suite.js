@@ -9675,6 +9675,29 @@
       'RQ80: still an input\'s height (RQ29\'s row stays level)');
   });
 
+  regression('RQ81: Divine Grace reads the Charisma a worn item raises', async () => {
+    // Report rmx5za1qi-jjbx: Cha 20 + a +6 item = 26 (+8), and Divine Grace gave +5.
+    await newCharacter();
+    setAbilities({ STR: 14, DEX: 10, CON: 14, INT: 10, WIS: 10, CHA: 20 });
+    await applyClass('Paladin', 4);
+    expectIncludes($('#will-abil-auto').textContent, 'CHA +5', 'RQ81: no item, +5');
+    const willBefore = parseInt($('#will-total').textContent, 10);
+    Equipment.addMagicItem({ name: 'Cloak of Charisma +6', worn: true, hasAbilityBonuses: true,
+      abilityBonuses: { CHA: 6 } });
+    await wait(150);
+    if (typeof recalcAll === 'function') recalcAll();
+    await wait(100);
+    expect($('#cha-mod').textContent, '+8', 'RQ81: the Character tab shows 26 (+8)');
+    expectIncludes($('#will-abil-auto').textContent, 'CHA +8', 'RQ81: and Divine Grace follows it');
+    expect(parseInt($('#will-total').textContent, 10), willBefore + 3, 'RQ81: Will rises by the 3');
+    const worn = $$('.magic-item-entry .mi-worn').pop();
+    worn.checked = false;
+    worn.dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(150);
+    expectIncludes($('#will-abil-auto').textContent, 'CHA +5', 'RQ81: unworn, back to +5');
+    await newCharacter();
+  });
+
   regression('RQ76: the lookup\'s Sheet mode finds a field on any tab and jumps to it', async () => {
     // Report rmx3rg49v-ixoo; Ryan's ruling: any field, labels too, jump to it.
     const savedMode = localStorage.getItem('dnd35-lookup-mode');
