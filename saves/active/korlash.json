@@ -1,0 +1,2211 @@
+{
+  "char-name": "Korlash",
+  "char-player": "",
+  "char-class": "Mind Flayer (Psionic, Crunched) 11 / Spymaster 4 / Telflammar Shadowlord 4 (3–6) / Paladin 1 (2nd) / Darkrunner 1 (3rd) // Psion 1 / Shadowmind 10 / Rogue 3 / Telflammar Shadowlord 2 (1–2) / Paladin 1 (1st) / Darkrunner 2 (1–2) / Chaos Monk 1",
+  "char-race": "Mind Flayer (Monster Class)",
+  "char-type": "Aberration",
+  "char-alignment": "",
+  "char-deity": "",
+  "char-level": "21",
+  "char-size": "Medium",
+  "char-age": "",
+  "char-gender": "",
+  "char-height": "",
+  "char-weight": "",
+  "char-eyes": "",
+  "char-hair": "",
+  "char-skin": "",
+  "char-campaign": "",
+  "char-xp": "55000",
+  "damage-reduction": "",
+  "speed-land": "30",
+  "speed-fly": "",
+  "speed-fly-maneuver": "",
+  "speed-swim": "",
+  "speed-burrow": "",
+  "speed-climb": "",
+  "str-score": "12",
+  "str-race": "",
+  "str-template": "6",
+  "str-temp-adj": "",
+  "str-nonability": false,
+  "dex-score": "20",
+  "dex-race": "",
+  "dex-template": "6",
+  "dex-temp-adj": "",
+  "dex-nonability": false,
+  "con-score": "16",
+  "con-race": "",
+  "con-template": "6",
+  "con-temp-adj": "",
+  "con-nonability": false,
+  "int-score": "25",
+  "int-race": "2",
+  "int-template": "10",
+  "int-temp-adj": "",
+  "int-nonability": false,
+  "wis-score": "12",
+  "wis-race": "",
+  "wis-template": "6",
+  "wis-temp-adj": "",
+  "wis-nonability": false,
+  "cha-score": "14",
+  "cha-race": "",
+  "cha-template": "6",
+  "cha-temp-adj": "",
+  "cha-nonability": false,
+  "hp-total": "220",
+  "hp-current": "220",
+  "hp-temp": "85",
+  "hp-nonlethal": "",
+  "ac-natural": "5",
+  "ac-misc": "1",
+  "ac-miss-chance": "20% (concealing amphora)",
+  "ac-defense-notes": "",
+  "ability-ac-bonuses": [
+    {
+      "ability": "INT",
+      "type": "Untyped",
+      "stack": true
+    }
+  ],
+  "ignore-encumbrance": false,
+  "fly-encumbered-ok": false,
+  "fort-base": "9",
+  "fort-magic": "0",
+  "fort-misc": "3",
+  "fort-temp": "0",
+  "ref-base": "11",
+  "ref-magic": "0",
+  "ref-misc": "3",
+  "ref-temp": "0",
+  "will-base": "10",
+  "will-magic": "0",
+  "will-misc": "3",
+  "will-temp": "0",
+  "save-conditional": "",
+  "init-misc": "",
+  "bab-1": "16",
+  "grapple-misc": "",
+  "grapple-abilities": [
+    "STR"
+  ],
+  "fort-abilities": [
+    "DEX"
+  ],
+  "ref-abilities": [
+    "DEX"
+  ],
+  "will-abilities": [
+    "WIS"
+  ],
+  "spell-resistance": "32",
+  "_srDerived": false,
+  "_prDerived": true,
+  "sr-reflective": false,
+  "power-resistance": "25",
+  "turn-resistance": "",
+  "attacks": [
+    {
+      "name": "Tentacle",
+      "bonus": "+37",
+      "damage": "d4+7",
+      "crit": "",
+      "range": "",
+      "type": "",
+      "notes": "",
+      "calcAbility": "DEX",
+      "calcMisc": "",
+      "calcAuto": true,
+      "calcKind": "melee",
+      "damageCalc": {
+        "dice": "d4",
+        "style": "one-hand",
+        "enh": "3",
+        "misc": "",
+        "auto": true,
+        "riders": [],
+        "abilityTerms": [
+          {
+            "ability": "STR",
+            "mult": "auto"
+          }
+        ]
+      },
+      "fromClass": ""
+    }
+  ],
+  "_raceContribution": {
+    "natural_armor": 0,
+    "size": null
+  },
+  "_fromClassMarkers": {
+    "char-race": "Mind Flayer (Psionic, Crunched)"
+  },
+  "_multiclass": [
+    {
+      "className": "Mind Flayer (Psionic, Crunched)",
+      "level": 11,
+      "classId": 13980,
+      "version": "3.5",
+      "source": "Homebrew",
+      "monsterExt": {
+        "abilityMods": {
+          "STR": 2,
+          "WIS": 6,
+          "CON": 2,
+          "INT": 6,
+          "DEX": 4,
+          "CHA": 6
+        },
+        "naturalArmor": 3,
+        "size": null,
+        "racialHD": 0,
+        "spellResistance": null,
+        "naStacking": null,
+        "appliedNA": 3
+      },
+      "monsterRacial": {
+        "race": "Mind Flayer (Monster Class)"
+      }
+    },
+    {
+      "className": "Spymaster",
+      "level": 4,
+      "classId": 1499,
+      "version": "3.5",
+      "source": "Complete Adventurer"
+    },
+    {
+      "className": "Telflammar Shadowlord",
+      "level": 4,
+      "classId": 28691,
+      "version": "3.0",
+      "source": "Unapproachable East"
+    },
+    {
+      "className": "Paladin",
+      "level": 1,
+      "classId": 22101,
+      "version": "3.5",
+      "source": "Player's Handbook (Premium Edition)"
+    },
+    {
+      "className": "Darkrunner",
+      "level": 1,
+      "classId": 14577,
+      "version": "3.5",
+      "source": "Lords of Madness"
+    }
+  ],
+  "_gestalt": true,
+  "_multiclassB": [
+    {
+      "className": "Psion",
+      "level": 1,
+      "classId": 29318,
+      "version": "3.5",
+      "source": "Expanded Psionics Handbook"
+    },
+    {
+      "className": "Shadowmind",
+      "level": 10,
+      "classId": 1498,
+      "version": "3.5",
+      "source": "Complete Adventurer",
+      "advancesTypes": [
+        "psionic"
+      ],
+      "advancesLevels": 7,
+      "advancesTargets": [
+        "Psion"
+      ],
+      "perLevelChoice": true,
+      "advancingLevels": [
+        1,
+        3,
+        4,
+        6,
+        7,
+        9,
+        10
+      ],
+      "advancementSlots": [
+        {
+          "prcLevel": 1,
+          "kind": "choice",
+          "targets": [
+            "Psion"
+          ]
+        },
+        {
+          "prcLevel": 3,
+          "kind": "choice",
+          "targets": [
+            "Psion"
+          ]
+        },
+        {
+          "prcLevel": 4,
+          "kind": "choice",
+          "targets": [
+            "Psion"
+          ]
+        },
+        {
+          "prcLevel": 6,
+          "kind": "choice",
+          "targets": [
+            "Psion"
+          ]
+        },
+        {
+          "prcLevel": 7,
+          "kind": "choice",
+          "targets": [
+            "Psion"
+          ]
+        },
+        {
+          "prcLevel": 9,
+          "kind": "choice",
+          "targets": [
+            "Psion"
+          ]
+        },
+        {
+          "prcLevel": 10,
+          "kind": "choice",
+          "targets": [
+            "Psion"
+          ]
+        }
+      ]
+    },
+    {
+      "className": "Rogue",
+      "level": 3,
+      "classId": 22103,
+      "version": "3.5",
+      "source": "Player's Handbook (Premium Edition)"
+    },
+    {
+      "className": "Telflammar Shadowlord",
+      "level": 2,
+      "classId": 28691,
+      "version": "3.0",
+      "source": "Unapproachable East"
+    },
+    {
+      "className": "Paladin",
+      "level": 1,
+      "classId": 22101,
+      "version": "3.5",
+      "source": "Player's Handbook (Premium Edition)"
+    },
+    {
+      "className": "Darkrunner",
+      "level": 2,
+      "classId": 14577,
+      "version": "3.5",
+      "source": "Lords of Madness"
+    },
+    {
+      "className": "Chaos Monk",
+      "level": 1,
+      "classId": 7811,
+      "version": "3.5",
+      "source": "Dragon Magazine #335"
+    }
+  ],
+  "_templates": [
+    {
+      "name": "Spellwarped Creature",
+      "templateId": 15361,
+      "source": "Monster Manual III",
+      "version": "3.5",
+      "abilityMods": {
+        "Con": 4,
+        "Dex": 2,
+        "Int": 4,
+        "Str": 4
+      },
+      "naturalArmorAdded": 2,
+      "typeChange": "Aberration (Augmented base type if type changes)"
+    }
+  ],
+  "_templateBaseType": "Aberration",
+  "armor-name": "",
+  "armor-type": "",
+  "armor-ac-bonus": "0",
+  "armor-max-dex": "",
+  "armor-check-pen": "0",
+  "armor-spell-fail": "",
+  "armor-speed": "",
+  "armor-weight": "",
+  "armor-special": "",
+  "shield-name": "",
+  "shield-ac-bonus": "0",
+  "shield-weight": "",
+  "shield-check-pen": "0",
+  "shield-spell-fail": "",
+  "shield-special": "",
+  "armor-worn": true,
+  "shield-worn": true,
+  "armor-touch-ac": false,
+  "shield-touch-ac": false,
+  "magicItems": [
+    {
+      "name": "Gloves of Dexterity +6",
+      "weight": "",
+      "special": "",
+      "slot": "hands",
+      "worn": true,
+      "isProtective": false,
+      "hasAbilityBonuses": true,
+      "acBonuses": [],
+      "_fromItem": [
+        "mi-ab-dex"
+      ],
+      "abilityBonuses": {
+        "DEX": "6"
+      },
+      "hasSkillBonuses": false,
+      "hasSaveBonuses": false,
+      "hasGrappleBonus": false
+    },
+    {
+      "name": "Cloak of Charisma +6",
+      "weight": "2",
+      "special": "",
+      "slot": "shoulders",
+      "worn": true,
+      "isProtective": false,
+      "hasAbilityBonuses": true,
+      "acBonuses": [],
+      "_fromItem": [
+        "mi-ab-cha"
+      ],
+      "abilityBonuses": {
+        "CHA": "6"
+      },
+      "hasSkillBonuses": false,
+      "hasSaveBonuses": false,
+      "hasGrappleBonus": false
+    },
+    {
+      "name": "Headband of Intellect +6",
+      "weight": "",
+      "special": "",
+      "slot": "head",
+      "worn": true,
+      "isProtective": false,
+      "hasAbilityBonuses": true,
+      "acBonuses": [],
+      "_fromItem": [
+        "mi-ab-int"
+      ],
+      "abilityBonuses": {
+        "INT": "6"
+      },
+      "hasSkillBonuses": false,
+      "hasSaveBonuses": false,
+      "hasGrappleBonus": false
+    },
+    {
+      "name": "Ring of Negative Protection",
+      "weight": "",
+      "special": "",
+      "slot": "ring1",
+      "worn": true,
+      "isProtective": false,
+      "hasAbilityBonuses": false,
+      "acBonuses": [],
+      "hasSkillBonuses": false,
+      "hasSaveBonuses": false,
+      "hasGrappleBonus": false
+    },
+    {
+      "name": "Third Eye Clarity",
+      "weight": "",
+      "special": "",
+      "slot": "",
+      "worn": true,
+      "isProtective": false,
+      "hasAbilityBonuses": false,
+      "acBonuses": [],
+      "hasSkillBonuses": false,
+      "hasSaveBonuses": false,
+      "hasGrappleBonus": false
+    },
+    {
+      "name": "Ring of Protection +5",
+      "weight": "",
+      "special": "",
+      "slot": "ring2",
+      "worn": true,
+      "isProtective": true,
+      "hasAbilityBonuses": false,
+      "acBonuses": [
+        {
+          "ac": "5",
+          "type": "Deflection",
+          "touch": true,
+          "flatfooted": true,
+          "fromItem": true
+        }
+      ],
+      "hasSkillBonuses": false,
+      "hasSaveBonuses": false,
+      "hasGrappleBonus": false
+    },
+    {
+      "name": "Necklace of Natural Weapons +3",
+      "weight": "",
+      "special": "",
+      "slot": "neck",
+      "worn": true,
+      "isProtective": false,
+      "hasAbilityBonuses": false,
+      "acBonuses": [],
+      "hasSkillBonuses": false,
+      "hasSaveBonuses": false,
+      "hasGrappleBonus": false
+    },
+    {
+      "name": "Vest of Resistance +2",
+      "weight": "1",
+      "special": "",
+      "slot": "torso",
+      "worn": true,
+      "isProtective": false,
+      "hasAbilityBonuses": false,
+      "acBonuses": [],
+      "_fromItem": [
+        "mi-save-fort",
+        "mi-save-ref",
+        "mi-save-will"
+      ],
+      "hasSkillBonuses": false,
+      "hasSaveBonuses": true,
+      "saveBonuses": {
+        "type": "resistance",
+        "fort": "2",
+        "ref": "2",
+        "will": "2"
+      },
+      "hasGrappleBonus": false
+    }
+  ],
+  "slotSoulmelds": {},
+  "slot-head": "Headband of Intellect +6",
+  "slot-eyes": "",
+  "slot-neck": "Necklace of Natural Weapons +3",
+  "slot-shoulders": "Cloak of Charisma +6",
+  "slot-ring1": "Ring of Negative Protection",
+  "slot-ring2": "Ring of Protection +5",
+  "slot-hands": "Gloves of Dexterity +6",
+  "slot-arms": "",
+  "slot-body": "",
+  "slot-torso": "Vest of Resistance +2",
+  "slot-waist": "",
+  "slot-feet": "",
+  "sm-max-soulmelds": "0",
+  "sm-max-essentia": "0",
+  "sm-max-binds": "0",
+  "sm-base-capacity": "4",
+  "gear": [],
+  "possessions-notes": "",
+  "money-cp": "0",
+  "money-sp": "0",
+  "money-gp": "0",
+  "money-pp": "0",
+  "casters": [
+    {
+      "type": "psionics",
+      "name": "Psion",
+      "notes": "Psion",
+      "followClass": "",
+      "followLevel": "",
+      "followOpen": false,
+      "discipline": "Telepathy",
+      "manifesterLevel": "17",
+      "ppBase": "250",
+      "ppExtra": "",
+      "ppSpent": "144",
+      "powersKnown": "31",
+      "ability": "INT",
+      "mantleAccess": false,
+      "mantles": [
+        {
+          "name": "",
+          "power": ""
+        }
+      ],
+      "maxLevel": 9,
+      "knownPowersList-1": [
+        "Inertial Armor",
+        "Force Screen",
+        "Vigor",
+        "Precognition, Offensive",
+        "Precognition, Defensive"
+      ],
+      "knownPowersList-2": [
+        "Concealing Amorpha",
+        "Cloud Mind",
+        "Read Thoughts",
+        "Mental Disruption",
+        "Damp Power",
+        "Amethyst Burst"
+      ],
+      "knownPowersList-3": [
+        "Psychic Containment",
+        "Time Hop",
+        "Mindfire",
+        "Dispel Psionics"
+      ],
+      "knownPowersList-4": [
+        "Freedom of Movement, Psionic",
+        "Dimension Door, Psionic",
+        "Personality Parasite",
+        "Trace Teleport"
+      ],
+      "knownPowersList-5": [
+        "Shatter Mind Blank",
+        "Leech Field",
+        "Anticipatory Strike",
+        "True Seeing, Psionic"
+      ],
+      "knownPowersList-6": [
+        "Cloud Mind, Mass",
+        "Disintegrate, Psionic",
+        "Temporal Acceleration",
+        "Ethereal Abduction"
+      ],
+      "knownPowersList-7": [
+        "Mind Blank, Personal",
+        "Divert Teleport",
+        "Sequester, Psionic"
+      ],
+      "knownPowersList-8": [
+        "Teleport, Psionic Greater",
+        "Recall Death",
+        "True Metabolism"
+      ],
+      "knownPowersList-9": [
+        "Affinity Field, Pain"
+      ],
+      "ppClass": "Psion/Wilder"
+    },
+    {
+      "type": "spellcasting",
+      "name": "Telflammar Shadowlord",
+      "notes": "Telflammar Shadowlord",
+      "followClass": "",
+      "followLevel": "",
+      "followOpen": false,
+      "casterLevel": "6",
+      "clCountsAlt": false,
+      "ability": "INT",
+      "quickenedThisRound": "0",
+      "bonusAbility": "",
+      "castingType": "",
+      "conditional": "",
+      "specialist": false,
+      "showPrepared": true,
+      "showKnown": false,
+      "specialtySchool": "",
+      "prohibitedSchools": [],
+      "domainAccess": false,
+      "domains": [
+        {
+          "name": "",
+          "power": ""
+        },
+        {
+          "name": "",
+          "power": ""
+        }
+      ],
+      "maxLevel": 9,
+      "known-0": "",
+      "perDay-0": "",
+      "bonus-0": "",
+      "extra-0": "",
+      "used-0": "0",
+      "knownList-0": [],
+      "preparedList-0": [],
+      "known-1": "",
+      "perDay-1": "2",
+      "bonus-1": "4",
+      "extra-1": "",
+      "used-1": "0",
+      "knownList-1": [],
+      "preparedList-1": [
+        {
+          "baseName": "Shadow Spray",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Blindness/Deafness",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Shadow Spray",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Shadow Spray",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Knock",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Knock",
+          "metamagic": [],
+          "used": false
+        }
+      ],
+      "domain-1": "",
+      "specialist-1": "",
+      "known-2": "",
+      "perDay-2": "2",
+      "bonus-2": "4",
+      "extra-2": "",
+      "used-2": "3",
+      "knownList-2": [],
+      "preparedList-2": [
+        {
+          "baseName": "Invisibility, Greater",
+          "metamagic": [],
+          "used": true
+        },
+        {
+          "baseName": "Nondetection",
+          "metamagic": [],
+          "used": true
+        },
+        {
+          "baseName": "Haste",
+          "metamagic": [],
+          "used": true
+        },
+        {
+          "baseName": "Invisibility, Greater",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Nondetection",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Haste",
+          "metamagic": [],
+          "used": false
+        }
+      ],
+      "domain-2": "",
+      "specialist-2": "",
+      "known-3": "",
+      "perDay-3": "1",
+      "bonus-3": "4",
+      "extra-3": "",
+      "used-3": "1",
+      "knownList-3": [],
+      "preparedList-3": [
+        {
+          "baseName": "Darkbolt",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Dimension Door",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Dimension Door",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Mislead",
+          "metamagic": [],
+          "used": false
+        },
+        {
+          "baseName": "Detect Scrying",
+          "metamagic": [],
+          "used": true
+        }
+      ],
+      "domain-3": "",
+      "specialist-3": "",
+      "known-4": "",
+      "perDay-4": "",
+      "bonus-4": "4",
+      "extra-4": "",
+      "used-4": "0",
+      "knownList-4": [],
+      "preparedList-4": [],
+      "domain-4": "",
+      "specialist-4": "",
+      "known-5": "",
+      "perDay-5": "",
+      "bonus-5": "3",
+      "extra-5": "",
+      "used-5": "0",
+      "knownList-5": [],
+      "preparedList-5": [],
+      "domain-5": "",
+      "specialist-5": "",
+      "known-6": "",
+      "perDay-6": "",
+      "bonus-6": "3",
+      "extra-6": "",
+      "used-6": "0",
+      "knownList-6": [],
+      "preparedList-6": [],
+      "domain-6": "",
+      "specialist-6": "",
+      "known-7": "",
+      "perDay-7": "",
+      "bonus-7": "3",
+      "extra-7": "",
+      "used-7": "0",
+      "knownList-7": [],
+      "preparedList-7": [],
+      "domain-7": "",
+      "specialist-7": "",
+      "known-8": "",
+      "perDay-8": "",
+      "bonus-8": "3",
+      "extra-8": "",
+      "used-8": "0",
+      "knownList-8": [],
+      "preparedList-8": [],
+      "domain-8": "",
+      "specialist-8": "",
+      "known-9": "",
+      "perDay-9": "",
+      "bonus-9": "2",
+      "extra-9": "",
+      "used-9": "0",
+      "knownList-9": [],
+      "preparedList-9": [],
+      "domain-9": "",
+      "specialist-9": ""
+    }
+  ],
+  "feats": [
+    "Kung Fu Genius",
+    "Mind Drain",
+    "Craven",
+    "Mindsight",
+    "Skill Focus (Bluff)",
+    "Dodge",
+    "Blind-fight",
+    "Spring Attack",
+    "Dexterous Fortitude",
+    "Great Fortitude",
+    "Quicken Power",
+    "Unconditional Power",
+    "Alertness",
+    "Track",
+    "Combat Reflexes"
+  ],
+  "specialAbilities": [
+    {
+      "text": "[Mind Flayer (Psionic, Crunched) 6] Improved grab",
+      "fromClass": "Mind Flayer (Psionic, Crunched)"
+    },
+    {
+      "text": "[Mind Flayer (Psionic, Crunched) 7] 4 tentacles 1d4",
+      "fromClass": "Mind Flayer (Psionic, Crunched)"
+    },
+    {
+      "text": "[Mind Flayer (Psionic, Crunched) 7] telepathy 100 ft.",
+      "fromClass": "Mind Flayer (Psionic, Crunched)"
+    },
+    {
+      "text": "[Mind Flayer (Psionic, Crunched) 9] Extract",
+      "fromClass": "Mind Flayer (Psionic, Crunched)"
+    },
+    {
+      "text": "[Mind Flayer (Psionic, Crunched) 10] mind blast at will (60-ft. cone, 3d4 rounds)",
+      "fromClass": "Mind Flayer (Psionic, Crunched)"
+    },
+    {
+      "text": "[Shadowmind 1] Read thoughts",
+      "fromClass": "Shadowmind"
+    },
+    {
+      "text": "[Shadowmind 9] Mass cloud mind",
+      "fromClass": "Shadowmind"
+    },
+    {
+      "text": "[Shadowmind 10] Mind stab",
+      "fromClass": "Shadowmind"
+    },
+    {
+      "text": "[Shadowmind 3] Cloud mind",
+      "fromClass": "Shadowmind"
+    },
+    {
+      "text": "[Rogue 3] trap sense +1",
+      "fromClass": "Rogue"
+    },
+    {
+      "text": "[Rogue 1] trapfinding",
+      "fromClass": "Rogue"
+    },
+    {
+      "text": "[Rogue 2] Evasion",
+      "fromClass": "Rogue"
+    },
+    {
+      "text": "[Spymaster 1] Cover identity ×2",
+      "fromClass": "Spymaster"
+    },
+    {
+      "text": "[Spymaster 1] undetectable alignment",
+      "fromClass": "Spymaster"
+    },
+    {
+      "text": "[Spymaster 2] Quick change",
+      "fromClass": "Spymaster"
+    },
+    {
+      "text": "[Spymaster 2] scrying defense",
+      "fromClass": "Spymaster"
+    },
+    {
+      "text": "[Spymaster 3] Magic aura",
+      "fromClass": "Spymaster"
+    },
+    {
+      "text": "[Spymaster 4] slippery mind",
+      "fromClass": "Spymaster"
+    },
+    {
+      "text": "[Telflammar Shadowlord 1] shadow jump",
+      "fromClass": "Telflammar Shadowlord"
+    },
+    {
+      "text": "[Telflammar Shadowlord 1] Shadowsight",
+      "fromClass": "Telflammar Shadowlord"
+    },
+    {
+      "text": "[Telflammar Shadowlord 2] Shadow blur",
+      "fromClass": "Telflammar Shadowlord"
+    },
+    {
+      "text": "[Telflammar Shadowlord 3] Shadow walk",
+      "fromClass": "Telflammar Shadowlord"
+    },
+    {
+      "text": "[Telflammar Shadowlord 4] Shadow pounce",
+      "fromClass": "Telflammar Shadowlord"
+    },
+    {
+      "text": "[Telflammar Shadowlord 5] Shadow discorporation",
+      "fromClass": "Telflammar Shadowlord"
+    },
+    {
+      "text": "[Telflammar Shadowlord 6] Death attack",
+      "fromClass": "Telflammar Shadowlord"
+    },
+    {
+      "text": "[Paladin 1] Aura of good",
+      "fromClass": "Paladin"
+    },
+    {
+      "text": "[Paladin 1] detect evil",
+      "fromClass": "Paladin"
+    },
+    {
+      "text": "[Paladin 1] smite evil 1/day",
+      "fromClass": "Paladin"
+    },
+    {
+      "text": "[Paladin 2] Divine grace",
+      "fromClass": "Paladin"
+    },
+    {
+      "text": "[Paladin 2] lay on hands",
+      "fromClass": "Paladin"
+    },
+    {
+      "text": "[Darkrunner 1] darkrunner emblem",
+      "fromClass": "Darkrunner"
+    },
+    {
+      "text": "[Darkrunner 1] Direction sense",
+      "fromClass": "Darkrunner"
+    },
+    {
+      "text": "[Darkrunner 1] spelunking",
+      "fromClass": "Darkrunner"
+    },
+    {
+      "text": "[Darkrunner 2] Aberration lore",
+      "fromClass": "Darkrunner"
+    },
+    {
+      "text": "[Darkrunner 2] darkvision +10 ft.",
+      "fromClass": "Darkrunner"
+    },
+    {
+      "text": "[Darkrunner 3] Cavefighting",
+      "fromClass": "Darkrunner"
+    },
+    {
+      "text": "[Darkrunner 3] tunnelport",
+      "fromClass": "Darkrunner"
+    },
+    {
+      "text": "[Shadowmind 8] Sneak attack +3d6",
+      "fromClass": "Shadowmind"
+    },
+    {
+      "text": "[Rogue 3] Sneak attack +2d6",
+      "fromClass": "Rogue"
+    },
+    {
+      "text": "[Spymaster 3] sneak attack +1d6",
+      "fromClass": "Spymaster"
+    },
+    {
+      "text": "[Chaos Monk 1] Bonus feat",
+      "fromClass": "Chaos Monk"
+    },
+    {
+      "text": "[Chaos Monk 1] flailing strike -2",
+      "fromClass": "Chaos Monk"
+    },
+    {
+      "text": "[Chaos Monk 1] unarmed strike",
+      "fromClass": "Chaos Monk"
+    },
+    {
+      "text": "[Spellwarped Creature] Spell Resistance",
+      "fromTemplate": "Spellwarped Creature",
+      "ref": {
+        "kind": "template",
+        "owner": "Spellwarped Creature",
+        "ownerType": "template",
+        "source": "Monster Manual III",
+        "version": "3.5",
+        "name": "Spell Resistance"
+      }
+    },
+    {
+      "text": "[Spellwarped Creature] Spell Absorption (Su)",
+      "fromTemplate": "Spellwarped Creature",
+      "ref": {
+        "kind": "template",
+        "owner": "Spellwarped Creature",
+        "ownerType": "template",
+        "source": "Monster Manual III",
+        "version": "3.5",
+        "name": "Spell Absorption (Su)"
+      }
+    }
+  ],
+  "languages": "Undercommon",
+  "companions": [
+    {
+      "name": "Companion",
+      "compName": "",
+      "compType": "animal",
+      "compSize": "Medium",
+      "isFamiliar": false,
+      "compMode": "manual",
+      "compBaseCreature": "",
+      "compTemplate": "",
+      "comp-str-score": "",
+      "comp-str-nonability": false,
+      "comp-str-boost": "",
+      "comp-dex-score": "",
+      "comp-dex-nonability": false,
+      "comp-dex-boost": "",
+      "comp-con-score": "",
+      "comp-con-nonability": false,
+      "comp-con-boost": "",
+      "comp-int-score": "",
+      "comp-int-nonability": false,
+      "comp-int-boost": "",
+      "comp-wis-score": "",
+      "comp-wis-nonability": false,
+      "comp-wis-boost": "",
+      "comp-cha-score": "",
+      "comp-cha-nonability": false,
+      "comp-cha-boost": "",
+      "compHpMax": "",
+      "compHpCur": "",
+      "compSpeed": "",
+      "compInitMisc": "",
+      "compAcArmor": "",
+      "compAcShield": "",
+      "compAcNatural": "",
+      "compAcSize": "",
+      "compAcMisc": "",
+      "compSaveFortBase": "",
+      "compSaveFortMisc": "",
+      "compSaveFortAbilities": [
+        "CON"
+      ],
+      "compSaveRefBase": "",
+      "compSaveRefMisc": "",
+      "compSaveRefAbilities": [
+        "DEX"
+      ],
+      "compSaveWillBase": "",
+      "compSaveWillMisc": "",
+      "compSaveWillAbilities": [
+        "WIS"
+      ],
+      "compBab": "",
+      "compGrappleSize": "",
+      "compGrappleMisc": "",
+      "compGrappleAbilities": [
+        "STR"
+      ],
+      "compPersonality": "",
+      "compNotes": "",
+      "compSpecials": [
+        {
+          "name": "",
+          "notes": ""
+        }
+      ],
+      "compAttacks": [
+        {
+          "weapon": "",
+          "bonus": "",
+          "damage": "",
+          "crit": ""
+        }
+      ],
+      "compSkills": [],
+      "compFeats": [
+        {
+          "name": "",
+          "notes": ""
+        }
+      ],
+      "compTricks": [
+        {
+          "name": "",
+          "notes": ""
+        }
+      ]
+    }
+  ],
+  "turn-per-day": "",
+  "turn-check": "",
+  "turn-damage": "",
+  "rage-per-day": "",
+  "rage-duration": "",
+  "rage-str-con": "",
+  "rage-will": "",
+  "rage-ac": "",
+  "rage-used": "",
+  "rage-rounds": "",
+  "rage-active": false,
+  "notes": "add two levels of Void Incarnate (EI p. 34) once it's in the db",
+  "customizations": [
+    {
+      "kind": "ACF",
+      "name": "Death's Ruin",
+      "class": "Rogue",
+      "level": 3,
+      "race": "",
+      "replaces": "This benefit replaces the trap sense class feature, including trap sense bonuses gained at higher levels of the rogue class.",
+      "replacesFeatures": "this benefit replaces trap sense|including trap sense bonuses gained at higher levels of rogue class.",
+      "saveProgressions": null,
+      "classSkillChanges": null,
+      "babProgression": "",
+      "hitDie": null,
+      "skillPointsPerLevel": null,
+      "grants": "You can make sneak attacks against undead creatures. However, you roll only one-half your normal sneak attack dice (rounded down) when determining bonus damage for such attacks. This is a supernatural ability.",
+      "source": "Complete Champion",
+      "notes": ""
+    },
+    {
+      "kind": "ACF",
+      "name": "Paladin Variant: Paladin of Slaughter",
+      "class": "Paladin",
+      "level": null,
+      "race": "",
+      "replaces": "Class Skills (Diplomacy->Intimidate), Aura of Good->Aura of Evil, Detect Evil->Detect Good, Smite Evil->Smite Good, Lay on Hands->Deadly Touch, Aura of Courage->Debilitating Aura, Turn Undead->Rebuke Undead, Remove Disease->Cause Disease, Code of Conduct, Spellcasting",
+      "replacesFeatures": "class skills|aura of good->aura of evil|detect evil->detect good|smite evil->smite good|lay on hands->deadly touch|aura of courage->debilitating aura|turn undead->rebuke undead|remove disease->cause disease|code of conduct|spellcasting",
+      "saveProgressions": null,
+      "classSkillChanges": {
+        "add": [
+          "Intimidate"
+        ],
+        "remove": [
+          "Diplomacy"
+        ]
+      },
+      "babProgression": "",
+      "hitDie": null,
+      "skillPointsPerLevel": null,
+      "grants": "The paladin of slaughter has all the standard paladin class features, except as noted below. Class Skills: Replace Diplomacy with Intimidate on the class skill list. Aura of Evil (Ex): The power of a paladin of slaughter's aura of evil (see the detect evil spell) is equal to her paladin of slaughter level, just as with the aura of a cleric of an evil deity. Detect Good (Sp): At will, a paladin of slaughter can use detect good, as the spell. Smite Good (Su): Once per day, a paladin of slaughter may attempt to smite good with one normal melee attack. This ability is otherwise identical to the standard paladin's ability to smite evil, including increased daily uses as the paladin of slaughter gains class levels. Deadly Touch (Su): Beginning at 2nd level, a paladin of slaughter can cause wounds with a successful touch attack. Each day she can deal a total number of hit points of damage equal to her paladin level x her Charisma bonus. An opponent subjected to this attack can make a Will save (DC 10 + 1/2 paladin level + paladin's Cha modifier) to halve the damage dealt. Alternatively, a paladin of slaughter can use any or all of this power to cure damage to undead creatures, just as an inflict wounds spell does. This power otherwise functions identically to the paladin's lay on hands ability. Debilitating Aura (Su): Beginning at 3rd level, a paladin of slaughter radiates a malign aura that causes enemies within 10 feet of her to take a -1 penalty to Armor Class. This ability otherwise functions identically to the paladin's aura of courage class feature. Rebuke Undead (Su): A paladin of slaughter rebukes undead rather than turning undead. Cause Disease (Sp): A paladin of slaughter can inflict disease with her touch (as the contagion spell) a number of times per week that a standard paladin of her level would normally be able to remove disease. Spellcasting: Replace the standard paladin's spell list with the following spell list: 1st-bane, cause fear, corrupt weapon, create water, curse water, detect poison, detect undead, divine favor, endure elements, inflict light wounds, magic weapon, protection from good, protection from law, read magic, resistance, virtue; 2nd-bull's strength, cure light wounds, darkness, delay poison, eagle's splendor, inflict moderate wounds, owl's wisdom, resist energy, undetectable alignment; 3rd-blindness/deafness, cure moderate wounds, deeper darkness, dispel magic, greater magic weapon, heal mount, prayer, inflict serious wounds, magic circle against good/law; 4th-break enchantment, cure serious wounds, dispel good, dispel law, inflict critical wounds, poison, unholy sword. Code of Conduct: A paladin of slaughter must be of chaotic evil alignment and loses all class abilities if she ever willingly commits a good act. Additionally, a paladin of slaughter's code requires that she disrespect all authority figures who have not proven their physical superiority to her, refuse help to those in need, and sow destruction and death at all opportunities. Associates: While she may adventure with characters of any evil or neutral alignment, a paladin of slaughter will never knowingly associate with good characters, nor will she continue an association with someone who consistently offends her moral code. A paladin of tyranny may accept only henchmen, followers, and cohorts who are chaotic evil.",
+      "source": "Unearthed Arcana",
+      "notes": ""
+    }
+  ],
+  "_bloodlines": null,
+  "activeConditions": [],
+  "_defense_riders": [],
+  "_dr_entries": [],
+  "_regeneration": [],
+  "fast-healing": "10",
+  "co-power-attack": "",
+  "co-combat-expertise": "",
+  "co-heedless-charge": false,
+  "_soulmeld_effects": {},
+  "_buffs": [
+    {
+      "name": "Detect Scrying",
+      "source": "Player's Handbook (Premium Edition)",
+      "type": "spell",
+      "castBy": "self",
+      "cl": 6,
+      "active": true
+    },
+    {
+      "name": "Invisibility, Greater",
+      "source": "Player's Handbook (Premium Edition)",
+      "type": "spell",
+      "castBy": "self",
+      "cl": 6,
+      "active": true
+    },
+    {
+      "name": "Nondetection",
+      "source": "Player's Handbook (Premium Edition)",
+      "type": "spell",
+      "castBy": "self",
+      "cl": 6,
+      "active": true
+    },
+    {
+      "name": "Haste",
+      "source": "Player's Handbook (Premium Edition)",
+      "type": "spell",
+      "castBy": "self",
+      "cl": 6,
+      "active": true
+    },
+    {
+      "name": "Inertial Armor",
+      "source": "Expanded Psionics Handbook",
+      "type": "power",
+      "castBy": "self",
+      "cl": 17,
+      "active": true
+    },
+    {
+      "name": "Force Screen",
+      "source": "Expanded Psionics Handbook",
+      "type": "power",
+      "castBy": "self",
+      "cl": 17,
+      "active": true,
+      "rows": [
+        {
+          "bonus_type": "ac",
+          "target": null,
+          "amount": 4,
+          "bonus_category": "shield",
+          "condition": null,
+          "target_scope": "self"
+        }
+      ]
+    },
+    {
+      "name": "Vigor",
+      "source": "Expanded Psionics Handbook",
+      "type": "power",
+      "castBy": "self",
+      "cl": 17,
+      "active": true,
+      "rows": [
+        {
+          "bonus_type": "other",
+          "target": "temporary hp",
+          "amount": 85,
+          "bonus_category": "untyped",
+          "condition": null
+        }
+      ]
+    },
+    {
+      "name": "Precognition, Offensive",
+      "source": "Expanded Psionics Handbook",
+      "type": "power",
+      "castBy": "self",
+      "cl": 17,
+      "active": true,
+      "rows": [
+        {
+          "bonus_type": "attack",
+          "target": null,
+          "amount": 6,
+          "bonus_category": "insight",
+          "condition": null,
+          "applies_to": "all",
+          "target_scope": "self"
+        }
+      ]
+    },
+    {
+      "name": "Precognition, Defensive",
+      "source": "Expanded Psionics Handbook",
+      "type": "power",
+      "castBy": "self",
+      "cl": 17,
+      "active": true,
+      "rows": [
+        {
+          "bonus_type": "ac",
+          "target": null,
+          "amount": 6,
+          "bonus_category": "insight",
+          "condition": null
+        },
+        {
+          "bonus_type": "save",
+          "target": "all",
+          "amount": 6,
+          "bonus_category": "insight",
+          "condition": null
+        }
+      ]
+    },
+    {
+      "name": "Concealing Amorpha",
+      "source": "Expanded Psionics Handbook",
+      "type": "power",
+      "castBy": "self",
+      "cl": 17,
+      "active": true,
+      "rows": [
+        {
+          "bonus_type": "other",
+          "target": "miss chance",
+          "amount": 20,
+          "bonus_category": "untyped",
+          "condition": null,
+          "target_scope": "self"
+        }
+      ]
+    },
+    {
+      "name": "Freedom of Movement, Psionic",
+      "source": "Expanded Psionics Handbook",
+      "type": "power",
+      "castBy": "self",
+      "cl": 17,
+      "active": true
+    },
+    {
+      "name": "Leech Field",
+      "source": "Expanded Psionics Handbook",
+      "type": "power",
+      "castBy": "self",
+      "cl": 17,
+      "active": true
+    },
+    {
+      "name": "True Seeing, Psionic",
+      "source": "Expanded Psionics Handbook",
+      "type": "power",
+      "castBy": "self",
+      "cl": 17,
+      "active": true
+    },
+    {
+      "name": "Mind Blank, Personal",
+      "source": "Expanded Psionics Handbook",
+      "type": "power",
+      "castBy": "self",
+      "cl": 17,
+      "active": true
+    },
+    {
+      "name": "Divert Teleport",
+      "source": "Expanded Psionics Handbook",
+      "type": "power",
+      "castBy": "self",
+      "cl": 17,
+      "active": true
+    },
+    {
+      "name": "True Metabolism",
+      "source": "Expanded Psionics Handbook",
+      "type": "power",
+      "castBy": "self",
+      "cl": 17,
+      "active": true
+    },
+    {
+      "name": "Affinity Field, Pain",
+      "source": "Complete Psionic",
+      "type": "power",
+      "castBy": "self",
+      "cl": 17,
+      "active": true
+    }
+  ],
+  "_senses": {
+    "manual": [
+      {
+        "sense": "mindsight",
+        "range_ft": 100
+      },
+      {
+        "sense": "true_seeing",
+        "range_ft": 120
+      },
+      {
+        "sense": "see_in_darkness",
+        "range_ft": 60
+      }
+    ],
+    "light": {
+      "source": "",
+      "used": 0
+    }
+  },
+  "auditDismissed": [],
+  "auditMuted": [
+    "ability:base-over-ceiling",
+    "history:feat-off-schedule",
+    "history:prereq-not-taken",
+    "caster:prepared-full"
+  ],
+  "history": [
+    {
+      "level": 1,
+      "class_taken": "Mind Flayer (Psionic, Crunched)",
+      "hp_rolled": 8,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [
+        "Dodge",
+        "Blind-Fight",
+        "Craven"
+      ],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": "Rogue"
+    },
+    {
+      "level": 2,
+      "class_taken": "Mind Flayer (Psionic, Crunched)",
+      "hp_rolled": 2,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": "Rogue"
+    },
+    {
+      "level": 3,
+      "class_taken": "Mind Flayer (Psionic, Crunched)",
+      "hp_rolled": 4,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [
+        "Mindsight"
+      ],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": "Psion"
+    },
+    {
+      "level": 4,
+      "class_taken": "Mind Flayer (Psionic, Crunched)",
+      "hp_rolled": 8,
+      "ability_boost": "INT",
+      "skills_purchased": {},
+      "feats_taken": [],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": "Rogue"
+    },
+    {
+      "level": 5,
+      "class_taken": "Mind Flayer (Psionic, Crunched)",
+      "hp_rolled": 7,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [
+        "Kung-Fu Genius"
+      ],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": "Chaos Monk"
+    },
+    {
+      "level": 6,
+      "class_taken": "Mind Flayer (Psionic, Crunched)",
+      "hp_rolled": 1,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": "Shadowmind"
+    },
+    {
+      "level": 7,
+      "class_taken": "Mind Flayer (Psionic, Crunched)",
+      "hp_rolled": 8,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [
+        "Mind Drain"
+      ],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": "Shadowmind"
+    },
+    {
+      "level": 8,
+      "class_taken": "Mind Flayer (Psionic, Crunched)",
+      "hp_rolled": 5,
+      "ability_boost": "INT",
+      "skills_purchased": {},
+      "feats_taken": [],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": "Paladin"
+    },
+    {
+      "level": 9,
+      "class_taken": "Mind Flayer (Psionic, Crunched)",
+      "hp_rolled": 3,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [
+        "Spring Attack"
+      ],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": "Shadowmind"
+    },
+    {
+      "level": 10,
+      "class_taken": "Mind Flayer (Psionic, Crunched)",
+      "hp_rolled": 8,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": "Telflammar Shadowlord"
+    },
+    {
+      "level": 11,
+      "class_taken": "Mind Flayer (Psionic, Crunched)",
+      "hp_rolled": 8,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [
+        "Great Fortitude"
+      ],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": "Telflammar Shadowlord"
+    },
+    {
+      "level": 12,
+      "class_taken": "Telflammar Shadowlord",
+      "hp_rolled": 3,
+      "ability_boost": "INT",
+      "skills_purchased": {},
+      "feats_taken": [],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": "Shadowmind"
+    },
+    {
+      "level": 13,
+      "class_taken": "Paladin",
+      "hp_rolled": 3,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [
+        "Alertness"
+      ],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": "Shadowmind"
+    },
+    {
+      "level": 14,
+      "class_taken": "Telflammar Shadowlord",
+      "hp_rolled": 1,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": "Shadowmind"
+    },
+    {
+      "level": 15,
+      "class_taken": "Telflammar Shadowlord",
+      "hp_rolled": 3,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [
+        "Track"
+      ],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": "Shadowmind"
+    },
+    {
+      "level": 16,
+      "class_taken": "Darkrunner",
+      "hp_rolled": 2,
+      "ability_boost": "INT",
+      "skills_purchased": {},
+      "feats_taken": [],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": "Shadowmind"
+    },
+    {
+      "level": 17,
+      "class_taken": "Spymaster",
+      "hp_rolled": 4,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [
+        "Combat Reflexes"
+      ],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": "Shadowmind"
+    },
+    {
+      "level": 18,
+      "class_taken": "Spymaster",
+      "hp_rolled": 4,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": "Shadowmind"
+    },
+    {
+      "level": 19,
+      "class_taken": "Spymaster",
+      "hp_rolled": 2,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [
+        "Quicken Power"
+      ],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": "Darkrunner"
+    },
+    {
+      "level": 20,
+      "class_taken": "Spymaster",
+      "hp_rolled": 4,
+      "ability_boost": "INT",
+      "skills_purchased": {},
+      "feats_taken": [],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": "Darkrunner"
+    },
+    {
+      "level": 21,
+      "class_taken": "Telflammar Shadowlord",
+      "hp_rolled": 6,
+      "ability_boost": null,
+      "skills_purchased": {},
+      "feats_taken": [
+        "Dexterous Fortitude"
+      ],
+      "spells_learned": [],
+      "spells_unlearned": [],
+      "choices": {},
+      "notes": "",
+      "class_taken_b": null
+    }
+  ],
+  "history_reconstructed": false,
+  "_book_filter": null,
+  "_homebrew": {
+    "entry_HB_class_mind_flayer_psionic_crunched": true
+  },
+  "skills": [
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 0,
+      "name": "Appraise"
+    },
+    {
+      "type": "skill",
+      "classSkill": false,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 1,
+      "name": "Autohypnosis"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "6",
+      "misc": "0",
+      "index": 2,
+      "name": "Balance"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "23",
+      "misc": "0",
+      "index": 3,
+      "name": "Bluff"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 4,
+      "name": "Climb"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 5,
+      "name": "Concentration"
+    },
+    {
+      "type": "skill",
+      "classSkill": false,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 6,
+      "name": "Control Shape"
+    },
+    {
+      "type": "header",
+      "baseName": "Craft",
+      "index": 7
+    },
+    {
+      "type": "subtype",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 7,
+      "baseName": "Craft",
+      "subtypeName": ""
+    },
+    {
+      "type": "skill",
+      "classSkill": false,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 8,
+      "name": "Decipher Script"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 9,
+      "name": "Diplomacy"
+    },
+    {
+      "type": "skill",
+      "classSkill": false,
+      "pinned": false,
+      "ranks": "23",
+      "misc": "0",
+      "index": 10,
+      "name": "Disable Device"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "23",
+      "misc": "0",
+      "index": 11,
+      "name": "Disguise"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "6",
+      "misc": "0",
+      "index": 12,
+      "name": "Escape Artist"
+    },
+    {
+      "type": "skill",
+      "classSkill": false,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 13,
+      "name": "Forgery"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "6",
+      "misc": "0",
+      "index": 14,
+      "name": "Gather Information"
+    },
+    {
+      "type": "skill",
+      "classSkill": false,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 15,
+      "name": "Handle Animal"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 16,
+      "name": "Heal"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "23",
+      "misc": "0",
+      "index": 17,
+      "name": "Hide"
+    },
+    {
+      "type": "skill",
+      "classSkill": false,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 18,
+      "name": "Iaijutsu Focus"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 19,
+      "name": "Intimidate"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 20,
+      "name": "Jump"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "8",
+      "misc": "0",
+      "index": 21,
+      "name": "Knowledge (Arcana)"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 22,
+      "name": "Knowledge (Arch. & Eng.)"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "5",
+      "misc": "0",
+      "index": 23,
+      "name": "Knowledge (Dungeoneering)"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 24,
+      "name": "Knowledge (Geography)"
+    },
+    {
+      "type": "skill",
+      "classSkill": false,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 25,
+      "name": "Knowledge (History)"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 26,
+      "name": "Knowledge (Local)"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 27,
+      "name": "Knowledge (Nature)"
+    },
+    {
+      "type": "skill",
+      "classSkill": false,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 28,
+      "name": "Knowledge (Nobility)"
+    },
+    {
+      "type": "skill",
+      "classSkill": false,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 29,
+      "name": "Knowledge (The Planes)"
+    },
+    {
+      "type": "skill",
+      "classSkill": false,
+      "pinned": false,
+      "ranks": "8",
+      "misc": "0",
+      "index": 30,
+      "name": "Knowledge (Psionics)"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 31,
+      "name": "Knowledge (Religion)"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "23",
+      "misc": "0",
+      "index": 32,
+      "name": "Listen"
+    },
+    {
+      "type": "skill",
+      "classSkill": false,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 33,
+      "name": "Lucid Dreaming"
+    },
+    {
+      "type": "skill",
+      "classSkill": false,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 34,
+      "name": "Martial Lore"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "23",
+      "misc": "0",
+      "index": 35,
+      "name": "Move Silently"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "23",
+      "misc": "0",
+      "index": 36,
+      "name": "Open Lock"
+    },
+    {
+      "type": "header",
+      "baseName": "Perform",
+      "index": 37
+    },
+    {
+      "type": "subtype",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 37,
+      "baseName": "Perform",
+      "subtypeName": ""
+    },
+    {
+      "type": "header",
+      "baseName": "Profession",
+      "index": 38
+    },
+    {
+      "type": "subtype",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 38,
+      "baseName": "Profession",
+      "subtypeName": ""
+    },
+    {
+      "type": "skill",
+      "classSkill": false,
+      "pinned": false,
+      "ranks": "23",
+      "misc": "0",
+      "index": 39,
+      "name": "Psicraft"
+    },
+    {
+      "type": "skill",
+      "classSkill": false,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 40,
+      "name": "Ride"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "23",
+      "misc": "0",
+      "index": 41,
+      "name": "Search"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 42,
+      "name": "Sense Motive"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "23",
+      "misc": "0",
+      "index": 43,
+      "name": "Sleight of Hand"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 44,
+      "name": "Speak Language"
+    },
+    {
+      "type": "skill",
+      "classSkill": false,
+      "pinned": false,
+      "ranks": "23",
+      "misc": "0",
+      "index": 45,
+      "name": "Spellcraft"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "23",
+      "misc": "0",
+      "index": 46,
+      "name": "Spot"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "7",
+      "misc": "0",
+      "index": 47,
+      "name": "Survival"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 48,
+      "name": "Swim"
+    },
+    {
+      "type": "skill",
+      "classSkill": false,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 49,
+      "name": "Truespeak"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "6",
+      "misc": "0",
+      "index": 50,
+      "name": "Tumble"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "23",
+      "misc": "0",
+      "index": 51,
+      "name": "Use Magic Device"
+    },
+    {
+      "type": "skill",
+      "classSkill": false,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 52,
+      "name": "Use Psionic Device"
+    },
+    {
+      "type": "skill",
+      "classSkill": true,
+      "pinned": false,
+      "ranks": "0",
+      "misc": "0",
+      "index": 53,
+      "name": "Use Rope"
+    }
+  ],
+  "customSkills": []
+}

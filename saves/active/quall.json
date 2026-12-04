@@ -214,14 +214,14 @@
     {
       "className": "Illithid Savant",
       "level": 3,
-      "classId": 25959,
+      "classId": 26219,
       "version": "3.0",
       "source": "Savage Species"
     },
     {
       "className": "Mind Flayer (Psionic, Crunched)",
       "level": 11,
-      "classId": 12961,
+      "classId": 13220,
       "version": "3.5",
       "source": "Homebrew",
       "monsterExt": {
@@ -247,28 +247,28 @@
     {
       "className": "Chaos Monk",
       "level": 1,
-      "classId": 6913,
+      "classId": 7172,
       "version": "3.5",
       "source": "Dragon Magazine #335"
     },
     {
       "className": "Swashbuckler",
       "level": 3,
-      "classId": 4102,
+      "classId": 4349,
       "version": "3.5",
       "source": "Complete Warrior"
     },
     {
       "className": "Illithid Savant",
       "level": 5,
-      "classId": 25959,
+      "classId": 26219,
       "version": "3.0",
       "source": "Savage Species"
     },
     {
       "className": "Walker in the Waste",
       "level": 5,
-      "classId": 23493,
+      "classId": 23751,
       "version": "3.5",
       "source": "Sandstorm",
       "advancesTypes": [
@@ -2236,7 +2236,8 @@
         "version": "3.0",
         "name": "Extract Brains",
         "lead": "once every 1d4 rounds, as a full-round action, a brain colle"
-      }
+      },
+      "desc": "DC 10 + .5 * HD + Int (DC 26 currently)"
     }
   ],
   "specialAbilitySections": [
@@ -2757,7 +2758,7 @@
       "type": "skill",
       "classSkill": true,
       "pinned": true,
-      "ranks": "14",
+      "ranks": "29",
       "misc": "0",
       "index": 5,
       "name": "Concentration"
@@ -2870,8 +2871,8 @@
     {
       "type": "skill",
       "classSkill": true,
-      "pinned": false,
-      "ranks": "0",
+      "pinned": true,
+      "ranks": "17",
       "misc": "0",
       "index": 17,
       "name": "Hide"
@@ -2907,7 +2908,7 @@
       "type": "skill",
       "classSkill": true,
       "pinned": false,
-      "ranks": "20",
+      "ranks": "33",
       "misc": "0",
       "index": 21,
       "name": "Knowledge (Arcana)"
@@ -3098,8 +3099,8 @@
     {
       "type": "skill",
       "classSkill": true,
-      "pinned": false,
-      "ranks": "0",
+      "pinned": true,
+      "ranks": "15",
       "misc": "0",
       "index": 41,
       "name": "Search"
