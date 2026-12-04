@@ -103,7 +103,8 @@
 
   function rebuildIndex() {
     const rows = DB.query(
-      "SELECT id AS power_id, name, source, version, discipline, "
+      "SELECT entry.id AS power_id, entry.name AS name, entry.source AS source, "
+      + "entry.version AS version, discipline, "
       + "json_extract(data, '$.level')              AS level_json, "
       + "json_extract(data, '$.display')            AS display, "
       + "json_extract(data, '$.manifesting_time')   AS manifesting_time, "
@@ -115,22 +116,45 @@
       + "json_extract(data, '$.saving_throw')       AS saving_throw, "
       + "json_extract(data, '$.power_resistance')   AS power_resistance, "
       + "json_extract(data, '$.power_points')       AS power_points, "
+      + "json_extract(data, '$.power_points_note')  AS power_points_note, "
+      + "json_extract(data, '$.xp_cost')            AS xp_cost, "
       + "json_extract(data, '$.augment')            AS augment, "
       + "json_extract(data, '$.description')        AS description, "
       + "json_extract(data, '$.tables')             AS tables_json "
-      + "FROM entry WHERE type = 'power' "
-      + "ORDER BY name COLLATE NOCASE, "
-      + "CASE version WHEN '3.5' THEN 0 ELSE 1 END"
+      + "FROM entry LEFT JOIN book b ON b.name = entry.source "
+      + "WHERE type = 'power' "
+      // The sheet's source-recency rule, as the power ⓘ (spells.js
+      // renderPowerRules) already orders: without the date, the first-seen
+      // printing won, so CPsi's Discern Lies, Psionic {Justice} hid SoS's
+      // Psion/Wilder printing from a psion filter while the ⓘ showed SoS's.
+      + "ORDER BY entry.name COLLATE NOCASE, "
+      + "CASE entry.version WHEN '3.5' THEN 0 ELSE 1 END, b.publication_date DESC, entry.id"
     );
     powerIndex.clear();
     byClass.clear();
     for (const r of rows) {
       if (window.BookFilter && !window.BookFilter.allowsEntry({...r, type: 'power'})) continue;
       const key = (r.name || '').toLowerCase();
-      if (powerIndex.has(key)) continue;
       let levelMap = null;
       try { levelMap = r.level_json ? JSON.parse(r.level_json) : null; }
       catch (e) { /* ignore */ }
+      // The first (newest) printing is the record shown; every OTHER allowed
+      // printing still adds the class lists only it carries (round 7 review:
+      // picking SoS's Discern Lies, Psionic {Psion/Wilder} over CPsi's
+      // {Justice} must not drop it from an Ardent's Justice list). Levels
+      // agree across printings for every multi-printed power (measured).
+      const seen = powerIndex.get(key);
+      if (seen) {
+        if (levelMap && typeof levelMap === 'object') {
+          for (const [cls, lvl] of Object.entries(levelMap)) {
+            if (seen.levelMap[cls] !== undefined) continue;
+            seen.levelMap[cls] = lvl;
+            if (!byClass.has(cls)) byClass.set(cls, []);
+            byClass.get(cls).push({ rec: seen, level: Number(lvl) });
+          }
+        }
+        continue;
+      }
       const rec = {
         id: r.power_id,
         name: r.name,
@@ -148,6 +172,8 @@
         saving_throw: r.saving_throw,
         power_resistance: r.power_resistance,
         power_points: r.power_points,
+        power_points_note: r.power_points_note,
+        xp_cost: r.xp_cost,
         augment: r.augment,
         description: r.description,
         tables_json: r.tables_json,
@@ -164,6 +190,17 @@
     console.log(`[power-picker] indexed ${powerIndex.size} powers ` +
       `across ${classNames.length} class lists`);
   }
+
+  // A psion's primary discipline, as typed in the panel (either the discipline
+  // or its specialist's name), to the key it has in a power's level map.
+  const DISCIPLINE_KEYS = {
+    telepath: 'Telepath', telepathy: 'Telepath',
+    seer: 'Seer', clairsentience: 'Seer',
+    shaper: 'Shaper', metacreativity: 'Shaper',
+    kineticist: 'Kineticist', psychokinesis: 'Kineticist',
+    egoist: 'Egoist', psychometabolism: 'Egoist',
+    nomad: 'Nomad', psychoportation: 'Nomad',
+  };
 
   // Map a "Follow Class" class name to this picker's own class-filter option.
   // Exact match first; otherwise the picker option is a composite key
@@ -498,6 +535,37 @@
       if (window.ErrataBadge) ErrataBadge.attach(info, rec.id);
     }
 
+    // The level this panel's own class (and a psion's primary discipline) knows
+    // `rec` at, or undefined when neither is on the power's lists. The class is
+    // derived each time (ClassPicker.classForCasterPanel), so panels saved
+    // before this existed get it too.
+    function panelLevelFor(rec) {
+      const keys = Object.keys(rec.levelMap || {});
+      const want = new Set();
+      const cls = (window.ClassPicker && ClassPicker.classForCasterPanel)
+        ? ClassPicker.classForCasterPanel(panel) : null;
+      if (cls) {
+        const c = String(cls).toLowerCase();
+        // A composite class (Erudite: the Psion/Wilder list; Ardent / Divine
+        // Mind: their mantles) is no key of its own (round 7 review: an
+        // Erudite's Mind Blank, Personal still went under 6th).
+        const comp = Object.keys(COMPOSITE_POWER_LISTS).find(n => n.toLowerCase() === c);
+        const names = comp ? expandPowerClassKey(comp).map(s => s.toLowerCase()) : [c];
+        for (const k of keys) {
+          const parts = k.split('/').map(s => s.trim().toLowerCase());
+          if (names.includes(k.toLowerCase()) || names.some(n => parts.includes(n))) want.add(k);
+        }
+      }
+      const disc = (panel.querySelector('.psi-discipline')?.value || '').toLowerCase();
+      if (disc) {
+        for (const [word, key] of Object.entries(DISCIPLINE_KEYS)) {
+          if (disc.includes(word) && keys.includes(key)) want.add(key);
+        }
+      }
+      const lv = [...want].map(k => Number(rec.levelMap[k])).filter(Number.isFinite);
+      return lv.length ? Math.min(...lv) : undefined;
+    }
+
     function appendKnown() {
       const rec = powerIndex.get(pwrIn.value.trim().toLowerCase());
       if (!rec) return;
@@ -521,9 +589,15 @@
       if (lvl === undefined) {
         const userLvl = parseInt(lvlIn.value, 10);
         const lvls = Object.values(rec.levelMap || {}).map(Number);
-        lvl = Number.isFinite(userLvl) && lvls.includes(userLvl)
-          ? userLvl
-          : (lvls.length ? Math.min(...lvls) : 1);
+        if (Number.isFinite(userLvl) && lvls.includes(userLvl)) lvl = userLvl;
+        else {
+          // Class filter '(any)': file at THIS panel's class's level (and its
+          // primary discipline's, for a psion), not the lowest of every
+          // list (report rmx5yirhw-3dmi: a psion's Mind Blank, Personal went
+          // under 6th, the psychic warrior level, at 11 PP).
+          const own = panelLevelFor(rec);
+          lvl = own !== undefined ? own : (lvls.length ? Math.min(...lvls) : 1);
+        }
       }
       if (!Number.isFinite(lvl) || lvl < 1) return;
       // Ensure the level's Known list exists — click "+ Add Power
@@ -595,6 +669,14 @@
     textarea.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
+  // json_extract hands a dict back as JSON text; numbers and strings as is.
+  function parsePrintedPP(v) {
+    if (typeof v === 'string' && v.trim().startsWith('{')) {
+      try { return JSON.parse(v); } catch (e) { return v; }
+    }
+    return v;
+  }
+
   function renderInfo(rec) {
     const verBadge = (window.VersionBadge ? VersionBadge.html(rec.version) : '');
     const head = `<b>${escapeHtml(rec.name)}</b>${verBadge} ` +
@@ -603,7 +685,11 @@
     const meta = [
       rec.discipline,
       rec.display && `Display: ${rec.display}`,
-      `PP: ${rec.power_points ?? '?'}`,
+      // Per class, from the level (report rmx5yirhw-3dmi: a per-class dict
+      // printed here as raw JSON).
+      `PP: ${DND35.formatPowerPoints({ level: rec.levelMap, power_points: parsePrintedPP(rec.power_points),
+        power_points_note: rec.power_points_note, xp_cost: rec.xp_cost, display: rec.display,
+        manifesting_time: rec.manifesting_time, augment: rec.augment }) || '?'}`,
       rec.manifesting_time,
       rec.range,
       // Target / Area / Effect are the "what it affects" line of a power's
@@ -673,8 +759,8 @@
         const extra = Lookup.renderUnshownFields(blob, 'power', [
           'name', 'discipline', 'level', 'display',
           'manifesting_time', 'range', 'target', 'area', 'effect', 'duration',
-          'saving_throw', 'power_resistance', 'power_points', 'description',
-          'augment', 'tables',
+          'saving_throw', 'power_resistance', 'power_points', 'power_points_note',
+          'description', 'augment', 'tables',
         ]);
         if (extra) bits.push(extra);
       }

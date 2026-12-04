@@ -6601,6 +6601,29 @@
     return { spd, sk: Array.isArray(sk) ? sk : null };
   }
 
+  // The class a casting panel casts as, DERIVED from live state, so it holds for
+  // panels saved long before anyone asked and after any reload: the class whose
+  // panel it is, or the class a casting source (a monster class's casts-as, a
+  // race's "casts as") casts as. Never the apply-time data-casts-as-class
+  // marker, which is not saved (round 7 review: a reloaded psionic Mind
+  // Flayer panel lost it). Null for a hand-added panel nothing owns. (Report
+  // rmx5yirhw-3dmi: the power picker's '+ Known' filed a multi-level power at
+  // its LOWEST level, so a psion's Mind Blank, Personal landed under 6th at
+  // 11 PP; it now files at the panel's own class.)
+  function classForCasterPanel(panel) {
+    if (!panel || !panel.dataset) return null;
+    const type = panel.dataset.casterType;
+    if (!type) return null;
+    for (const e of classPool()) {
+      if (e.className && findExistingCasterPanel(type, e.className) === panel) return e.className;
+    }
+    for (const s of castingSources()) {
+      if (s.casterType !== type) continue;
+      if (s.panel === panel || findExistingCasterPanel(type, s.className) === panel) return s.className;
+    }
+    return panel.dataset.racialAsClass || panel.dataset.castsAsClass || null;
+  }
+
   // Find an existing caster panel whose notes start with the class name
   // (case-insensitive). Used for tab dedup so re-applying the same
   // class at a different level updates rather than duplicates.
@@ -8782,6 +8805,7 @@
   // Expose for testing + integration with future Character module wrappers.
   window.ClassPicker = {
     getState: () => pickedClasses.slice(),
+    classForCasterPanel,
     // One row per CLASS, at its class level: a class on both gestalt sides is one row
     // with its levels added (classPool). For readers of "levels in X" (feat
     // prerequisites; spell resistance, companions and metamagic could follow). getState()

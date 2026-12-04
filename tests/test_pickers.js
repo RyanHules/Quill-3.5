@@ -13223,6 +13223,79 @@ test('ability-linked rows: app.js sets the layer before any collector resolves a
   assert(firstResolver > set, 'and before the first collector that resolves ability-linked rows');
 });
 
+test('power PP: derived per class from level over every power (rmx5yirhw: Mind Blank, Personal)', (db) => {
+  const D = loadDnd35WithSheet({});
+  const rows = db.exec("SELECT name, data FROM entry WHERE type='power'")[0].values;
+  let checked = 0;
+  for (const [name, data] of rows) {
+    const d = JSON.parse(data);
+    const line = D.formatPowerPoints(d);
+    assert(!/\[object Object\]|\{"/.test(line), `${name}: PP line must be text, got ${line}`);
+    for (const c of D.powerCostsByClass(d.level)) {
+      assertEq(c.cost, 2 * c.level - 1, `${name} ${c.cls}: XPH p.63 Table 4-2`);
+      checked++;
+    }
+  }
+  assert(checked > 500, `class costs checked: ${checked}`);
+  const mb = JSON.parse(db.exec("SELECT data FROM entry WHERE type='power' AND name='Mind Blank, Personal'")[0].values[0][0]);
+  assertEq(D.formatPowerPoints(mb), 'Psion/Wilder 13, Psychic Warrior 11', 'the reported power, per class');
+  assertEq(D.formatPowerPoints(mb, { level: 7 }), '13 at 7th (Psion/Wilder 13, Psychic Warrior 11)',
+    'a Powers Known row at 7th leads with its own cost');
+  assert(/^not paid for a psi-like ability/.test(D.formatPowerPoints(mb, { psiLike: true })),
+    'a psi-like ability pays no power points (XPH p.184)');
+  // The printed cross-check: a printed number that differs is shown, never hidden.
+  assertEq(D.formatPowerPoints({ level: { 'Psion/Wilder': 1 }, power_points: 3 }), '1 (printed: 3)',
+    'Deaden Blow-style print that disagrees with Table 4-2');
+  assertEq(D.formatPowerPoints({ level: { 'Psion/Wilder': 1 }, power_points: 1 }), '1', 'agreeing print adds nothing');
+  assertEq(D.formatPowerPoints({ level: { 'Psion/Wilder': 1 }, power_points: 1, power_points_note: 'see text' }),
+    '1; see text', 'a printed "see text" is kept');
+});
+
+test('power PP: every surface goes through the one formatter (rmx5yirhw)', () => {
+  const spells = readSource('spells.js');
+  assert(!/escapeAttr\(d\.power_points\)/.test(spells), 'spells.js must not stringify power_points ([object Object])');
+  assert(/DND35\.formatPowerPoints\(d,\s*\{\s*level:\s*opts\.level/.test(spells), 'the Known-row ⓘ passes the row level');
+  assert(/renderPowerRules\(name,\s*\{\s*level:/.test(spells), 'togglePowerRules passes the list level');
+  assert(/renderPowerRules\(p\.name,\s*\{\s*psiLike:\s*true\s*\}\)/.test(readSource('sla.js')), 'the psi-like ⓘ marks psiLike');
+  const pp = readSource('power-picker.js');
+  assert(!/PP: \$\{rec\.power_points/.test(pp), 'power-picker must not print the raw json_extract text');
+  assert(/DND35\.formatPowerPoints\(/.test(pp), 'power-picker uses the formatter');
+  assert(/type === 'power' && label === 'PP'[^\n]*DND35\.formatPowerPoints/.test(readSource('lookup.js')),
+    'the lookup PP row uses the formatter');
+  assert(/function psiPPCost\(i\) \{ return DND35\.powerPointCost\(i\)/.test(spells), 'one Table 4-2 for the PP Costs column');
+});
+
+test('power-picker: the real index query runs and keeps the newest printing (rmx5yirhw)', (db) => {
+  const src = readSource('power-picker.js');
+  const body = src.slice(src.indexOf('function rebuildIndex()'));
+  const call = body.slice(body.indexOf('DB.query(') + 'DB.query('.length, body.indexOf(');\n'));
+  const expr = call.split('\n').map(l => l.replace(/^\s*\/\/.*$/, '')).join('\n');
+  const sql = new Function(`return (${expr});`)();
+  const res = db.exec(sql);
+  assert(res.length && res[0].values.length > 400, 'the query returns the powers');
+  const cols = res[0].columns;
+  const first = new Map();
+  for (const v of res[0].values) {
+    const r = Object.fromEntries(cols.map((c, i) => [c, v[i]]));
+    const k = String(r.name).toLowerCase();
+    if (!first.has(k)) first.set(k, r);
+  }
+  const dl = first.get('discern lies, psionic');
+  assert(dl, 'Discern Lies, Psionic is indexed');
+  const lv = JSON.parse(dl.level_json);
+  assert('Psion/Wilder' in lv, `the newest printing (a psion can take it) wins, got ${dl.level_json} from ${dl.source}`);
+});
+
+test('power-picker: + Known files at the panel\'s own class level (rmx5yirhw)', () => {
+  const pp = readSource('power-picker.js');
+  assert(/function panelLevelFor\(rec\)/.test(pp) && /const own = panelLevelFor\(rec\)/.test(pp),
+    "appendKnown consults the panel's class before the lowest level");
+  assert(/ClassPicker\.classForCasterPanel\(panel\)/.test(pp), 'the class is derived, not stamped');
+  const cp = readSource('class-picker.js');
+  assert(/function classForCasterPanel\(panel\)/.test(cp) && /\n\s+classForCasterPanel,\r?\n/.test(cp),
+    'class-picker derives and exports the panel class');
+});
+
 // ---- tests: colour themes (report rmwsarr50-8hoh) --------------------------
 
 // Evaluate theme.js against a stub <html> + localStorage. `stored` seeds the

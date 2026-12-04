@@ -533,7 +533,7 @@ const _INNATE = (function () {
     renderRules: (name) => {
       const p = resolvePower(name);
       if (p && typeof Spells !== "undefined" && typeof Spells.renderPowerRules === "function") {
-        return Spells.renderPowerRules(p.name);
+        return Spells.renderPowerRules(p.name, { psiLike: true });
       }
       if (!p && lookupSpellLevel(name) != null) {
         return renderSpellRulesOr(name, "<i>Rules unavailable (DB not loaded).</i>");

@@ -1691,6 +1691,14 @@
         items.push(`<span class="lookup-meta-item"><b>Level:</b> ${escapeHtml(v)}</span>`);
         continue;
       }
+      // A power's cost per class, derived from its level by XPH p.63 Table
+      // 4-2, with any printed number that differs beside it (report
+      // rmx5yirhw-3dmi; one formatter for the lookup, the picker and the ⓘ).
+      if (type === 'power' && label === 'PP' && typeof DND35 !== 'undefined' && DND35.formatPowerPoints) {
+        const v = DND35.formatPowerPoints(d);
+        if (v) items.push(`<span class="lookup-meta-item"><b>PP:</b> ${escapeHtml(v)}</span>`);
+        continue;
+      }
       if (label === 'HD') {
         // hit_die is stored as an INT (the DB coerces "d8"->8); show the die
         // form "d8" for display. Tolerant of a stray legacy "d8" string.

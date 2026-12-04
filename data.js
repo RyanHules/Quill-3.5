@@ -903,6 +903,86 @@ const DND35 = {
     return out;
   },
 
+  // ---- Power point costs (report rmx5yirhw-3dmi) ----
+  // XPH p.63, Table 4-2 (corpus expanded_psionics_handbook_oef.txt ~6880-6894):
+  // "A power's cost is determined by its level", 2L - 1. A power on several
+  // class lists at different levels costs differently per class (Mind Blank,
+  // Personal: psion/wilder 7 = 13, psychic warrior 6 = 11), so the cost is
+  // DERIVED per class from `level` (Ryan, 2026-06-24) and the printed
+  // power_points (int, {Class: n}, or an older blob's string) is only a
+  // cross-check. One table for the whole sheet: spells.js's PP Costs column
+  // reads it too.
+  POWER_POINT_COSTS: [0, 1, 3, 5, 7, 9, 11, 13, 15, 17],
+  powerPointCost(level) {
+    const L = parseInt(level, 10);
+    if (!(L >= 1)) return null;
+    const t = this.POWER_POINT_COSTS;
+    return t[L] !== undefined ? t[L] : 2 * L - 1;
+  },
+  // [{cls, level, cost}] in the level map's own order.
+  powerCostsByClass(levelMap) {
+    if (!levelMap || typeof levelMap !== 'object') return [];
+    return Object.entries(levelMap)
+      .map(([cls, lvl]) => ({ cls, level: parseInt(lvl, 10), cost: this.powerPointCost(lvl) }))
+      .filter(r => r.cost != null);
+  },
+  // The PP line for a power's blob, as text (callers escape it).
+  //   "13" when every class pays the same; else "Psion/Wilder 13, Psychic Warrior 11".
+  //   opts.level: the level the character knows it at (a Powers Known row) leads:
+  //     "13 at 7th (Psion/Wilder 13, Psychic Warrior 11)".
+  //   opts.psiLike: a psi-like ability pays nothing (XPH p.184).
+  // A printed number that differs from the derivation is shown beside it as
+  // "(printed: …)": the level is the rule, the print is what the book says.
+  formatPowerPoints(d, opts) {
+    opts = opts || {};
+    if (!d) return '';
+    const pp = d.power_points;
+    // Only a power's stat line has a cost: the 8 XPH spells the DB still types
+    // as powers (Brain Spider…, Cleric/Bard lists) have no display, no
+    // manifesting time, no printed points and no augment, and must not be given
+    // an invented one (round 7 review).
+    const psionic = !!(d.display || d.manifesting_time || d.augment || (pp != null && pp !== ''));
+    const costs = psionic ? this.powerCostsByClass(d.level) : [];
+    const note = (/see text/i.test(String(d.power_points_note || (typeof pp === 'string' ? pp : '')))
+      ? '; see text' : '')
+      // The book's Power Points line flags an XP cost (", XP"); the amount is
+      // in xp_cost.
+      + ((d.xp_cost != null && d.xp_cost !== '') || /\bXP\b/.test(typeof pp === 'string' ? pp : '') ? ', XP' : '');
+    if (!costs.length) {
+      if (pp == null || pp === '') return '';
+      if (typeof pp === 'object') return Object.entries(pp).map(([k, v]) => `${k} ${v}`).join(', ') + note;
+      return String(pp);
+    }
+    const distinct = new Set(costs.map(c => c.cost));
+    const byClass = costs.map(c => `${c.cls} ${c.cost}`).join(', ');
+    let line = distinct.size === 1 ? String(costs[0].cost) : byClass;
+    if (opts.level != null && distinct.size > 1) {
+      const own = this.powerPointCost(opts.level);
+      const L = parseInt(opts.level, 10);
+      const ord = L + ((L % 100 >= 11 && L % 100 <= 13) ? 'th' : (['th', 'st', 'nd', 'rd'][L % 10] || 'th'));
+      if (own != null) line = `${own} at ${ord} (${byClass})`;
+    }
+    // Printed cross-check.
+    const differs = [];
+    if (pp && typeof pp === 'object') {
+      for (const c of costs) {
+        const k = Object.keys(pp).find(key => key.toLowerCase() === c.cls.toLowerCase());
+        if (k != null && parseInt(pp[k], 10) !== c.cost) differs.push(`${c.cls} ${pp[k]}`);
+      }
+    } else if (pp != null && pp !== '') {
+      // One printed number: a cross-check only when it is NO class's cost. A
+      // multi-class power whose per-class print the DB collapsed to one number
+      // (Darkvision, Psionic: "5", the psion's) must not read as the book
+      // disagreeing with itself (round 7 review).
+      const m = /^\s*(\d+)\s*(?:[,;].*)?$/.exec(String(pp));
+      if (m && !costs.some(c => c.cost === parseInt(m[1], 10))) differs.push(m[1]);
+    }
+    if (differs.length) line += ` (printed: ${differs.join(', ')})`;
+    line += note;
+    if (opts.psiLike) line = `not paid for a psi-like ability (XPH p.184); as a power: ${line}`;
+    return line;
+  },
+
   // The active-bonus layer (worn items' ability boxes, rage, conditions,
   // bloodline bumps): app.js collectActiveBonuses sums it each recalc, resets
   // this to {} at its top and sets it once the layer is final, BEFORE any

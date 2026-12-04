@@ -1338,7 +1338,7 @@ const Spells = (function () {
   const POWER_PANEL_FIELDS = [
     "name", "discipline", "level", "display", "manifesting_time", "range",
     "target", "area", "effect", "duration", "saving_throw", "power_resistance",
-    "power_points", "description", "augment", "tables",
+    "power_points", "power_points_note", "description", "augment", "tables",
   ];
   function rulesExtras(d, type, shown) {
     let html = "";
@@ -1708,10 +1708,10 @@ const Spells = (function () {
     }
   }
   // --- Psionics HTML builder ---
-  // Base PP cost by power level (XPH Table 3-3)
-  const PP_COSTS = [0, 1, 3, 5, 7, 9, 11, 13, 15, 17];
-
-  function psiPPCost(i) { return PP_COSTS[i] !== undefined ? PP_COSTS[i] : (PP_COSTS[9] + (i - 9) * 2); }
+  // Base PP cost by power level: XPH p.63 Table 4-2, held once in
+  // DND35.powerPointCost so the per-level column and every power's PP line
+  // (report rmx5yirhw-3dmi) read the same table.
+  function psiPPCost(i) { return DND35.powerPointCost(i) ?? 0; }
 
   function buildPsionicsHTML(idx, data) {
     const maxLevel = data.maxLevel || 9;
@@ -1946,12 +1946,19 @@ const Spells = (function () {
     if (!name) return;
     const rules = document.createElement("div");
     rules.className = "feat-rules psi-known-rules sc-known-rules";
-    rules.innerHTML = renderPowerRules(name);
+    // The level list the row sits in is the level this character knows it at,
+    // so its cost is that level's (XPH p.17-18: you pay from the list you know
+    // it from), and it agrees with the panel's own PP Costs column.
+    const lvl = parseInt(row.closest(".psi-known-list")?.dataset.lvl, 10);
+    rules.innerHTML = renderPowerRules(name, { level: Number.isFinite(lvl) ? lvl : null });
     row.appendChild(rules);
     infoBtn.classList.add("active");
   }
 
-  function renderPowerRules(name) {
+  // opts.level: the level the row lists it at; opts.psiLike: the psi-like tab's
+  // ⓘ (a psi-like ability pays no power points, XPH p.184).
+  function renderPowerRules(name, opts) {
+    opts = opts || {};
     if (!window.DB || !DB.isLoaded()) {
       return `<i>DB not loaded — pickers unavailable.</i>`;
     }
@@ -1998,7 +2005,10 @@ const Spells = (function () {
     if (d.duration)          bits.push(`<b>Duration:</b> ${escapeAttr(d.duration)}`);
     if (d.saving_throw)      bits.push(`<b>Save:</b> ${escapeAttr(d.saving_throw)}`);
     if (d.power_resistance)  bits.push(`<b>PR:</b> ${escapeAttr(d.power_resistance)}`);
-    if (d.power_points)      bits.push(`<b>PP:</b> ${escapeAttr(d.power_points)}`);
+    // PP per class, derived from the level (report rmx5yirhw-3dmi: a dict
+    // power_points printed "[object Object]" here).
+    const ppLine = DND35.formatPowerPoints(d, { level: opts.level, psiLike: !!opts.psiLike });
+    if (ppLine)              bits.push(`<b>PP:</b> ${escapeAttr(ppLine)}`);
     let html = bits.join(" &nbsp;·&nbsp; ");
     // Base effect FIRST, augmentation after (report rmsts5gu6-2u37). Augment
     // describes what spending extra power points CHANGES about the effect, so

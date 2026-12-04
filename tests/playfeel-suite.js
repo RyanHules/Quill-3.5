@@ -9698,6 +9698,40 @@
     await newCharacter();
   });
 
+  regression('RQ82: a power\'s PP is its level\'s cost, per class, and + Known files at the panel\'s class', async () => {
+    // Report rmx5yirhw-3dmi: Mind Blank, Personal (psion/wilder 7 = 13, psychic
+    // warrior 6 = 11) showed "[object Object]" and filed under 6th for a psion.
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 10, CON: 12, INT: 18, WIS: 10, CHA: 10 });
+    await applyClass('Psion', 13);
+    $('.tab[data-tab="tab-spells"]').click();
+    const panel = $$('#spells-content [data-caster-type="psionics"]').pop();
+    expect(!!panel, true, 'RQ82: Psion makes a psionics panel');
+    await wait(300);
+    const pick = panel.querySelector('.power-picker');
+    expect(pick.querySelector('.pp-class').value, '', 'RQ82: the picker is on (any) class');
+    const pw = pick.querySelector('.pp-power');
+    pw.value = 'Mind Blank, Personal';
+    pw.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(100);
+    expectIncludes(pick.querySelector('.pp-info').textContent, 'Psion/Wilder 13, Psychic Warrior 11',
+      'RQ82: the picker shows the cost per class');
+    expect(pick.querySelector('.pp-info').textContent.includes('{"'), false, 'RQ82: never raw JSON');
+    pick.querySelector('.pp-add-known').click();
+    await wait(150);
+    const row7 = [...panel.querySelectorAll('.psi-known-list[data-lvl="7"] .psi-known-name')]
+      .find(i => i.value === 'Mind Blank, Personal');
+    const row6 = [...panel.querySelectorAll('.psi-known-list[data-lvl="6"] .psi-known-name')]
+      .find(i => i.value === 'Mind Blank, Personal');
+    expect(!!row7 && !row6, true, 'RQ82: a psion files it at 7th, not the psychic warrior\'s 6th');
+    row7.closest('.psi-known-row').querySelector('.psi-known-info').click();
+    await wait(80);
+    const rules = row7.closest('.psi-known-row').querySelector('.psi-known-rules').textContent;
+    expectIncludes(rules, '13 at 7th (Psion/Wilder 13, Psychic Warrior 11)', 'RQ82: its ⓘ leads with its own cost');
+    expect(rules.includes('[object Object]'), false, 'RQ82: never [object Object]');
+    await newCharacter();
+  });
+
   regression('RQ76: the lookup\'s Sheet mode finds a field on any tab and jumps to it', async () => {
     // Report rmx3rg49v-ixoo; Ryan's ruling: any field, labels too, jump to it.
     const savedMode = localStorage.getItem('dnd35-lookup-mode');
