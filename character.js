@@ -449,6 +449,42 @@ const Character = (function () {
   // ============================================================
   // Recalculate character tab fields
   // ============================================================
+  // The Race ability column is read-only while it holds exactly what the picked
+  // race writes (report rmx5gn0ix-2xma). Derived every recalc from
+  // RacePicker.racialAbilityColumn() (see race-picker.js), so nothing is stored
+  // except the player's ✎ unlock. Programmatic writers (the race picker, a
+  // monster class's racial share) are not blocked by readOnly.
+  function syncRaceColumnLock() {
+    const RP = window.RacePicker;
+    const col = (RP && RP.racialAbilityColumn) ? RP.racialAbilityColumn() : null;
+    const unlocked = !!(RP && RP.isRaceModsUnlocked && RP.isRaceModsUnlocked());
+    const keys = DND35.abilities.map(a => a.toLowerCase());
+    const matches = !!col && keys.every(a => int($(`#${a}-race`)?.value) === int(col[a]));
+    const locked = matches && !unlocked;
+    const race = String($("#char-race")?.value || "").trim();
+    for (const a of keys) {
+      const el = $(`#${a}-race`);
+      if (!el) continue;
+      el.readOnly = locked;
+      el.classList.toggle("race-locked", locked);
+      if (locked) el.title = `From ${race}. Change or clear the race to edit, or use ✎ on the Race header.`;
+      else if (el.title.startsWith("From ")) el.title = "";
+    }
+    const btn = $("#race-mods-unlock");
+    if (btn) {
+      // Shown while there is something to unlock, or while unlocked (to lock again).
+      btn.hidden = !(matches || unlocked);
+      btn.classList.toggle("active", unlocked);
+      btn.setAttribute("aria-pressed", String(unlocked));
+      btn.title = unlocked
+        ? "The racial adjustments are yours until the next race pick. Click to restore the race's values and lock them."
+        : `Edit the racial adjustments by hand (a DM-ruled variant). Lasts until the next race pick.`;
+      btn.setAttribute("aria-label", unlocked
+        ? "Restore the race's ability adjustments and lock them"
+        : "Edit the racial ability adjustments by hand");
+    }
+  }
+
   function recalc(getAbilityMod, bonuses = {}) {
     const abilityBonuses = bonuses.abilities || {};
     const bloodlineBonuses = bonuses.bloodlineAbilities || {};
@@ -505,6 +541,7 @@ const Character = (function () {
       else $(`#${lower}-score`).classList.remove("is-nonability");
       $(`#${lower}-mod`).textContent = fmt(getAbilityMod(ab));
     });
+    syncRaceColumnLock();
     // Hide the derived columns entirely when nothing's in them (common case).
     const abilityTable = document.querySelector(".ability-table");
     if (abilityTable) {

@@ -132,6 +132,7 @@
         + "         b.publication_date DESC"
       );
       raceIndex = new Map();
+      raceIndexGen++;   // the Race column lock's cache (racialAbilityColumn)
       datalist.innerHTML = '';
       const browseNames = [];
       const seenOpt = new Set();
@@ -306,8 +307,7 @@
     //   traits       : list of {name, description, tag}
     // A variant takes its base's when it prints none (inheritFinal).
     const listOf = (v) => (Array.isArray(v) ? v : []);
-    const abilityMods = inheritFinal(listOf(parsed.ability_mods),
-      baseParsed && listOf(baseParsed.data.ability_mods));
+    const abilityMods = raceAbilityModsOf(parsed, baseParsed);
     const languages   = inheritFinal(listOf(parsed.languages),
       baseParsed && listOf(baseParsed.data.languages));
     // For a variant race, present the base race's traits first, then the
@@ -347,6 +347,10 @@
     // Always overwrite (not gated on emptiness) since this is the
     // canonical place for the racial bonus once a race is picked.
     const ABILITY_INPUTS = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
+    // A race pick hands the column back to the race: a ✎ unlock lasts until
+    // the next pick (Ryan, 2026-12-03). Before the writes, whose input events
+    // recalc and re-derive the lock.
+    raceModsUnlocked = false;
     // Reset all race inputs first, then apply mods from this race.
     for (const a of ABILITY_INPUTS) {
       const el = document.getElementById(`${a}-race`);
@@ -976,8 +980,40 @@
     return contribution().naturalArmor || 0;
   }
 
+  // ---- The Race ability column's lock (report rmx5gn0ix-2xma) ----
+  // "racial ability modifiers shouldn't be editable when the race is filled
+  // from the picker". The lock is DERIVED every recalc (character.js
+  // syncRaceColumnLock), never stamped: the column is read-only while the race
+  // in #char-race resolves and all six cells equal what this race writes. So a
+  // legacy, homebrew or unresolved race, or a column that differs from the DB
+  // (an older save with the mods folded into the scores), stays editable, and
+  // nothing needs resetting between characters. Ryan's ruling (2026-12-03): a
+  // ✎ unlock hands the column to the player until the next race pick, saved
+  // per character as `_raceModsUnlocked` (only when true).
+  // One derivation of the column, for the writer (onRaceChosen) and the lock.
+  function raceAbilityModsOf(parsed, baseParsed) {
+    const listOf = (v) => (Array.isArray(v) ? v : []);
+    return inheritFinal(listOf(parsed.ability_mods),
+      baseParsed && listOf(baseParsed.data.ability_mods));
+  }
+  let raceModsUnlocked = false;
+  let raceIndexGen = 0;          // bumped when the race index is rebuilt
+  let _columnCache = { key: null, gen: -1, value: null };
+  // {str: n|null, …} for the race in #char-race, or null when it resolves to no
+  // race (or the DB isn't ready). Cached per race name and index rebuild.
+  function racialAbilityColumn() {
+    const el = document.getElementById('char-race');
+    const key = String(el ? el.value : '').trim().toLowerCase();
+    if (!key || !(window.DB && DB.isLoaded && DB.isLoaded())) return null;
+    if (_columnCache.key === key && _columnCache.gen === raceIndexGen) return _columnCache.value;
+    const value = raceFacts(key).abilityMods || null;
+    _columnCache = { key, gen: raceIndexGen, value };
+    return value;
+  }
+
   // The natural armor and size a race gives, by name, by the same rules onRaceChosen
-  // applies (4a and 2). {naturalArmor: 0, size: null} for a name that is no race.
+  // applies (4a and 2), and the Race ability column it writes (abilityMods:
+  // {str: n|null, …}). {naturalArmor: 0, size: null} for a name that is no race.
   function raceFacts(name) {
     const none = { naturalArmor: 0, size: null };
     if (!(window.DB && DB.isLoaded && DB.isLoaded())) return none;
@@ -997,9 +1033,24 @@
           ? baseParsed.data.natural_armor : null);
     const na = (structured != null) ? structured
       : naturalArmorFromBonuses(mergeBonuses(parsed.bonuses, baseParsed && baseParsed.data.bonuses));
+    // null when the race (with its base) carries NO structured mods: the lock
+    // then never engages (round 7 review). A race whose book prints mods the
+    // DB never captured (MM3's prose-only "as Characters", Dragon Magic's
+    // unlinked variants) would otherwise lock at blank; Human just stays
+    // editable, which is harmless.
+    const modList = raceAbilityModsOf(parsed, baseParsed);
+    let abilityMods = null;
+    if (modList.length) {
+      abilityMods = { str: null, dex: null, con: null, int: null, wis: null, cha: null };
+      for (const am of modList) {
+        const k = String(am && am.ability || '').toLowerCase().slice(0, 3);
+        if (k in abilityMods) abilityMods[k] = am.modifier;
+      }
+    }
     return {
       naturalArmor: (typeof na === 'number' && na > 0) ? na : 0,
       size: inheritFinal(row.creature_size || parsed.size || null, baseParsed && baseParsed.size),
+      abilityMods,
     };
   }
 
@@ -1067,9 +1118,13 @@
         out._raceContribution = { natural_armor: applied.naturalArmor || 0,
                                   size: applied.size || null };
       }
+      if (raceModsUnlocked) out._raceModsUnlocked = true;
       return out;
     };
     Character.loadData = function (data) {
+      // Before the original loader, whose events recalc: an older save, New
+      // Character ({}) and the next character all start locked.
+      raceModsUnlocked = !!(data && data._raceModsUnlocked);
       const ret = origLoad.apply(this, arguments);
       const c = data && data._raceContribution;
       applied = (c && typeof c === 'object')
@@ -1760,7 +1815,40 @@
     getActiveAbilityCheckBonuses,
     getActiveGrappleBonuses,
     appliedSize, reapplySize,
+    // The Race ability column's lock (report rmx5gn0ix-2xma).
+    racialAbilityColumn,
+    isRaceModsUnlocked: () => raceModsUnlocked,
+    setRaceModsUnlocked: (on) => { raceModsUnlocked = !!on; },
   };
+
+  // ✎ beside the Race column header: hand the column to the player (until the
+  // next race pick), or take it back. Wired at load, not DB.ready.
+  (function wireRaceModsUnlock() {
+    const btn = document.getElementById('race-mods-unlock');
+    if (!btn) return;
+    btn.addEventListener('click', () => {
+      raceModsUnlocked = !raceModsUnlocked;
+      // Locking again RESTORES the race's adjustments (round 7 review: after
+      // an edit, the old click only cleared the flag, the column stayed the
+      // player's and the ✎ vanished). One click, the race's values back.
+      if (!raceModsUnlocked) {
+        const col = racialAbilityColumn();
+        if (col) {
+          for (const a of ['str', 'dex', 'con', 'int', 'wis', 'cha']) {
+            const el = document.getElementById(`${a}-race`);
+            const want = col[a] == null ? '' : String(col[a]);
+            if (el && el.value !== want) {
+              el.value = want;
+              el.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+          }
+        }
+      }
+      if (typeof window.recalcAll === 'function') window.recalcAll();
+      if (raceModsUnlocked) document.getElementById('str-race')?.focus();
+      else btn.focus();
+    });
+  })();
 
   // Wait for DB to load, then init.
   DB.ready.then((db) => {

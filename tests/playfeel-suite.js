@@ -9814,6 +9814,80 @@
     await newCharacter();
   });
 
+  regression('RQ85: the Race ability column is the race\'s until ✎ hands it to the player', async () => {
+    // Report rmx5gn0ix-2xma; Ryan's ruling: a ✎ unlock per character, until the next race pick.
+    await newCharacter();
+    $('.tab[data-tab="tab-character"]').click();
+    const ro = () => ['str', 'dex', 'con', 'int', 'wis', 'cha'].map(a => $(`#${a}-race`).readOnly);
+    set('char-race', 'Dwarf');
+    await wait(300);
+    expect($('#con-race').value, '2', 'RQ85: Dwarf writes Con +2');
+    expect(ro().every(Boolean), true, 'RQ85: and the column is locked');
+    expect($('#race-mods-unlock').hidden, false, 'RQ85: with a ✎ offered');
+    $('#race-mods-unlock').click();
+    await wait(80);
+    expect(ro().some(Boolean), false, 'RQ85: ✎ unlocks it');
+    set('con-race', '4');
+    await wait(80);
+    const blob = appCollect();
+    expect(blob._raceModsUnlocked, true, 'RQ85: the unlock is saved');
+    await newCharacter();
+    expect(ro().some(Boolean), false, 'RQ85: New Character: nothing to lock');
+    appLoad(blob);
+    await wait(250);
+    expect($('#con-race').value, '4', 'RQ85: the hand value loads');
+    expect(ro().some(Boolean), false, 'RQ85: and stays editable');
+    set('char-race', 'Elf');
+    await wait(300);
+    expect(ro().every(Boolean), true, 'RQ85: the next race pick locks it again');
+    expect(appCollect()._raceModsUnlocked, undefined, 'RQ85: and the flag is gone');
+    set('char-race', 'Something Homebrew');
+    await wait(200);
+    expect(ro().some(Boolean), false, 'RQ85: a name that is no race leaves it editable');
+    appLoad({ 'char-race': 'Dwarf', 'con-race': '' });
+    await wait(250);
+    expect(ro().some(Boolean), false, 'RQ85: a save whose column differs from the race (mods folded into scores) stays editable');
+    await newCharacter();
+  });
+
+  regression('RQ86: an Erudite files at the psion list\'s level; ✎ again restores the race\'s values', async () => {
+    // Round 7 review: composite classes (Erudite, Ardent, Divine Mind) are no
+    // key of a power's level map, so they still filed at the lowest level; and
+    // re-locking an edited Race column only cleared the flag.
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 10, CON: 12, INT: 18, WIS: 10, CHA: 10 });
+    await applyClass('Erudite', 13);
+    $('.tab[data-tab="tab-spells"]').click();
+    const panel = $$('#spells-content [data-caster-type="psionics"]').pop();
+    expect(!!panel, true, 'RQ86: Erudite makes a psionics panel');
+    await wait(300);
+    const pick = panel.querySelector('.power-picker');
+    const pw = pick.querySelector('.pp-power');
+    pw.value = 'Mind Blank, Personal';
+    pw.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(80);
+    pick.querySelector('.pp-add-known').click();
+    await wait(150);
+    const at = (n) => [...panel.querySelectorAll(`.psi-known-list[data-lvl="${n}"] .psi-known-name`)]
+      .some(i => i.value === 'Mind Blank, Personal');
+    expect(at(7) && !at(6), true, 'RQ86: an Erudite (the psion/wilder list) files it at 7th');
+    await newCharacter();
+    $('.tab[data-tab="tab-character"]').click();
+    set('char-race', 'Dwarf');
+    await wait(300);
+    $('#race-mods-unlock').click();
+    await wait(80);
+    set('con-race', '6');
+    await wait(80);
+    expectIncludes($('#race-mods-unlock').getAttribute('aria-label'), 'Restore', 'RQ86: unlocked, the ✎ says what it will do');
+    $('#race-mods-unlock').click();
+    await wait(150);
+    expect($('#con-race').value, '2', 'RQ86: ✎ again restores the race\'s Con +2');
+    expect($('#con-race').readOnly, true, 'RQ86: and locks the column');
+    expect($('#race-mods-unlock').hidden, false, 'RQ86: with the ✎ still there');
+    await newCharacter();
+  });
+
   regression('RQ76: the lookup\'s Sheet mode finds a field on any tab and jumps to it', async () => {
     // Report rmx3rg49v-ixoo; Ryan's ruling: any field, labels too, jump to it.
     const savedMode = localStorage.getItem('dnd35-lookup-mode');

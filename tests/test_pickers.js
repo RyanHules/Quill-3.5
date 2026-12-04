@@ -13328,6 +13328,50 @@ test('feats: drag edge-autoscroll (rmx4dgfoe)', () => {
   assert(/\n\s+edgeScrollStep,\r?\n/.test(src), 'exported for tests');
 });
 
+test('race lock: one derivation for the Race column, a derived lock, a saved ✎ unlock (rmx5gn0ix)', () => {
+  const rp = readSource('race-picker.js');
+  const chosen = extractFunctionBody(rp, 'onRaceChosen') || '';
+  assert(/const abilityMods = raceAbilityModsOf\(parsed, baseParsed\)/.test(chosen),
+    'the writer reads the shared derivation');
+  assert(/raceAbilityModsOf\(parsed, baseParsed\)/.test(extractFunctionBody(rp, 'raceFacts') || ''),
+    'and so does raceFacts, which the lock reads: they cannot drift');
+  assert(chosen.indexOf('raceModsUnlocked = false') >= 0
+    && chosen.indexOf('raceModsUnlocked = false') < chosen.indexOf("el.value = am.modifier"),
+    'a race pick re-locks before its writes recalc');
+  assert(/if \(raceModsUnlocked\) out\._raceModsUnlocked = true/.test(rp), 'the unlock is saved, only when on');
+  assert(/raceModsUnlocked = !!\(data && data\._raceModsUnlocked\);\s*\n?\s*const ret = origLoad/.test(rp.replace(/\r/g, '')),
+    'and reset by every load (New Character passes {}) BEFORE the loader recalcs');
+  assert(/racialAbilityColumn,/.test(rp) && /isRaceModsUnlocked:/.test(rp), 'race-picker exports the lock inputs');
+  assert(/raceIndexGen\+\+/.test(rp), "the column cache drops when the race index is rebuilt (book filter)");
+  const ch = readSource('character.js');
+  const lock = extractFunctionBody(ch, 'syncRaceColumnLock') || '';
+  assert(/RP\.racialAbilityColumn\(\)/.test(lock) && /el\.readOnly = locked/.test(lock), 'character.js derives the lock');
+  assert(/keys\.every\(a => int\(\$\(`#\$\{a\}-race`\)\?\.value\) === int\(col\[a\]\)\)/.test(lock),
+    'locked only while all six cells equal what the race writes');
+  const recalcAt = ch.indexOf('function recalc(getAbilityMod');
+  const callAt = ch.indexOf('syncRaceColumnLock();', recalcAt);
+  assert(recalcAt > 0 && callAt > recalcAt && callAt < ch.indexOf('\n  function ', recalcAt + 10),
+    'every recalc re-derives it');
+  assert(/id="race-mods-unlock"/.test(readSource('index.html')), 'the ✎ is on the Race header');
+});
+
+test('race lock: the column the lock expects matches the writer for every race (rmx5gn0ix)', (db) => {
+  // The writer and raceFacts share raceAbilityModsOf; this pins what it reads:
+  // ability_mods rows, a variant's base's when it prints none (inheritFinal).
+  const rows = db.exec("SELECT name, data FROM entry WHERE type='race'")[0].values;
+  let withMods = 0;
+  for (const [name, data] of rows) {
+    const d = JSON.parse(data);
+    for (const am of (Array.isArray(d.ability_mods) ? d.ability_mods : [])) {
+      assert(am && typeof am.ability === 'string' && /^(str|dex|con|int|wis|cha)/i.test(am.ability),
+        `${name}: ability_mods row names an ability (${JSON.stringify(am)})`);
+      assert(am.modifier === null || Number.isInteger(am.modifier), `${name}: modifier is an int or null (nonability)`);
+    }
+    if (Array.isArray(d.ability_mods) && d.ability_mods.length) withMods++;
+  }
+  assert(withMods > 250, `races with structured mods: ${withMods}`);
+});
+
 // ---- tests: colour themes (report rmwsarr50-8hoh) --------------------------
 
 // Evaluate theme.js against a stub <html> + localStorage. `stored` seeds the

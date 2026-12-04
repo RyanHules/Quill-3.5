@@ -628,6 +628,15 @@ textarea {
 .ability-table td { padding: 0.25rem 0.3rem;text-align: center;}
 
 .ability-table input { width: 50px; text-align: center; }
+/* The Race column while it holds the picked race's adjustments (report
+   rmx5gn0ix-2xma): the calc look, like an auto-filled attack bonus. */
+.ability-table input.race-locked { background: var(--calc-bg); color: var(--calc-text); cursor: default; }
+.race-mods-unlock {
+  margin-left: 0.25rem; padding: 0 0.3rem; font-size: 0.85em; line-height: 1.2;
+  background: transparent; border: 1px solid transparent; border-radius: 3px;
+  color: var(--text-muted); cursor: pointer;
+}
+.race-mods-unlock:hover, .race-mods-unlock.active { border-color: var(--accent); color: var(--accent); }
 
 /* Misc column — the catch-all for items / rage / conditions. Hides when
    every ability's misc bonus is zero. */
