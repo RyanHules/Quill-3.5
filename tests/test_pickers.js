@@ -16009,6 +16009,322 @@ test('buffs: the UI never reuses the magic-item classes, and every select has va
   assert(/renderAbilityRules,/.test(readSource('feats.js')), 'Feats exports renderAbilityRules for the ⓘ');
 });
 
+// ---- tests: creature-ability save DCs (ability-dc.js, report rmx5fmaq7-fz41) ----
+//
+// Ryan's ruling (round 7): "the DB carries the formula". The DB rows say which Hit
+// Dice, which ability and which fixed adjustment (ROUND7-DB-CONTRACT.md T1); the sheet
+// finds the row a Special Abilities entry stands for and does the arithmetic.
+
+// AbilityDC over the real DB, with feats.js's own name helpers and a #char-race.
+function loadAbilityDC(db, opts) {
+  opts = opts || {};
+  const feats = readSource('feats.js');
+  const lift = (name) => {
+    const m = feats.match(new RegExp(`  function ${name}\\s*\\([\\s\\S]*?[\\r\\n]  \\}`));
+    assert(m, `feats.js: no ${name}`);
+    return m[0];
+  };
+  const Feats = new Function(lift('normAbility') + '\n' + lift('stemAbilityName') +
+    '\nreturn { normAbility, stemAbilityName };')();
+  const DB = db ? { isLoaded: () => true, query: (s, p) => execAll(db, s, p),
+                    queryOne: (s, p) => execOne(db, s, p) } : undefined;
+  const document = {
+    getElementById: (id) => (id === 'char-race' ? { value: opts.race || '' } : null),
+    querySelectorAll: () => [],
+  };
+  return new Function('DB', 'ClassPicker', 'Feats', 'document',
+    readSource('ability-dc.js') + '\nreturn AbilityDC;')(DB, opts.ClassPicker, Feats, document);
+}
+// A Special Abilities textarea, as saveOf reads one.
+function fakeAbilityRow(text, attrs, ref) {
+  const a = Object.assign({}, attrs || {});
+  return { value: text, dataset: ref ? { ref: JSON.stringify(ref) } : {},
+           getAttribute: (k) => (k in a ? String(a[k]) : null), hasAttribute: (k) => k in a };
+}
+// The character compute() reads: { hd: {racial, total, class}, scores, nonability, focus }.
+function dcCharacter(o) {
+  o = o || {};
+  const non = new Set(o.nonability || []);
+  return {
+    hd: (k) => (o.hd && o.hd[k]) || 0,
+    mod: (c) => (non.has(c) ? 0 : Math.floor((((o.scores && o.scores[c]) ?? 10) - 10) / 2)),
+    nonability: (c) => non.has(c),
+    focus: (name) => (o.focus || []).some(f => String(name || '').toLowerCase().includes(f)),
+    doubleCount: o.doubleCount || null,
+  };
+}
+
+// racialHitDice / classHitDice, lifted whole, over a sheet whose sides the test sets.
+function loadHitDiceCount(db) {
+  const DND35 = new Function(readSource('data.js') + '\nreturn DND35;')();
+  const DB = { queryOne: (s, p) => execOne(db, s, p), query: (s, p) => execAll(db, s, p) };
+  const code = liftClassPicker(
+    ['classKeyOf', 'classSpansOf', 'currentSpans', 'classLevelOf', 'fractionalDieReplaced',
+     'monsterPool', 'fetchClassTable', 'monsterHitDice', 'racialHitDice', 'classHitDice'],
+    [/const monsterPoolCache = new Map\(\);/, /const classTableCache = new Map\(\);/]);
+  return new Function('DB', 'DND35',
+    'let gestalt = false, pickedClasses = [], pickedClassesB = [];\n' + code +
+    '\nreturn { set(g, a, b) { gestalt = g; pickedClasses = a; pickedClassesB = b || []; },' +
+    ' racial: () => racialHitDice(), cls: (n) => classHitDice(n) };')(DB, DND35);
+}
+
+test('ability DC: racialHitDice counts racial HD and every monster class\'s Hit Dice, both gestalt sides', (db) => {
+  const H = loadHitDiceCount(db);
+  const PHB = "Player's Handbook (Premium Edition)", SS = 'Savage Species';
+  // Ogre 6 has 4 Hit Dice (1st, 2nd, 3rd, 5th). On Side B beside Fighter 6 they still
+  // count: gestalt picks the better side level by level for BAB and saves, but the
+  // creature's monster Hit Dice are its own (Savage Species p.114; Ryan, round 7).
+  H.set(true, [classRow(db, 'Fighter', PHB, 6)], [classRow(db, 'Ogre', SS, 6)]);
+  assertEq(H.racial(), 4, 'Fighter 6 // Ogre 6: the Ogre\'s 4 Hit Dice');
+  // A monster race's racial-HD row counts its count.
+  H.set(false, [{ className: 'Bugbear (racial HD)', level: 3, racialHD: true, creatureRace: 'Bugbear' },
+                classRow(db, 'Rogue', PHB, 2)]);
+  assertEq(H.racial(), 3, 'Bugbear (3 racial HD) / Rogue 2: 3');
+  // Mind Flayer 15 has 8 Hit Dice across its 15 levels.
+  H.set(false, [classRow(db, 'Mind Flayer', SS, 15)]);
+  assertEq(H.racial(), 8, 'Mind Flayer 15: 8');
+  // A monster class on both sides is ONE class: Ogre 3 // Ogre 3 is Ogre 6 (4 Hit Dice),
+  // not two Ogre 3s (6).
+  H.set(true, [classRow(db, 'Ogre', SS, 3), classRow(db, 'Wizard', PHB, 3)],
+              [classRow(db, 'Rogue', PHB, 3), classRow(db, 'Ogre', SS, 3)]);
+  assertEq(H.racial(), 4, 'Ogre 3 / Wizard 3 // Rogue 3 / Ogre 3: Ogre 6, 4 Hit Dice');
+  // "<x>'s HD from class levels": that class's Hit Dice; an ordinary class's level.
+  H.set(true, [classRow(db, 'Fighter', PHB, 6)], [classRow(db, 'Ghoul', SS, 5)]);
+  assertEq(H.racial(), 2, 'Fighter 6 // Ghoul 5: the Ghoul\'s 2 Hit Dice');
+  assertEq(H.cls('Ghoul'), 2, 'classHitDice(Ghoul): 2');
+  assertEq(H.cls('Fighter'), 6, 'classHitDice(Fighter): its 6 levels');
+  assertEq(H.cls('Wizard'), 0, 'a class the character lacks: 0');
+  H.set(false, [classRow(db, 'Wizard', PHB, 5)]);
+  assertEq(H.racial(), 0, 'Wizard 5: no racial Hit Dice');
+});
+
+test('ability DC: the resolver reads each owner\'s own row, never the ⓘ\'s choice', (db) => {
+  // Mind Flayer, Psionic (XPH): the race's rows come from the XPH creature stub, which
+  // does not restate mind blast; its variant_of is MM's Mind Flayer, whose Mind Blast
+  // carries the save fields (XPH L26530-26537: "adjusted from the version appearing in
+  // the Monster Manual"). The race TRAIT "Mind Blast" carries none.
+  let A = loadAbilityDC(db, { race: 'Mind Flayer, Psionic' });
+  let f = A.saveOf(fakeAbilityRow('mind blast', { 'data-from-race': '1' }));
+  assert(f, 'Mind Flayer, Psionic: "mind blast" resolves');
+  assertEq(`${f.owner.name}|${f.save.save_type}|${f.save.save_ability_basis}|${f.save.save_dc_hd}`,
+    'Mind Flayer|Will|Charisma|racial', 'through the stub\'s variant_of to MM\'s Mind Blast');
+  let r = A.compute(f.save, null, dcCharacter({ hd: { racial: 8 }, scores: { cha: 17 } }), {});
+  assertEq(r.dc, 17, 'Mind Blast at 8 racial HD, Cha 17: 10 + 4 + 3 = the printed 17');
+  // Hound Archon: its own Aura of Menace (Charisma, +2 from the Archon Traits), not the
+  // Archon Traits rule the ⓘ prefers for its longer prose.
+  A = loadAbilityDC(db, { race: 'Hound Archon' });
+  f = A.saveOf(fakeAbilityRow('Aura of menace', { 'data-from-race': '1' }));
+  assertEq(`${f.owner.name}|${f.save.save_dc_adjust}`, 'Hound Archon|2', 'the Hound Archon\'s own row');
+  r = A.compute(f.save, null, dcCharacter({ hd: { racial: 6 }, scores: { cha: 12 } }), {});
+  assertEq(r.dc, 16, 'Aura of Menace at 6 HD, Cha 12: 10 + 3 + 1 + 2 = the printed 16');
+  assert(/\+ 2 printed adjustment/.test(r.title) && /½ of 6 racial HD/.test(r.title),
+    'the title spells the sum out: ' + r.title);
+  r = A.compute(f.save, null, dcCharacter({ hd: { racial: 6 }, scores: { cha: 14 } }), {});
+  assertEq(r.dc, 17, 'Cha 14: the DC follows the modifier');
+  // Scent: a special quality with no save. No DC.
+  f = A.saveOf(fakeAbilityRow('scent', { 'data-from-race': '1' }));
+  r = A.compute(f && f.save, null, dcCharacter({ hd: { racial: 6 } }), {});
+  assertEq(r.dc, null, 'Scent has no DC');
+  // A monster-class feature: "<x>'s HD from class levels" (Savage Species). The row is
+  // what class-picker writes, the class table's Special column ("paralysis (1
+  // minute)"), not the feature's name ("Paralysis (Ex)"): the stem joins them.
+  A = loadAbilityDC(db);
+  f = A.saveOf(fakeAbilityRow('[Ghoul 2] paralysis (1 minute)', { 'data-from-class': 'Ghoul' }));
+  assert(f, 'the table\'s "paralysis (1 minute)" resolves');
+  assertEq(`${f.owner.kind}|${f.owner.name}|${f.save.name}|${f.save.save_dc_hd}`, 'class|Ghoul|Paralysis (Ex)|class',
+    'to the Paralysis (Ex) class feature');
+  const later = A.saveOf(fakeAbilityRow('[Ghoul 4] paralysis (1d6+2 minutes)', { 'data-from-class': 'Ghoul' }));
+  assertEq(later && later.save.name, 'Paralysis (Ex)', 'the 4th-level line is the same feature');
+  // A racial class's table names its psi-like ability after the frequency.
+  const daze = A.saveOf(fakeAbilityRow('[Githyanki Racial Class 2] psi-like ability (3/day—psionic daze)',
+    { 'data-from-class': 'Githyanki Racial Class' }));
+  assertEq(daze && `${daze.save.name}|${daze.save.save_dc_hd}`, 'Psionic Daze (Ps)|class',
+    'Complete Psionic: "psi-like ability (3/day—psionic daze)" is the Psionic Daze feature');
+  const stomp = A.saveOf(fakeAbilityRow('[Half-Giant Racial Class 2] psi-like ability (1/day—stomp)',
+    { 'data-from-class': 'Half-Giant Racial Class' }));
+  assertEq(stomp && stomp.save.name, 'Stomp (Ps)', 'and the half-giant\'s stomp');
+  const other = A.saveOf(fakeAbilityRow('[Githyanki Racial Class 1] psi-like ability (3/day—far hand)',
+    { 'data-from-class': 'Githyanki Racial Class' }));
+  assertEq(A.compute(other && other.save, null, dcCharacter({ scores: { cha: 14 } }), {}).dc, null,
+    'a psi-like power with no save feature of its own gets no DC');
+  r = A.compute(f.save, null, { ...dcCharacter({ scores: { cha: 14 } }), hd: (k, c) => (k === 'class' && c === 'Ghoul' ? 2 : 6) },
+    { ownerClass: 'Ghoul' });
+  assertEq(r.dc, 13, 'Ghoul 5 (2 Hit Dice) beside Fighter 6, Cha 14: 10 + 1 + 2');
+  assert(/½ of 2 Ghoul HD from class levels/.test(r.title), r.title);
+  // A picker pin: exactly that printing.
+  const gaze = { kind: 'creature', owner: 'Medusa', ownerType: 'creature', source: 'Monster Manual', name: 'Petrifying Gaze' };
+  f = A.saveOf(fakeAbilityRow('[Medusa] Petrifying Gaze', {}, gaze));
+  assertEq(`${f.save.save_type}|${f.save.save_ability_basis}`, 'Fortitude|Charisma', 'the pinned gaze');
+  const pc = dcCharacter({ scores: { cha: 15, wis: 13 } });
+  assertEq(A.compute(f.save, null, pc, {}).dc, 12, 'a borrowed gaze on a 0-RHD character: 10 + 0 + 2');
+  r = A.compute(f.save, { ability: 'wis' }, pc, {});
+  assertEq(r.dc, 11, 'overridden to Wisdom: 10 + 0 + 1');
+  assert(/ability: your choice/.test(r.title), 'the title says the ability is the player\'s');
+  assertEq(A.compute(f.save, { ability: 'none' }, pc, {}).dc, null, '"No DC" turns it off');
+  assertEq(A.compute(f.save, { ability: 'bogus', hd: 'bogus' }, pc, {}).dc, 12,
+    'an unknown saved key is auto (and is left as saved)');
+  // A typed row the DB does not know: nothing, until the player picks an ability.
+  assertEq(A.compute(null, null, pc, {}).dc, null, 'a typed row: no DC');
+  assertEq(A.compute(null, { ability: 'cha' }, dcCharacter({ hd: { racial: 4 }, scores: { cha: 15 } }), {}).dc, 14,
+    'a typed row with an ability: 10 + ½ racial HD + mod');
+});
+
+test('ability DC: nonability uses Charisma; spell level, fixed DCs and Ability Focus', (db) => {
+  const A = loadAbilityDC(db);
+  const pin = (owner, name, source) => A.saveOf(fakeAbilityRow(`[${owner}] ${name}`, {},
+    { kind: 'creature', owner, ownerType: 'creature', source: source || 'Monster Manual', name }));
+  // MM p.300: "use Charisma for any DC that normally would be based on an ability score
+  // the creature does not have". The Medusa's poison is Constitution-based.
+  const poison = pin('Medusa', 'Poison');
+  assertEq(poison.save.save_ability_basis, 'Constitution', 'Medusa Poison is Con-based');
+  const undead = dcCharacter({ hd: { racial: 6 }, scores: { cha: 16 }, nonability: ['con'] });
+  const r = A.compute(poison.save, null, undead, {});
+  assertEq(r.dc, 16, 'no Con score: 10 + 3 + Cha +3');
+  assert(/no Constitution score: Charisma, MM p\.300/.test(r.title), r.title);
+  // An individually listed spell-like ability printed at 10 + spell level.
+  const dt = pin('Rakshasa', 'Detect Thoughts');
+  assertEq(dt.save.save_dc_hd, 'spell_level', 'Rakshasa Detect Thoughts is spell level');
+  assertEq(A.compute(dt.save, null, dcCharacter({ hd: { racial: 7 }, scores: { cha: 17 } }), {}).dc, 15,
+    '10 + 2 + 3 = the printed 15, whatever the HD');
+  // A DC that does not scale.
+  const curse = A.saveOf(fakeAbilityRow('[Werewolf] Curse of Lycanthropy', {},
+    { kind: 'creature', owner: 'Werewolf', ownerType: 'creature', source: 'Monster Manual', name: 'Curse of Lycanthropy' }));
+  assertEq(A.compute(curse.save, null, dcCharacter({ hd: { racial: 20 }, scores: { cha: 30 } }), {}).dc, 15,
+    'the curse of lycanthropy is DC 15 at every HD');
+  // Ability Focus naming the ability: +2, by the DB's rule (whole names either way).
+  const blast = pin('Mind Flayer', 'Mind Blast');
+  const flayer = (focus) => dcCharacter({ hd: { racial: 8 }, scores: { cha: 17 }, focus });
+  assertEq(A.compute(blast.save, null, flayer(['mind blast']), { abilityName: 'Mind Blast' }).dc, 19, 'with Ability Focus: 19');
+  assert(A.focuses(['mind blast'], 'Mind Blast (Sp)'), 'Ability Focus (mind blast) names Mind Blast (Sp)');
+  assert(!A.focuses(['fire breath'], 'Fire Aura'), 'a shared first word is not the same ability (Ember Guard)');
+  // A race and the same creature's monster class: counted as the sheet counts them, warned.
+  const twice = A.compute(blast.save, null,
+    dcCharacter({ hd: { racial: 16 }, scores: { cha: 17 }, doubleCount: { race: 'Mind Flayer', className: 'Mind Flayer' } }), {});
+  assert(twice.warn && /class picker warns/.test(twice.title), 'the double count is warned, not corrected');
+});
+
+test('ability DC: the formula reproduces the printed save_dc on the DB\'s creature rows', (db) => {
+  // The DB's own guard (test_db.TestAbilitySaveCanon.test_formula_floor) measured
+  // 1,162 / 1,284 = 90.5%. This runs the SHEET's arithmetic over the same rows, each
+  // creature at its own Hit Dice, scores and feats, so a misread field turns it red.
+  const A = loadAbilityDC(db);
+  const feats = readSource('feats.js');
+  const norm = new Function(feats.match(/  function normAbility\s*\([\s\S]*?[\r\n]  \}/)[0] + '\nreturn normAbility;')();
+  const rhd = (d) => {
+    if (d.class_levels || d.class_line || typeof d.hit_dice !== 'string' || d.hit_dice.includes(' plus ')) return null;
+    const m = d.hit_dice.match(/^\s*(\d+)\s*(?:d\d+|HD)\b/);
+    return m ? +m[1] : (/^\s*1\/\d\s*d/.test(d.hit_dice) ? 0 : null);
+  };
+  let ok = 0, total = 0, noAdjust = 0, noFocus = 0;
+  for (const row of execAll(db, "SELECT data FROM entry WHERE type = 'creature'")) {
+    const d = JSON.parse(row.data);
+    const ab = d.abilities && typeof d.abilities === 'object' ? d.abilities : null;
+    const h = rhd(d);
+    if (!ab || h == null) continue;
+    const score = (c) => ab[c.charAt(0).toUpperCase() + c.slice(1)];
+    const featText = Array.isArray(d.feats) ? d.feats.map(x => (x && x.name) || x).join(', ') : String(d.feats || '');
+    const targets = [...featText.matchAll(/Ability Focus\s*\(([^)]*)\)/gi)].map(m => norm(m[1])).filter(Boolean);
+    const who = (useFocus) => ({
+      hd: () => h,
+      mod: (c) => (typeof score(c) === 'number' ? Math.floor((score(c) - 10) / 2) : 0),
+      nonability: (c) => typeof score(c) !== 'number',
+      focus: (name) => useFocus && A.focuses(targets, name),
+      doubleCount: null,
+    });
+    for (const a of (d.special_abilities || [])) {
+      if (!a || typeof a !== 'object' || a.save_dc_hd !== 'racial' || !Number.isInteger(a.save_dc)) continue;
+      const b = A.basisCode(a.save_ability_basis);
+      if (!b || (typeof score(b) !== 'number' && typeof score('cha') !== 'number')) continue;
+      const res = A.compute(a, null, who(true), { abilityName: a.name });
+      if (res.dc == null) continue;
+      total++;
+      if (res.dc === a.save_dc) ok++;
+      if (A.compute(Object.assign({}, a, { save_dc_adjust: undefined }), null, who(true), { abilityName: a.name }).dc === a.save_dc) noAdjust++;
+      if (A.compute(a, null, who(false), { abilityName: a.name }).dc === a.save_dc) noFocus++;
+    }
+  }
+  assertGE(total, 1000, 'checkable rows');
+  assert(ok / total >= 0.90, `the sheet reproduces ${ok}/${total}, under the DB's 0.90 floor`);
+  // Negative controls: each term carries weight, or it is not wired.
+  assert(noAdjust < ok - 30, `save_dc_adjust carries no weight (${noAdjust} vs ${ok})`);
+  assert(noFocus < ok - 30, `Ability Focus carries no weight (${noFocus} vs ${ok})`);
+});
+
+test('ability DC: every save_dc_hd and save_ability_basis in the DB is one the sheet reads', (db) => {
+  const A = loadAbilityDC(db);
+  const HD = new Set(['racial', 'total', 'class', 'spell_level', 'fixed']);
+  const badHd = new Set(), badBasis = new Set();
+  let n = 0;
+  const sources = [["type IN ('creature','npc','template')", '$.special_abilities'],
+                   ["type IN ('class','prc')", '$.class_features']];
+  for (const [where, path] of sources) {
+    for (const r of execAll(db, `SELECT json_extract(data, '${path}') AS l FROM entry WHERE ${where}`)) {
+      let list = [];
+      try { list = JSON.parse(r.l || '[]'); } catch (e) { list = []; }
+      if (!Array.isArray(list)) continue;
+      for (const a of list) {
+        if (!a || typeof a !== 'object') continue;
+        if ('save_dc_hd' in a) { n++; if (!HD.has(a.save_dc_hd)) badHd.add(String(a.save_dc_hd)); }
+        if (a.save_ability_basis != null && !A.basisCode(a.save_ability_basis)) badBasis.add(String(a.save_ability_basis));
+      }
+    }
+  }
+  assertGE(n, 2000, 'rows that carry save_dc_hd');
+  assertEq([...badHd].join(', '), '', 'save_dc_hd values the sheet does not know');
+  assertEq([...badBasis].join(', '), '', 'save_ability_basis values that are not a full ability name');
+});
+
+test('save: a special-ability row\'s DC override round-trips, only when set', () => {
+  const feats = readSource('feats.js');
+  const collect = feats.match(/function collectData\(\)\s*\{[\s\S]*?\n  \}/)[0];
+  const load = feats.match(/function loadData\(data\)\s*\{[\s\S]*?\n  \}/)[0];
+  const add = feats.match(/function addSpecialAbility\([\s\S]*?\n  \}/)[0];
+  // Collected only when set, beside desc, so a row on auto keeps its old shape.
+  assert(/if \(input\.dataset\.dcAbility\) o\.dcAbility = input\.dataset\.dcAbility;/.test(collect),
+    'collectData writes dcAbility only when set');
+  assert(/if \(input\.dataset\.dcHd\) o\.dcHd = input\.dataset\.dcHd;/.test(collect),
+    'collectData writes dcHd only when set');
+  // loadData forwards ONLY the opts it names (the C23 finding), so each key is threaded.
+  assert(/dcAbility: typeof a\.dcAbility === "string" \? a\.dcAbility : null/.test(load), 'loadData passes dcAbility');
+  assert(/dcHd: typeof a\.dcHd === "string" \? a\.dcHd : null/.test(load), 'loadData passes dcHd');
+  assert(/if \(opts\.dcAbility\) ta\.dataset\.dcAbility = String\(opts\.dcAbility\);/.test(add) &&
+         /if \(opts\.dcHd\) ta\.dataset\.dcHd = String\(opts\.dcHd\);/.test(add),
+    'addSpecialAbility stamps both from opts');
+  // Never the computed DC.
+  assert(!/o\.dc\s*=|o\.saveDc|dataset\.dc\s*=/.test(collect), 'the computed DC is never saved');
+});
+
+test('save: the DC override selects carry explicit value= keys', () => {
+  const src = readSource('ability-dc.js');
+  const fn = src.match(/function option\(value, text\)\s*\{[\s\S]*?\n  \}/);
+  assert(fn && /o\.value = value;/.test(fn[0]), 'option() sets value= explicitly');
+  const calls = [...src.matchAll(/option\(([^,]+),/g)].map(m => m[1].trim())
+    .filter(a => a !== 'value');                       // the definition itself
+  assertGE(calls.length, 7, 'option() calls found');
+  const KEYS = new Set(['"auto"', '"racial"', '"total"', '"class"', '"none"', 'c']);
+  const bad = calls.filter(a => !KEYS.has(a));
+  assertEq(bad.join(' | '), '', 'every option is a saved key (auto, an ability code, an HD key, none)');
+  assert(/const ABILITY_KEYS = CODES\.concat\(\["none"\]\);/.test(src) &&
+         /const HD_KEYS = \["racial", "total", "class"\];/.test(src), 'the saved keys');
+});
+
+test('ability DC: wired into the sheet', () => {
+  const html = readSource('index.html');
+  assert(/'special-ability-picker\.js',\s*\n?\s*(?:\/\/[^\n]*\n\s*)*'ability-dc\.js'/.test(html),
+    'index.html loads ability-dc.js right after special-ability-picker.js');
+  assert(/AbilityDC\.recalc\(getModWithBonuses\)/.test(readSource('app.js')), 'recalcAll hands it the modifiers');
+  const feats = readSource('feats.js');
+  assert(/AbilityDC\.appendOverride\(panel, row\)/.test(feats), 'the ⓘ carries the override');
+  assert(/AbilityDC\.refreshRow\(row\)/.test(feats), 'a row rebuilt in place repaints its chip');
+  assert(/normAbility, stemAbilityName,/.test(feats), 'Feats exports the name helpers it shares');
+  const cp = readSource('class-picker.js');
+  assert(/racialHitDice, classHitDice, racialDoubleCount,/.test(cp), 'ClassPicker exports the Hit Dice counts');
+  // The DC never goes through the ⓘ's renderers (racial-first, fullest prose).
+  assert(!/Feats\.render\w+\s*\(|TemplatePicker\.traitsOf\s*\(/.test(readSource('ability-dc.js')),
+    'ability-dc.js reads the DB rows itself');
+  assert(/\.sa-dc\b/.test(readSource('styles.css')), 'the chip is styled');
+});
+
 (async function main() {
   let db;
   try {

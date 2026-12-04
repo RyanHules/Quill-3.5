@@ -1804,6 +1804,36 @@ input.atk-bonus-auto { background: var(--calc-bg); color: var(--calc-text); font
   font-size: 0.85em; cursor: pointer;
 }
 .sa-desc-add:hover { color: var(--accent); border-color: var(--accent); }
+/* A creature ability's save DC (ability-dc.js, report rmx5fmaq7-fz41): a chip
+   beside the row's name, its title the sum; the breakdown and the player's
+   override in the ⓘ. Dashed when the player overrode it; gold when the racial
+   HD count a race and its own monster class both. */
+.sa-dc {
+  flex: 0 0 auto; align-self: center; white-space: nowrap; cursor: pointer;
+  font: inherit; font-size: 0.82em; font-weight: 600; line-height: 1.3;
+  padding: 0.05rem 0.45rem; border-radius: 999px;
+  border: 1px solid rgba(var(--overlay-rgb), 0.28);
+  background: rgba(var(--overlay-rgb), 0.06); color: inherit;
+}
+.sa-dc:hover { border-color: var(--accent); color: var(--accent); }
+.sa-dc[hidden] { display: none !important; }
+.sa-dc.sa-dc-own { border-style: dashed; }
+.sa-dc.sa-dc-warn { border-color: var(--gold); color: var(--gold); }
+.sa-dc-wrap {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.4rem;
+  margin-top: 0.35rem; padding-top: 0.35rem;
+  border-top: 1px dashed rgba(var(--overlay-rgb), 0.15);
+}
+.sa-dc-head { font-size: 0.85em; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.sa-dc-wrap select { font-size: 0.85em; padding: 0.1rem 0.3rem; max-width: 14rem; }
+.sa-dc-of { font-size: 0.85em; color: var(--text-muted); }
+.sa-dc-now { flex: 1 1 100%; font-size: 0.85em; color: var(--text-muted); white-space: pre-line; }
+.sa-dc-add {
+  background: transparent; border: 1px dashed rgba(var(--overlay-rgb), 0.25);
+  color: var(--text-muted); border-radius: 3px; padding: 0.1rem 0.5rem;
+  font-size: 0.85em; cursor: pointer;
+}
+.sa-dc-add:hover { color: var(--accent); border-color: var(--accent); }
 /* The ⓘ of a row that has a description or notes carries a small dot. */
 .btn-feat-info.has-desc { position: relative; }
 .btn-feat-info.has-desc::after {

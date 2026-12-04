@@ -500,6 +500,8 @@
 
     Character.recalc(getModWithBonuses, bonuses);
     Skills.recalc(getModWithBonuses);
+    // Creature-ability save DCs on the Special Abilities rows (ability-dc.js).
+    if (typeof AbilityDC !== "undefined") AbilityDC.recalc(getModWithBonuses);
     // Feat-granted spell access (Mother Cyst's necrotic cyst spells, …).
     // Runs BEFORE Spells.recalc so any rows it adds or strips are counted
     // by the same pass. Idempotent and cheap when the character has none

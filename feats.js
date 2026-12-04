@@ -536,6 +536,7 @@ const Feats = (function () {
       if (typeof window.autoExpand === "function") window.autoExpand(ta);
     }
     renderAbilityLock(row);
+    if (typeof AbilityDC !== "undefined") AbilityDC.refreshRow(row);
   }
 
   function addSpecialAbility(text = "", fromClass = null, opts = {}) {
@@ -564,6 +565,10 @@ const Feats = (function () {
     }
     if (opts.ref) ta.dataset.ref = JSON.stringify(opts.ref);
     if (opts.desc) ta.dataset.desc = String(opts.desc);
+    // The player's save-DC override (ability-dc.js): saved only when set, and
+    // kept as saved even when this sheet doesn't know the key.
+    if (opts.dcAbility) ta.dataset.dcAbility = String(opts.dcAbility);
+    if (opts.dcHd) ta.dataset.dcHd = String(opts.dcHd);
     // ⓘ button toggles a collapsible panel below the row showing the
     // class-feature's full rules text from the DB. Class-picker stamps
     // entries as `[ClassName Level] AbilityName` — we parse that prefix
@@ -593,6 +598,8 @@ const Feats = (function () {
     div.appendChild(btn);
     renderAbilityLock(div);
     refreshDescMark(div);
+    // The save-DC chip, beside the name (ability-dc.js).
+    if (typeof AbilityDC !== "undefined") AbilityDC.refreshRow(div);
     placeRow(container, div, opts);
     return div;
   }
@@ -1093,6 +1100,8 @@ const Feats = (function () {
       }
       appendAbilityDesc(panel, row, ta, resolved);
     }
+    // The save DC's breakdown and the player's override (ability-dc.js).
+    if (text && typeof AbilityDC !== "undefined") AbilityDC.appendOverride(panel, row);
     appendMoveControl(panel, row, collapseAbilityRules);
     row.appendChild(panel);
     btn.setAttribute("aria-expanded", "true");
@@ -1969,9 +1978,10 @@ const Feats = (function () {
           // Soulmeld rows are derived: rebuilt on load, never saved.
           if (input.dataset.fromSoulmeld === "1") return;
           // A row with nothing but its text stays a bare string, as every save
-          // before 2026-12-01 has it. A row with an owner (see SA_MARKS), a pin
-          // or a custom description is `{text, ...}`; the keys are only
-          // present when set.
+          // before 2026-12-01 has it. A row with an owner (see SA_MARKS), a pin,
+          // a custom description or a save-DC override is `{text, ...}`; the
+          // keys are only present when set. Never the computed DC: a DB fix
+          // must reach every row left on auto.
           const o = { text: input.value };
           for (const [key, attr] of Object.entries(SA_MARKS)) {
             if (input.hasAttribute(attr)) o[key] = input.getAttribute(attr);
@@ -1979,6 +1989,8 @@ const Feats = (function () {
           const ref = readRef(input);
           if (ref) o.ref = ref;
           if (input.dataset.desc) o.desc = input.dataset.desc;
+          if (input.dataset.dcAbility) o.dcAbility = input.dataset.dcAbility;
+          if (input.dataset.dcHd) o.dcHd = input.dataset.dcHd;
           data.specialAbilities.push(Object.keys(o).length > 1 ? o : input.value);
         });
     }
@@ -2033,6 +2045,8 @@ const Feats = (function () {
         atEnd: true, mark,
         ref: a.ref && typeof a.ref === "object" ? a.ref : null,
         desc: typeof a.desc === "string" ? a.desc : null,
+        dcAbility: typeof a.dcAbility === "string" ? a.dcAbility : null,
+        dcHd: typeof a.dcHd === "string" ? a.dcHd : null,
       });
     });
     restoreSections($("#special-abilities-container"),
@@ -2376,5 +2390,8 @@ const Feats = (function () {
     parseFeatText, lookupFeatInfo,
     // Drag edge-autoscroll's speed (report rmx4dgfoe-cfw6; exposed for tests).
     edgeScrollStep,
+    // The ability-name matching the ⓘ uses, shared with ability-dc.js so a row's
+    // DC and its rules text find abilities the same way.
+    normAbility, stemAbilityName,
   };
 })();

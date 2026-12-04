@@ -10858,6 +10858,200 @@
     await newCharacter();
   });
 
+  // ---- Creature-ability save DCs (ability-dc.js, report rmx5fmaq7-fz41) ----
+  // Ryan's ruling (round 7): "the DB carries the formula". The chip beside a row's
+  // name is 10 + half the Hit Dice the row's printing names + the ability modifier +
+  // the printed adjustment (+2 with Ability Focus naming it).
+  const saDcRow = (re) => $$('#special-abilities-container > .feat-row')
+    .find(r => re.test(((r.querySelector('.special-ability-entry') || {}).value || '').trim()));
+  const saDcChip = (row) => row && row.querySelector(':scope > .sa-dc');
+  const saDcText = (row) => { const c = saDcChip(row); return c && !c.hidden ? c.textContent.trim() : ''; };
+  const saMod = (ab) => parseInt($(`#${ab}-mod`).textContent, 10);
+  async function saDcOpen(row) {
+    if (!row.querySelector('.feat-rules')) row.querySelector(':scope > .btn-feat-info').click();
+    await wait(80);
+    return row.querySelector('.feat-rules');
+  }
+  function saDcPick(row, which, value) {
+    const sel = row.querySelector(`.feat-rules .sa-dc-${which}`);
+    if (!sel) fail(`no ${which} select in the ⓘ`);
+    sel.value = value;
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  const medusaPin = (name) => ({ kind: 'creature', owner: 'Medusa', ownerType: 'creature',
+    source: 'Monster Manual', name });
+
+  regression('RQ110: a monster race\'s ability shows its save DC from its own printing (Hound Archon)', async () => {
+    // Aura of Menace: Will, Charisma, plus the Archon Traits' +2 (MM L1976-1980). The
+    // MM's as-character line is "Will DC 15 + character's Cha modifier". The ⓘ shows
+    // the Archon Traits' prose; the DC must still come from the archon's own row.
+    await newCharacter();
+    setAbilities({ STR: 15, DEX: 10, CON: 13, INT: 10, WIS: 13, CHA: 12 });
+    set('char-race', 'Hound Archon');
+    await wait(900);
+    const aura = saDcRow(/^aura of menace/i);
+    expect(!!aura, true, 'RQ110: the race writes Aura of menace');
+    expect(saDcText(aura), `DC ${15 + saMod('cha')}`, 'RQ110: 10 + 3 (6 HD) + 2 + Cha');
+    const title = saDcChip(aura).title;
+    expectIncludes(title, 'Will save', 'RQ110: the title names the save');
+    expectIncludes(title, '½ of 6 racial HD', 'RQ110: and the Hit Dice');
+    expectIncludes(title, '+ 2 printed adjustment', 'RQ110: and the Archon Traits\' +2');
+    const before = saMod('cha');
+    set('cha-score', String(parseInt($('#cha-score').value, 10) + 4));
+    await wait(200);
+    expect(saMod('cha'), before + 2, 'RQ110: Cha up 4');
+    expect(saDcText(aura), `DC ${15 + saMod('cha')}`, 'RQ110: the chip follows the modifier');
+    const scent = saDcRow(/^scent$/i);
+    expect(!!scent, true, 'RQ110: the race writes scent');
+    expect(saDcText(scent), '', 'RQ110: Scent has no save, so no chip');
+    const panel = await saDcOpen(aura);
+    expectIncludes(panel.querySelector('.sa-dc-now').textContent, `DC ${15 + saMod('cha')}`,
+      'RQ110: the ⓘ spells the DC out');
+    expect(panel.querySelector('.sa-dc-ability').value, 'auto', 'RQ110: on auto');
+    expect(!!panel.querySelector('.sa-dc-ability option[value="cha"]'), true, 'RQ110: options carry keys');
+    await newCharacter();
+  });
+
+  regression('RQ111: Mind Blast on both mind flayer races (the psionic one through its MM base)', async () => {
+    // The XPH psionic mind flayer is "adjusted from the version appearing in the
+    // Monster Manual" and never restates mind blast (XPH L26530-26537); its race
+    // trait carries no save fields. Will, Charisma, 8 racial HD: 14 + Cha.
+    for (const race of ['Mind Flayer', 'Mind Flayer, Psionic']) {
+      await newCharacter();
+      setAbilities({ STR: 12, DEX: 14, CON: 12, INT: 19, WIS: 17, CHA: 17 });
+      set('char-race', race);
+      await wait(1000);
+      const blast = saDcRow(/^mind blast$/i);
+      expect(!!blast, true, `RQ111: ${race} writes mind blast`);
+      expect(saDcText(blast), `DC ${14 + saMod('cha')}`, `RQ111: ${race}: 10 + 4 + Cha`);
+      expectIncludes(saDcChip(blast).title, 'Will save', `RQ111: ${race}: a Will save`);
+    }
+    await newCharacter();
+  });
+
+  regression('RQ112: a gestalt Ghoul\'s Paralysis halves the Ghoul\'s own Hit Dice, not the character\'s', async () => {
+    // "DC 10 + 1/2 ghoul's HD from class levels + ghoul's Cha modifier" (Savage
+    // Species). Ghoul 5 has 2 Hit Dice; Fighter 6 on the other side does not count,
+    // and the Ghoul's Hit Dice count even where the fighter's levels supersede them.
+    await newCharacter();
+    setAbilities({ STR: 13, DEX: 15, CON: 10, INT: 13, WIS: 14, CHA: 14 });
+    try {
+      ClassPicker.setGestalt(true);
+      ClassPicker.setActiveSide('A');
+      await applyClass('Fighter', 6);
+      ClassPicker.setActiveSide('B');
+      await applyClass('Ghoul', 5);
+      await wait(300);
+      expect(ClassPicker.racialHitDice(), 2, 'RQ112: racial Hit Dice: the Ghoul\'s 2');
+      expect(ClassPicker.classHitDice('Ghoul'), 2, 'RQ112: the Ghoul\'s class Hit Dice: 2');
+      // The class writes its table's Special column, "paralysis (1 minute)" at 2nd and
+      // "paralysis (1d6+2 minutes)" at 4th; both are the Paralysis (Ex) feature.
+      const para = saDcRow(/^\[Ghoul 2\] paralysis/i);
+      expect(!!para, true, 'RQ112: the class writes paralysis');
+      expect(saDcText(para), `DC ${11 + saMod('cha')}`, 'RQ112: 10 + 1 + Cha, not 10 + 3');
+      expectIncludes(saDcChip(para).title, '½ of 2 Ghoul HD from class levels', 'RQ112: the title says whose HD');
+      expect(saDcText(saDcRow(/^\[Ghoul 4\] paralysis/i)), saDcText(para), 'RQ112: the 4th-level line is the same ability');
+    } finally {
+      ClassPicker.setActiveSide('A');
+      ClassPicker.setGestalt(false);
+    }
+    await newCharacter();
+  });
+
+  regression('RQ113: a picked Medusa gaze on a 0-HD character; a Wisdom override round-trips', async () => {
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 14, CHA: 16 });
+    Feats.addSpecialAbility('[Medusa] Petrifying Gaze (Su)', null, { ref: medusaPin('Petrifying Gaze') });
+    window.recalcAll();
+    await wait(150);
+    let gaze = saDcRow(/Petrifying Gaze/);
+    expect(saDcText(gaze), `DC ${10 + saMod('cha')}`, 'RQ113: no racial HD: 10 + 0 + Cha');
+    await saDcOpen(gaze);
+    saDcPick(gaze, 'ability', 'wis');
+    await wait(100);
+    expect(saDcText(gaze), `DC ${10 + saMod('wis')}`, 'RQ113: overridden to Wisdom');
+    expect(saDcChip(gaze).classList.contains('sa-dc-own'), true, 'RQ113: the chip shows it is the player\'s');
+    expectIncludes(gaze.querySelector('.feat-rules .sa-dc-now').textContent, 'ability: your choice',
+      'RQ113: the breakdown says so');
+    const blob = appCollect();
+    const saved = blob.specialAbilities.find(a => a && typeof a === 'object' && /Petrifying Gaze/.test(a.text));
+    expect(saved && saved.dcAbility, 'wis', 'RQ113: the override is saved as its key');
+    expect('dcHd' in saved, false, 'RQ113: an HD left on auto is not saved');
+    expect(Object.keys(saved).some(k => /^dc$|^saveDc$/i.test(k)), false, 'RQ113: the computed DC is never saved');
+    await newCharacter();
+    expect(saDcRow(/Petrifying Gaze/), undefined, 'RQ113: New Character clears the row');
+    appLoad(blob);
+    await wait(400);
+    gaze = saDcRow(/Petrifying Gaze/);
+    expect(gaze && gaze.querySelector('.special-ability-entry').dataset.dcAbility, 'wis', 'RQ113: loaded with its override');
+    expect(saDcText(gaze), `DC ${10 + saMod('wis')}`, 'RQ113: and its DC');
+    set('wis-score', '18');
+    await wait(200);
+    expect(saDcText(gaze), `DC ${10 + saMod('wis')}`, 'RQ113: recomputed from the live Wisdom, not saved');
+    await saDcOpen(gaze);
+    expect(gaze.querySelector('.feat-rules .sa-dc-ability').value, 'wis', 'RQ113: the ⓘ shows the saved choice');
+    saDcPick(gaze, 'ability', 'auto');
+    await wait(100);
+    const back = appCollect().specialAbilities.find(a => a && typeof a === 'object' && /Petrifying Gaze/.test(a.text));
+    expect('dcAbility' in back, false, 'RQ113: back on auto, nothing is saved');
+    expect(saDcText(gaze), `DC ${10 + saMod('cha')}`, 'RQ113: and the DC is Charisma again');
+    await newCharacter();
+  });
+
+  regression('RQ114: no Constitution score means Charisma (MM p.300); Ability Focus adds 2', async () => {
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 10, CON: 18, INT: 10, WIS: 10, CHA: 12 });
+    Feats.addSpecialAbility('[Medusa] Poison (Ex)', null, { ref: medusaPin('Poison') });
+    window.recalcAll();
+    await wait(150);
+    const poison = saDcRow(/\] Poison/);
+    expect(saDcText(poison), `DC ${10 + saMod('con')}`, 'RQ114: Con-based: 10 + 0 + Con');
+    $('#con-nonability').checked = true;
+    $('#con-nonability').dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(200);
+    expect(saDcText(poison), `DC ${10 + saMod('cha')}`, 'RQ114: no Con score: Charisma');
+    expectIncludes(saDcChip(poison).title, 'no Constitution score: Charisma, MM p.300', 'RQ114: the title says why');
+    $('#con-nonability').checked = false;
+    $('#con-nonability').dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(150);
+    Feats.addFeat('Ability Focus (poison)');
+    $('#feats-container').dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(250);
+    expect(saDcText(poison), `DC ${12 + saMod('con')}`, 'RQ114: Ability Focus (poison): +2');
+    expectIncludes(saDcChip(poison).title, '+ 2 Ability Focus', 'RQ114: named in the title');
+    await newCharacter();
+  });
+
+  regression('RQ115: a typed row opts in through the ⓘ; ability and Hit Dice both round-trip', async () => {
+    await newCharacter();
+    setAbilities({ STR: 10, DEX: 10, CON: 16, INT: 10, WIS: 10, CHA: 10 });
+    await applyClass('Fighter', 4);
+    Feats.addSpecialAbility('Breath of the Old Wyrm');
+    window.recalcAll();
+    await wait(150);
+    const row = saDcRow(/^Breath of the Old Wyrm$/);
+    expect(saDcText(row), '', 'RQ115: a row the DB doesn\'t know: no chip');
+    const panel = await saDcOpen(row);
+    const add = panel.querySelector('.sa-dc-add');
+    expect(!!add, true, 'RQ115: "+ Add save DC" instead of selects');
+    add.click();
+    await wait(50);
+    saDcPick(row, 'ability', 'con');
+    await wait(100);
+    expect(saDcText(row), `DC ${10 + saMod('con')}`, 'RQ115: Con, ½ of 0 racial HD');
+    saDcPick(row, 'hd', 'total');
+    await wait(100);
+    expect(saDcText(row), `DC ${12 + saMod('con')}`, 'RQ115: ½ of 4 total HD');
+    const blob = appCollect();
+    const saved = blob.specialAbilities.find(a => a && typeof a === 'object' && a.text === 'Breath of the Old Wyrm');
+    expect(saved && `${saved.dcAbility}/${saved.dcHd}`, 'con/total', 'RQ115: both keys saved on a typed row');
+    await newCharacter();
+    appLoad(blob);
+    await wait(400);
+    expect(saDcText(saDcRow(/^Breath of the Old Wyrm$/)), `DC ${12 + saMod('con')}`, 'RQ115: after a reload');
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

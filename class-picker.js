@@ -3348,6 +3348,50 @@
              raceToUse: asRace ? asRace.name : null };
   }
 
+  // ── Hit Dice a creature ability's save DC halves (ability-dc.js, round 7) ──
+  // The Hit Dice the matching entries add, each as levelGroups counts it: a racial-HD
+  // row its count, a monster or racial class the Hit Dice its own class levels reach
+  // (classSpansOf places a class on both gestalt sides), an ordinary class its levels.
+  // BOTH gestalt sides count, and never gestalt's better-of-two-sides (expandTrack): a
+  // monster class's Hit Dice are the creature's even at levels where the other side's
+  // class supersedes them (Ryan, round 7; Savage Species p.114, "Use only the
+  // creature's monster Hit Dice", savage_species L12125-12130).
+  function monsterHitDice(match) {
+    const spans = currentSpans();
+    let n = 0;
+    for (const side of (gestalt ? [pickedClasses, pickedClassesB] : [pickedClasses])) {
+      for (const e of side) {
+        if (!e || !match(e)) continue;
+        if (e.racialHD) { n += Math.max(0, Number(e.level) || 0); continue; }
+        const pool = monsterPool(e);
+        if (!pool) continue;
+        if (fractionalDieReplaced(pool, side)) continue;
+        const s = spans.get(e);
+        n += s ? pool.at(s.to).hd - pool.at(s.from - 1).hd : pool.at(e.level).hd;
+      }
+    }
+    return n;
+  }
+  // Racial Hit Dice: "10 + 1/2 attacker's racial HD + attacker's ability modifier"
+  // (MM p.6). The monster race's racial-HD row plus every monster or racial class.
+  // When the race and the monster class are the same creature (racialDoubleCount), both
+  // count, as they do in BAB and Hit Dice: the sheet warns there rather than correcting
+  // one number, and the DC chip repeats the warning.
+  function racialHitDice() {
+    return monsterHitDice(() => true);
+  }
+  // "<x>'s HD from class levels", a monster class's own feature (Savage Species): the
+  // Hit Dice that class's levels add. An ordinary class adds one per level.
+  function classHitDice(className) {
+    const k = String(className || '').trim().toLowerCase();
+    if (!k) return 0;
+    const mine = (e) => !e.racialHD && classKeyOf(e) === k;
+    const entries = (gestalt ? pickedClasses.concat(pickedClassesB) : pickedClasses).filter(e => e && mine(e));
+    if (!entries.length) return 0;
+    if (entries.some(e => monsterPool(e))) return monsterHitDice(mine);
+    return classLevelOf(entries[0]);
+  }
+
   // ============================================================
   // Save / Load persistence
   //
@@ -9227,6 +9271,9 @@
     addRacialHD,
     removeRacialHD,
     hasMonsterClassFor,
+    // The Hit Dice a creature ability's save DC halves, and the race-and-class double
+    // count the chip warns about (ability-dc.js).
+    racialHitDice, classHitDice, racialDoubleCount,
     // Custom classes (custom-class.js is the form and the name guard). Removed
     // with removeClass, like any class.
     addCustomClass,
