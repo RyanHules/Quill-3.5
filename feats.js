@@ -890,6 +890,18 @@ const Feats = (function () {
     bar.append(label);
     panel.insertBefore(bar, panel.firstChild);
   }
+  // Pixels to scroll this frame for a pointer at `y` in a window whose usable
+  // area runs from `top` (below the sticky header and tabs) to `bottom`:
+  // 0 in the middle; inside a `zone`-px band at either edge, up to `max`
+  // px, growing toward the edge (and at full speed over the header itself).
+  function edgeScrollStep(y, top, bottom, zone = 60, max = 20) {
+    if (y == null || !Number.isFinite(y)) return 0;
+    // A window shorter than both bands together: the bands meet in the middle.
+    zone = Math.max(1, Math.min(zone, (bottom - top) / 2));
+    if (y < top + zone) return -Math.ceil(max * Math.min(1, (top + zone - y) / zone));
+    if (y > bottom - zone) return Math.ceil(max * Math.min(1, (y - (bottom - zone)) / zone));
+    return 0;
+  }
   function wireReorder(container) {
     if (!container || container.dataset.reorderWired) return;
     container.dataset.reorderWired = "1";
@@ -923,8 +935,56 @@ const Feats = (function () {
     };
     const moved = () => document.dispatchEvent(
       new CustomEvent("feats-reordered", { detail: { list: container.id } }));
+    // Edge autoscroll (report rmx4dgfoe-cfw6): hold a dragged row near the top
+    // or bottom of the window and the page scrolls, faster nearer the edge, so
+    // a long list can be crossed in one drag. The pointer is read from a
+    // DOCUMENT dragover (the container's own fires only over the list, and the
+    // sticky header covers the top), passively, so a drop outside the list
+    // still cancels as before. The loop stops on drop / dragend anywhere, and
+    // whenever the dragged row has left the list (a load rebuilt it mid-drag:
+    // its dragend would never reach this container).
+    let lastY = null, scrollRaf = 0;
+    const onDocDragOver = (e) => { lastY = e.clientY; };
+    const stopScroll = () => {
+      document.removeEventListener("dragover", onDocDragOver);
+      document.removeEventListener("dragleave", onDocDragLeave);
+      document.removeEventListener("dragend", stopScroll, true);
+      document.removeEventListener("drop", stopScroll, true);
+      if (scrollRaf) cancelAnimationFrame(scrollRaf);
+      scrollRaf = 0;
+      lastY = null;
+    };
+    // Speed is per TIME, not per frame (round 7 review: 2.4x faster on a 144 Hz
+    // display): edgeScrollStep's pixels are per 60 Hz frame, scaled by the
+    // frame's real length (capped, so a throttled tab doesn't leap).
+    let lastT = 0;
+    const tick = () => {
+      scrollRaf = 0;
+      if (!dragging || !container.contains(dragging)) { stopScroll(); return; }
+      const now = performance.now();
+      const dt = Math.min(50, Math.max(0, now - (lastT || now)));
+      lastT = now;
+      const top = parseFloat(getComputedStyle(document.documentElement)
+        .getPropertyValue("--chrome-h")) || 0;
+      const step = edgeScrollStep(lastY, top, window.innerHeight);
+      if (step) window.scrollBy(0, Math.round(step * (dt / (1000 / 60))) || Math.sign(step));
+      scrollRaf = requestAnimationFrame(tick);
+    };
+    // The pointer left the window: stop, rather than keep scrolling from the
+    // last edge-band position it reported.
+    const onDocDragLeave = (e) => { if (!e.relatedTarget) lastY = null; };
+    const startScroll = () => {
+      stopScroll();
+      lastT = 0;
+      document.addEventListener("dragleave", onDocDragLeave);
+      document.addEventListener("dragover", onDocDragOver);
+      document.addEventListener("dragend", stopScroll, true);
+      document.addEventListener("drop", stopScroll, true);
+      scrollRaf = requestAnimationFrame(tick);
+    };
     const finish = () => {
       clearMarks();
+      stopScroll();
       if (dragging) dragging.classList.remove("row-dragging");
       dragging = null;
     };
@@ -935,6 +995,7 @@ const Feats = (function () {
       if (!row || isDerivedRow(row)) { e.preventDefault(); return; }
       dragging = row;
       row.classList.add("row-dragging");
+      startScroll();
       if (e.dataTransfer) {
         e.dataTransfer.effectAllowed = "move";
         try { e.dataTransfer.setData("text/plain", ""); } catch (_) { /* Firefox needs data */ }
@@ -2304,5 +2365,7 @@ const Feats = (function () {
     hasFeat,
     // Structured-feat-entry helpers (exposed for tests).
     parseFeatText, lookupFeatInfo,
+    // Drag edge-autoscroll's speed (report rmx4dgfoe-cfw6; exposed for tests).
+    edgeScrollStep,
   };
 })();

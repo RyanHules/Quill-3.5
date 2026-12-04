@@ -13311,6 +13311,23 @@ test('feats: "Move to…" lives in both ⓘ panels, never on derived rows or the
   assert(tf.indexOf('ErrataBadge.attach') < tf.indexOf('appendMoveControl'), 'the bar goes in after the errata badge');
 });
 
+test('feats: drag edge-autoscroll (rmx4dgfoe)', () => {
+  const src = readSource('feats.js');
+  const step = new Function(`${extractFunctionBody(src, 'edgeScrollStep') ? src.match(/function edgeScrollStep[\s\S]*?\n  \}/)[0] : ''}; return edgeScrollStep;`)();
+  assertEq(step(400, 100, 800), 0, 'mid-window: no scroll');
+  assert(step(790, 100, 800) > 0 && step(790, 100, 800) <= 20, 'near the bottom: scrolls down, capped');
+  assert(step(799, 100, 800) > step(760, 100, 800), 'faster nearer the edge');
+  assert(step(110, 100, 800) < 0, 'just below the header: scrolls up');
+  assertEq(step(10, 100, 800), -20, 'over the sticky header: full speed up');
+  assertEq(step(null, 100, 800), 0, 'no pointer yet: nothing');
+  const wr = extractFunctionBody(src, 'wireReorder') || '';
+  assert(/document\.addEventListener\("dragover", onDocDragOver\)/.test(wr), 'reads the pointer from a document dragover');
+  assert(/stopScroll\(\);[\s\S]*row-dragging/.test(wr.slice(wr.indexOf('const finish'))), 'finish() stops the loop');
+  assert(/!container\.contains\(dragging\)/.test(wr), 'a row rebuilt mid-drag stops the loop');
+  assert(/document\.addEventListener\("dragend", stopScroll, true\)/.test(wr), 'a dragend anywhere stops it');
+  assert(/\n\s+edgeScrollStep,\r?\n/.test(src), 'exported for tests');
+});
+
 // ---- tests: colour themes (report rmwsarr50-8hoh) --------------------------
 
 // Evaluate theme.js against a stub <html> + localStorage. `stored` seeds the

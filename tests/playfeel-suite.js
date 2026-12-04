@@ -9778,6 +9778,42 @@
     await newCharacter();
   });
 
+  regression('RQ84: a dragged row near the window edge scrolls the page, and stops on drop', async () => {
+    // Report rmx4dgfoe-cfw6. The hidden pane never fires rAF, so it is driven
+    // by a timer here; window.scrollBy is recorded rather than read off scrollY.
+    await newCharacter();
+    $('.tab[data-tab="tab-feats"]').click();
+    for (let i = 0; i < 6; i++) Feats.addSpecialAbility(`Row ${i}`);
+    await wait(60);
+    const realRaf = window.requestAnimationFrame, realCancel = window.cancelAnimationFrame;
+    const realScrollBy = window.scrollBy;
+    const calls = [];
+    window.requestAnimationFrame = (fn) => setTimeout(fn, 16);
+    window.cancelAnimationFrame = (id) => clearTimeout(id);
+    window.scrollBy = (x, y) => calls.push(y);
+    try {
+      const handle = $$('#special-abilities-container .feat-row .row-drag')[0];
+      handle.dispatchEvent(new DragEvent('dragstart', { bubbles: true }));
+      document.dispatchEvent(new DragEvent('dragover', { bubbles: true, clientY: window.innerHeight - 4 }));
+      await wait(120);
+      expect(calls.some(y => y > 0), true, `RQ84: near the bottom edge it scrolls down (${calls.slice(0, 4)})`);
+      calls.length = 0;
+      document.dispatchEvent(new DragEvent('dragover', { bubbles: true, clientY: Math.round(window.innerHeight / 2) }));
+      await wait(80);
+      expect(calls.every(y => y === 0) || calls.length === 0, true, 'RQ84: mid-window it holds still');
+      handle.dispatchEvent(new DragEvent('dragend', { bubbles: true }));
+      calls.length = 0;
+      document.dispatchEvent(new DragEvent('dragover', { bubbles: true, clientY: window.innerHeight - 4 }));
+      await wait(100);
+      expect(calls.length, 0, 'RQ84: after the drop the loop is gone');
+    } finally {
+      window.requestAnimationFrame = realRaf;
+      window.cancelAnimationFrame = realCancel;
+      window.scrollBy = realScrollBy;
+    }
+    await newCharacter();
+  });
+
   regression('RQ76: the lookup\'s Sheet mode finds a field on any tab and jumps to it', async () => {
     // Report rmx3rg49v-ixoo; Ryan's ruling: any field, labels too, jump to it.
     const savedMode = localStorage.getItem('dnd35-lookup-mode');
