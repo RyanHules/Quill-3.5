@@ -60,7 +60,7 @@
   "hp-nonlethal": "",
   "ac-natural": "5",
   "ac-misc": "1",
-  "ac-miss-chance": "20% (concealing amphora)",
+  "ac-miss-chance": "20% (concealing amphora), 20% (blur)",
   "ac-defense-notes": "",
   "ability-ac-bonuses": [
     {
@@ -529,10 +529,10 @@
       "followLevel": "",
       "followOpen": false,
       "discipline": "Telepathy",
-      "manifesterLevel": "17",
+      "manifesterLevel": "21",
       "ppBase": "250",
       "ppExtra": "",
-      "ppSpent": "144",
+      "ppSpent": "161",
       "powersKnown": "31",
       "ability": "INT",
       "mantleAccess": false,
@@ -821,7 +821,7 @@
     "Unconditional Power",
     "Alertness",
     "Track",
-    "Combat Reflexes"
+    "Practiced Manifester"
   ],
   "specialAbilities": [
     {
@@ -1215,7 +1215,17 @@
       "type": "power",
       "castBy": "self",
       "cl": 17,
-      "active": true
+      "active": true,
+      "rows": [
+        {
+          "bonus_type": "ac",
+          "target": null,
+          "amount": 12,
+          "bonus_category": "armor",
+          "condition": null,
+          "target_scope": "self"
+        }
+      ]
     },
     {
       "name": "Force Screen",
@@ -1368,6 +1378,23 @@
       "castBy": "self",
       "cl": 17,
       "active": true
+    },
+    {
+      "name": "[Telflammar Shadowlord 2] Shadow blur",
+      "source": "",
+      "type": "special",
+      "castBy": "self",
+      "cl": null,
+      "active": true,
+      "rows": [
+        {
+          "bonus_type": "other",
+          "target": "miss chance",
+          "amount": 20,
+          "bonus_category": "untyped",
+          "condition": null
+        }
+      ]
     }
   ],
   "_senses": {
@@ -1631,7 +1658,7 @@
       "ability_boost": null,
       "skills_purchased": {},
       "feats_taken": [
-        "Combat Reflexes"
+        "Practiced Manifester"
       ],
       "spells_learned": [],
       "spells_unlearned": [],

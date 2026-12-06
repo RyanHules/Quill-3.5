@@ -16,7 +16,7 @@
   "char-hair": "",
   "char-skin": "",
   "char-campaign": "Quall's Magnificent Multiversal Gourmet Tour",
-  "char-xp": "110500",
+  "char-xp": "112600",
   "damage-reduction": "",
   "speed-land": "60",
   "speed-fly": "70",
@@ -112,7 +112,7 @@
   "attacks": [
     {
       "name": "Tentacle x(6+1) +5*",
-      "bonus": "+26",
+      "bonus": "+27",
       "damage": "d6+21",
       "crit": "19-20/x2",
       "range": "15 ft",
@@ -207,21 +207,21 @@
     {
       "className": "Spellthief",
       "level": 1,
-      "classId": 1070,
+      "classId": 1323,
       "version": "3.5",
       "source": "Complete Adventurer"
     },
     {
       "className": "Illithid Savant",
       "level": 3,
-      "classId": 26219,
+      "classId": 26979,
       "version": "3.0",
       "source": "Savage Species"
     },
     {
       "className": "Mind Flayer (Psionic, Crunched)",
       "level": 11,
-      "classId": 13220,
+      "classId": 13980,
       "version": "3.5",
       "source": "Homebrew",
       "monsterExt": {
@@ -247,28 +247,28 @@
     {
       "className": "Chaos Monk",
       "level": 1,
-      "classId": 7172,
+      "classId": 7811,
       "version": "3.5",
       "source": "Dragon Magazine #335"
     },
     {
       "className": "Swashbuckler",
       "level": 3,
-      "classId": 4349,
+      "classId": 4988,
       "version": "3.5",
       "source": "Complete Warrior"
     },
     {
       "className": "Illithid Savant",
       "level": 5,
-      "classId": 26219,
+      "classId": 26979,
       "version": "3.0",
       "source": "Savage Species"
     },
     {
       "className": "Walker in the Waste",
       "level": 5,
-      "classId": 23751,
+      "classId": 24511,
       "version": "3.5",
       "source": "Sandstorm",
       "advancesTypes": [
@@ -459,26 +459,6 @@
         "STR": "4",
         "CON": "4"
       },
-      "hasSkillBonuses": false,
-      "hasSaveBonuses": false,
-      "hasGrappleBonus": false
-    },
-    {
-      "name": "Inertial Armor",
-      "weight": "",
-      "special": "",
-      "slot": "",
-      "worn": true,
-      "isProtective": true,
-      "hasAbilityBonuses": false,
-      "acBonuses": [
-        {
-          "ac": "10",
-          "type": "Armor",
-          "touch": false,
-          "flatfooted": true
-        }
-      ],
       "hasSkillBonuses": false,
       "hasSaveBonuses": false,
       "hasGrappleBonus": false
@@ -700,8 +680,8 @@
       "discipline": "Telepathy",
       "manifesterLevel": "13",
       "ppBase": "72",
-      "ppExtra": "11",
-      "ppSpent": "0",
+      "ppExtra": "29",
+      "ppSpent": "27",
       "powersKnown": "19",
       "ability": "INT",
       "mantleAccess": false,
@@ -761,7 +741,7 @@
       "notes": "Cleric",
       "followClass": "Cleric",
       "followLevel": "4",
-      "followOpen": true,
+      "followOpen": false,
       "casterLevel": "21",
       "clCountsAlt": false,
       "ability": "WIS",
@@ -823,13 +803,13 @@
       "perDay-1": "3",
       "bonus-1": "3",
       "extra-1": "7",
-      "used-1": "0",
+      "used-1": "1",
       "knownList-1": [],
       "preparedList-1": [
         {
           "baseName": "Sign",
           "metamagic": [],
-          "used": false
+          "used": true
         },
         {
           "baseName": "Sign",
@@ -1022,7 +1002,7 @@
           "used": false
         },
         {
-          "baseName": "Antidragon Aura",
+          "baseName": "Refreshment",
           "metamagic": [],
           "used": false
         }
@@ -2350,6 +2330,12 @@
       "type": "disease",
       "amount": null,
       "from": null
+    },
+    {
+      "kind": "immunity",
+      "type": "death effects",
+      "amount": null,
+      "from": "buff:Death Ward"
     }
   ],
   "_dr_entries": [
@@ -2384,6 +2370,169 @@
   "co-combat-expertise": "",
   "co-heedless-charge": false,
   "_soulmeld_effects": {},
+  "_buffs": [
+    {
+      "name": "Force Screen",
+      "source": "Expanded Psionics Handbook",
+      "type": "power",
+      "castBy": "self",
+      "cl": 13,
+      "active": true,
+      "rows": [
+        {
+          "bonus_type": "ac",
+          "target": null,
+          "amount": 4,
+          "bonus_category": "shield",
+          "condition": null,
+          "target_scope": "self"
+        }
+      ]
+    },
+    {
+      "name": "Inertial Armor",
+      "source": "Expanded Psionics Handbook",
+      "type": "power",
+      "castBy": "self",
+      "cl": 13,
+      "active": true,
+      "rows": [
+        {
+          "bonus_type": "ac",
+          "target": null,
+          "amount": 10,
+          "bonus_category": "armor",
+          "condition": null
+        }
+      ]
+    },
+    {
+      "name": "Detect Remote Viewing",
+      "source": "Expanded Psionics Handbook",
+      "type": "power",
+      "castBy": "self",
+      "cl": 13,
+      "active": true
+    },
+    {
+      "name": "Sign",
+      "source": "Spell Compendium",
+      "type": "spell",
+      "castBy": "self",
+      "cl": 25,
+      "active": true,
+      "rows": [
+        {
+          "bonus_type": "initiative",
+          "target": null,
+          "amount": 4,
+          "bonus_category": "untyped",
+          "condition": null,
+          "target_scope": "self"
+        }
+      ]
+    },
+    {
+      "name": "Shield Other",
+      "source": "Player's Handbook (Premium Edition)",
+      "type": "spell",
+      "castBy": "self",
+      "cl": 25,
+      "active": true,
+      "rows": []
+    },
+    {
+      "name": "Death Ward",
+      "source": "Player's Handbook (Premium Edition)",
+      "type": "spell",
+      "castBy": "self",
+      "cl": 25,
+      "active": true,
+      "rows": [
+        {
+          "bonus_type": "immunity",
+          "target": "death effects",
+          "amount": null,
+          "bonus_category": "untyped",
+          "condition": null
+        }
+      ]
+    },
+    {
+      "name": "Investiture of the Harvester Devil",
+      "source": "Fiendish Codex II",
+      "type": "spell",
+      "castBy": "self",
+      "cl": 25,
+      "active": false
+    },
+    {
+      "name": "Investiture of the Steel Devil",
+      "source": "Fiendish Codex II",
+      "type": "spell",
+      "castBy": "self",
+      "cl": 25,
+      "active": false
+    },
+    {
+      "name": "Resonating Resistance",
+      "source": "Book of Vile Darkness",
+      "type": "spell",
+      "castBy": "self",
+      "cl": 25,
+      "active": true
+    },
+    {
+      "name": "Investiture of the Orthon",
+      "source": "Fiendish Codex II",
+      "type": "spell",
+      "castBy": "self",
+      "cl": 25,
+      "active": false
+    },
+    {
+      "name": "Righteous Might",
+      "source": "Player's Handbook (Premium Edition)",
+      "type": "spell",
+      "castBy": "self",
+      "cl": 25,
+      "active": false
+    },
+    {
+      "name": "Battlemagic Perception",
+      "source": "Heroes of Battle",
+      "type": "spell",
+      "castBy": "self",
+      "cl": 14,
+      "active": true
+    },
+    {
+      "name": "Haste",
+      "source": "Player's Handbook (Premium Edition)",
+      "type": "spell",
+      "castBy": "self",
+      "cl": 14,
+      "active": true
+    },
+    {
+      "name": "[Ghaele] Protective Aura (Su)",
+      "source": "Monster Manual",
+      "type": "special",
+      "castBy": "self",
+      "cl": null,
+      "active": true,
+      "rows": [],
+      "ref": {
+        "kind": "creature",
+        "owner": "Ghaele",
+        "ownerType": "creature",
+        "source": "Monster Manual",
+        "version": "3.5",
+        "name": "Protective Aura",
+        "lead": "against attacks made or effects created by evil creatures, t"
+      }
+    }
+  ],
   "_senses": {
     "manual": [
       {
@@ -3197,9 +3346,9 @@
     },
     {
       "type": "skill",
-      "classSkill": false,
-      "pinned": false,
-      "ranks": "0",
+      "classSkill": true,
+      "pinned": true,
+      "ranks": "8",
       "misc": "0",
       "index": 52,
       "name": "Use Psionic Device"
