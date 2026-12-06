@@ -8264,6 +8264,11 @@ test('printed cells: a class prints off its label only where the book really doe
     'Justice of Weald and Woe 5 ref': 1, 'Justice of Weald and Woe 7 ref': 1,
     'Justice of Weald and Woe 9 ref': 1,
     'Justice of Weald and Woe 2 will': 1,
+    // deities_and_demigods_fitz Tables 7-1 (p.205) and 7-2 (p.208), page images checked
+    // 2026-12-06: both print the 10th-level Fort and Ref cells swapped against their columns
+    // (value = printed - formula: poor +3 / good +7 at 10th)
+    'Justiciar of Taiia 10 fort': 4, 'Justiciar of Taiia 10 ref': -4,
+    'Soldier of Light 10 fort': -4, 'Soldier of Light 10 ref': 4, 'Soldier of Light 10 will': 4,
   };
   const rows = execAll(db,
     "SELECT name, json_extract(data, '$.bab_progression') AS bab, json_extract(data, '$.fort_progression') AS fort, "
@@ -11026,13 +11031,17 @@ test('xref: a chain of deltas resolves, with a depth cap', (db) => {
 
 test('xref: the idiom is not confined to spells and powers', (db) => {
   const L = loadLookupModule(db);
-  const row = (name, type) => {
+  // `source` pins a fixture when the name is printed by more than one book: Deities and
+  // Demigods (2026-12-06) also ships a "Control Creatures" rule, whose text prints no
+  // "works like" reference, and LIMIT 1 returned it first.
+  const row = (name, type, source) => {
     const r = execOne(db,
       "SELECT id, name, source, type, "
       + "json_extract(data,'$.description') AS description, "
       + "json_extract(data,'$.benefit')     AS benefit "
-      + "FROM entry WHERE name = ? AND type = ? LIMIT 1", [name, type]);
-    assert(r, `fixture missing: ${name} [${type}]`);
+      + "FROM entry WHERE name = ? AND type = ?" + (source ? " AND source = ?" : "") + " LIMIT 1",
+      source ? [name, type, source] : [name, type]);
+    assert(r, `fixture missing: ${name} [${type}]${source ? ' (' + source + ')' : ''}`);
     return r;
   };
   // Ryan asked whether rules or feats use it ("this *is* 3.5, after all").
@@ -11041,12 +11050,12 @@ test('xref: the idiom is not confined to spells and powers', (db) => {
   // powers. A noun list of spell|power|ability had matched none of them.
   const cases = [
     ['Great Cleave', 'feat', 'Cleave'],
-    ['Control Creatures', 'rule', 'Dominate Monster'],
+    ['Control Creatures', 'rule', 'Dominate Monster', 'Faiths and Pantheons'],
     ['Ballista Throw', 'maneuver', 'Mighty Throw'],
     ['Draconic Flight, Greater', 'invocation', 'Draconic Flight'],
   ];
-  for (const [name, type, want] of cases) {
-    const ref = L.resolveBaseReference(row(name, type), type);
+  for (const [name, type, want, source] of cases) {
+    const ref = L.resolveBaseReference(row(name, type, source), type);
     assert(ref, `${name} [${type}] must resolve its base`);
     assertEq(ref.target.name, want, `${name} resolves to the wrong base`);
   }
