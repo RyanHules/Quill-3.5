@@ -2970,7 +2970,8 @@ test('class-picker: every advancer PrC is wired (Source A regex or HARDCODED_ADV
     "(json_extract(data, '$.advancement') IS NOT NULL " +
     " OR json_extract(data, '$.maneuver_advancement') IS NOT NULL " +
     " OR json_extract(data, '$.invocation_advancement') IS NOT NULL " +
-    " OR json_extract(data, '$.mystery_advancement') IS NOT NULL) AS has_db_spec " +
+    " OR json_extract(data, '$.mystery_advancement') IS NOT NULL" +
+    " OR json_extract(data, '$.meldshaping_advancement') IS NOT NULL) AS has_db_spec " +
     "FROM entry WHERE type = 'prc'");
 
   // Match "as if [pronoun] gained a level" — historical pattern that
@@ -3659,14 +3660,17 @@ test('class-picker: base-class spell advancement is an explicit allowlist (else 
   assert(/SELECT name,\s*type AS entry_type/.test(src),
     'loadDbMetadata must SELECT `type AS entry_type` to distinguish base ' +
     'classes from PrCs');
-  // (2) Base classes never advance maneuvers/invocations/mysteries, and never
-  // advance SPELLS either — EXCEPT an explicit allowlist (the UA caster-race
-  // racial paragons genuinely advance the character's casting at their 2nd/3rd
-  // levels, book-verified). Everything else mis-tagged onto a base class is dropped.
+  // (2) Base classes never advance maneuvers/invocations/mysteries/meldshaping
+  // (nor carry a meldshaper-level rule), and never advance SPELLS either —
+  // EXCEPT an explicit allowlist (the UA caster-race racial paragons genuinely
+  // advance the character's casting at their 2nd/3rd levels, book-verified).
+  // Everything else mis-tagged onto a base class is dropped. (Meldshaping joined
+  // the nulled set 2026-12-08; the regex requires it, so dropping it fails here.)
   assert(src.includes("r.entry_type === 'class'"),
     'loadDbMetadata must branch on a base-class check (r.entry_type === "class")');
-  assert(/madv\s*=\s*iadv\s*=\s*mystadv\s*=\s*null/.test(src),
-    'base classes must null the maneuver/invocation/mystery pillars');
+  assert(/madv\s*=\s*iadv\s*=\s*mystadv\s*=\s*meldadv\s*=\s*mlRule\s*=\s*null/.test(src),
+    'base classes must null the maneuver/invocation/mystery/meldshaping pillars ' +
+    'and the meldshaper-level rule');
   assert(/BASE_CLASS_SPELL_ADVANCERS/.test(src) &&
          /!BASE_CLASS_SPELL_ADVANCERS\.has\(r\.name\)\)\s*adv\s*=\s*null/.test(src),
     'the base-class SPELL pillar must be nulled UNLESS the class is in the ' +
@@ -7022,6 +7026,9 @@ test('advancement: each small fallback registry mirrors what the DB carries', (d
     ['invocation_advancement', '_FALLBACK_INVOCATION_ADVANCERS', 4],
     ['mystery_advancement',    '_FALLBACK_MYSTERY_ADVANCERS',    2],
     ['maneuver_advancement',   '_FALLBACK_MANEUVER_ADVANCERS',   3],
+    // Magic of Incarnum + Soul Manifester (2026-12-08). Necrocarnate's
+    // meldshaper_level_rule is a rule, like caster_level_rule, with no fallback.
+    ['meldshaping_advancement', '_FALLBACK_MELDSHAPING_ADVANCERS', 6],
   ];
   const cp = readSource('class-picker.js');
   for (const [field, mapName, atLeast] of PILLARS) {
@@ -7051,6 +7058,288 @@ test('advancement: each small fallback registry mirrors what the DB carries', (d
         + `pillar shows the base class's progression instead`);
     }
   }
+});
+
+// ---- tests: the meldshaping pillar (Magic of Incarnum, 2026-12-08) ---------
+//
+// `meldshaping_advancement` ({advancing_levels}) on the six FULL advancers: each
+// passed level counts as a level of the base meldshaper for its meldshaper level
+// AND its soulmelds / essentia / chakra binds. `meldshaper_level_rule` on
+// Necrocarnate: meldshaper LEVEL only. Every level below was read in the corpus.
+const MELD_SPECS = {
+  // magic_of_incarnum_oef.txt L13418-13429, table L13485-13498
+  'Ironsoul Forgemaster': [2, 3, 4, 5, 6, 7, 8, 9, 10],
+  // magic_of_incarnum_oef.txt L14567-14578, table L14606-14630
+  'Sapphire Hierarch': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+  // magic_of_incarnum_oef.txt L15244-15255, table L15284-15307
+  'Soulcaster': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+  // magic_of_incarnum_oef.txt L16422-16433 ("except 1st and 6th"), table L16442-16455
+  'Totem Rager': [2, 3, 4, 5, 7, 8, 9, 10],
+  // magic_of_incarnum_oef.txt L17532-17544, table L17591-17605
+  'Witchborn Binder': [1, 3, 5, 7, 9, 10],
+  // psionics_of_incarnum.txt L93-100, table L134-168
+  'Soul Manifester': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+};
+
+test('meldshaping pillar: the DB ships the corpus-read specs, and only those', (db) => {
+  const rows = execAll(db,
+    "SELECT name, type, json_extract(data, '$.meldshaping_advancement') AS adv " +
+    "FROM entry WHERE json_extract(data, '$.meldshaping_advancement') IS NOT NULL");
+  const got = {};
+  for (const r of rows) {
+    assertEq(r.type, 'prc', `${r.name}: only a prestige class advances a meldshaper`);
+    got[r.name] = JSON.parse(r.adv).advancing_levels;
+  }
+  assertEq(Object.keys(got).sort().join('|'), Object.keys(MELD_SPECS).sort().join('|'),
+    'the DB carriers of meldshaping_advancement');
+  for (const [name, levels] of Object.entries(MELD_SPECS)) {
+    assertEq(JSON.stringify(got[name]), JSON.stringify(levels), `${name} advancing levels`);
+  }
+  // Necrocarnate: magic_of_incarnum_oef.txt L14045-14051, every level, level only.
+  const rule = execAll(db,
+    "SELECT name, json_extract(data, '$.meldshaper_level_rule') AS rule, " +
+    "json_extract(data, '$.meldshaping_advancement') AS adv FROM entry " +
+    "WHERE json_extract(data, '$.meldshaper_level_rule') IS NOT NULL");
+  assertEq(rule.map(r => r.name).join('|'), 'Necrocarnate', 'meldshaper_level_rule carriers');
+  const r0 = JSON.parse(rule[0].rule);
+  assertEq(`${r0.mode}/${r0.counts}/${r0.scope}`, 'full_of_base/class_levels/meldshaping',
+    'Necrocarnate rule');
+  assert(rule[0].adv == null, 'Necrocarnate must not also carry a full advance');
+});
+
+// The functions are lifted out of the real class-picker.js (as loadAdvancement
+// does), the counts path included: populateIncarnumCounts, classTableRowAt,
+// levelsUpTo, fetchClassTable and the Necrocarnate matcher all run as shipped.
+// Stubs: classPool, DB.query (the metadata rows), DB.queryOne (each class's REAL
+// blob row, by its real id, from `index`), and a document holding the four
+// Equipment fields. classTableRowAt is wrapped to record which row was read.
+function loadMeldshaping(rows, pool, index = {}) {
+  const src = readSource('class-picker.js');
+  const grab = (re, what) => {
+    const m = src.match(re);
+    if (!m) throw new Error(`could not lift ${what} out of class-picker.js`);
+    return m[0];
+  };
+  const fn = (name) =>
+    grab(new RegExp(`function ${name}\\s*\\([\\s\\S]*?[\\r\\n]  \\}`), name);
+  const parts = [
+    'const _dbMetaCache = new Map(); let _dbMetaLoaded = false;',
+    'const classTableCache = new Map();',
+    grab(/const _ABILITY_TO_CODE\s*=[\s\S]*?[\r\n]  \};/, '_ABILITY_TO_CODE'),
+    grab(/const INCARNUM_CLASSES\s*=[\s\S]*?[\r\n]  \]\);/, 'INCARNUM_CLASSES'),
+    grab(/const _FALLBACK_MELDSHAPING_ADVANCERS\s*=[\s\S]*?[\r\n]  \};/,
+      '_FALLBACK_MELDSHAPING_ADVANCERS'),
+    grab(/const EXTRA_SOULMELD_RE\s*=[^\r\n]*/, 'EXTRA_SOULMELD_RE'),
+    grab(/const EXTRA_CHAKRA_BIND_RE\s*=[^\r\n]*/, 'EXTRA_CHAKRA_BIND_RE'),
+    ...['_normalizeAbility', 'loadDbMetadata', 'getMeldshapingAdvancementSpec',
+        'getMeldshaperLevelRule', 'detectMeldshapingAdvancement',
+        'pickMeldshapingAdvanceTarget', 'meldshaperLevelOnlyLevels',
+        'effectiveMeldshapingClassLevel', 'meldshaperLevelOf',
+        'meldshapingIncrementsOf', 'refreshMeldshapingAdvanceTarget',
+        'refreshAllMeldshaping', 'renderMeldshaperLevel', 'populateIncarnumCounts',
+        'classTableRowAt', 'levelsUpTo', 'fetchClassTable'].map(fn),
+    'const __rowCalls = []; const __rowAt = classTableRowAt;',
+    'classTableRowAt = function (id, lvl) { __rowCalls.push([id, lvl]); return __rowAt(id, lvl); };',
+    'return { getMeldshapingAdvancementSpec, getMeldshaperLevelRule,',
+    '         detectMeldshapingAdvancement, refreshMeldshapingAdvanceTarget,',
+    '         effectiveMeldshapingClassLevel, meldshaperLevelOf, refreshAllMeldshaping,',
+    '         meldshapingIncrementsOf, rowCalls: __rowCalls };',
+  ];
+  const byId = new Map(Object.values(index).map(r => [r.id, r]));
+  const DB = {
+    isLoaded: () => true,
+    query: () => rows,
+    queryOne: (sql, params) => {
+      const r = byId.get(params && params[0]);
+      return r && /class_table/.test(sql)
+        ? { class_table: r.class_table, variant_of: r.variant_of, source: r.source } : null;
+    },
+  };
+  const field = () => ({ value: '0', title: '', textContent: '', dataset: {},
+    addEventListener() {}, dispatchEvent() {} });
+  const els = { '#sm-meldshaper-level': field(), '#sm-max-soulmelds': field(),
+    '#sm-max-essentia': field(), '#sm-max-binds': field() };
+  const document = { querySelector: (sel) => els[sel] || null };
+  const A = new Function('window', 'DB', 'classPool', 'document', 'Event',
+    parts.join('\n'))({ DB }, DB, () => pool, document, function Event() {});
+  return Object.assign(A, { el: els['#sm-meldshaper-level'], els, index });
+}
+
+// name -> the class's REAL blob row {id, class_table, variant_of, source}.
+function meldIndex(db) {
+  const out = {};
+  for (const r of execAll(db,
+    "SELECT id, name, source, json_extract(data, '$.class_table') AS class_table, " +
+    "json_extract(data, '$.variant_of') AS variant_of FROM entry " +
+    "WHERE type IN ('class','prc')")) {
+    if (!out[r.name]) out[r.name] = r;
+  }
+  return out;
+}
+
+// The real DB rows, in the columns loadDbMetadata reads for this pillar.
+function meldRows(db) {
+  return execAll(db,
+    "SELECT name, type AS entry_type, " +
+    "json_extract(data, '$.meldshaping_advancement') AS meldshaping_advancement, " +
+    "json_extract(data, '$.meldshaper_level_rule') AS meldshaper_level_rule " +
+    "FROM entry WHERE type IN ('class','prc')");
+}
+
+// A pool built the way applyClass stamps it: base classes first, then each
+// advancer with its detected levels, then the targets refreshed.
+function meldPool(A, pool, members) {
+  for (const [className, level] of members) {
+    // The class's real id when the blob has it (so its real table is read).
+    const known = A.index[className];
+    const e = { className, classId: known ? known.id : 900000 + pool.length, level };
+    const adv = A.detectMeldshapingAdvancement(className, e.classId, level);
+    if (adv) {
+      e.meldshapingAdvancesLevels = adv.levels;
+      e.meldshapingAdvancingLevels = adv.advancingLevels;
+    }
+    pool.push(e);
+  }
+  for (const e of pool) A.refreshMeldshapingAdvanceTarget(e);
+  A.refreshAllMeldshaping();
+  return pool;
+}
+
+test('meldshaping pillar: counts row and meldshaper level, on the shipped specs', (db) => {
+  const rows = meldRows(db);
+  const index = meldIndex(db);
+  const run = (members) => {
+    const pool = [];
+    const A = loadMeldshaping(rows, pool, index);
+    meldPool(A, pool, members);
+    const nameOf = (id) => (pool.find(e => e.classId === id) || {}).className;
+    return { A, pool, row: A.rowCalls.map(c => `${nameOf(c[0])} ${c[1]}`).join(', '),
+             ml: A.el.textContent };
+  };
+  // Totem Rager 6 has passed 2, 3, 4, 5 (it skips 1st and 6th): Totemist 5 counts as 9.
+  let r = run([['Totemist', 5], ['Totem Rager', 6]]);
+  assertEq(r.row, 'Totemist 9', 'TR 6 raises the Totemist row by four');
+  assertEq(r.ml, '9', 'and its meldshaper level');
+  assert(/Totemist 5/.test(r.A.el.title) && /Totem Rager \+4/.test(r.A.el.title),
+    `the tooltip names its parts: ${r.A.el.title}`);
+  // A soulborn's meldshaper level is one-half, rounded down; the row is not halved.
+  r = run([['Soulborn', 10], ['Sapphire Hierarch', 4]]);
+  assertEq(r.row, 'Soulborn 14', 'the Soulborn row counts every advance');
+  assertEq(r.ml, '7', 'meldshaper level (10 + 4) / 2');
+  r = run([['Soulborn', 10], ['Sapphire Hierarch', 5]]);
+  assertEq(r.ml, '7', '(10 + 5) / 2 rounds down');
+  // Necrocarnate: meldshaper LEVEL only, every level; the counts row does not move.
+  r = run([['Incarnate', 8], ['Necrocarnate', 3]]);
+  assertEq(r.row, 'Incarnate 8', 'Necrocarnate must not raise soulmelds / essentia / binds');
+  assertEq(r.ml, '11', 'but it raises meldshaper level by its class level');
+  // Epic: counts stop at the table's 20th row, meldshaper level does not.
+  r = run([['Totemist', 18], ['Totem Rager', 10]]);
+  assertEq(r.row, 'Totemist 20', 'the counts row caps at 20');
+  assertEq(r.ml, '26', 'meldshaper level keeps rising (18 + 8)');
+  // Witchborn Binder 4 has passed 1 and 3.
+  r = run([['Incarnate', 6], ['Witchborn Binder', 4]]);
+  assertEq(`${r.row} / ${r.ml}`, 'Incarnate 8 / 8', 'odd-level schedule');
+  // No base meldshaper: nothing to advance, no counts written, no level shown.
+  r = run([['Wizard', 5], ['Soulcaster', 3]]);
+  assertEq(r.row, '', 'no meldshaping class, no counts');
+  assertEq(r.ml, '—', 'and no meldshaper level');
+  assert(r.pool[1].meldshapingAdvancesTarget == null, 'and no target');
+  // Two base meldshapers: one auto-picked target (the first), distinct levels.
+  r = run([['Incarnate', 6], ['Totemist', 4], ['Soulcaster', 2]]);
+  assertEq(r.pool[2].meldshapingAdvancesTarget, 'Incarnate', 'the first base meldshaper');
+  assertEq(r.ml, 'Incarnate 8 / Totemist 4', 'each class keeps its own meldshaper level');
+});
+
+test('meldshaping pillar: a base class never advances; a level-only rule never counts', (db) => {
+  // Constructed rows: a spec mis-tagged onto a BASE class is dropped, as for
+  // every other pillar.
+  const A = loadMeldshaping([
+    { name: 'Totemist', entry_type: 'class',
+      meldshaping_advancement: JSON.stringify({ advancing_levels: [1, 2] }) },
+    { name: 'Level Only PrC', entry_type: 'prc',
+      meldshaper_level_rule: JSON.stringify({ mode: 'full_of_base', counts: 'class_levels' }) },
+    { name: 'Other Mode PrC', entry_type: 'prc',
+      meldshaper_level_rule: JSON.stringify({ mode: 'half_of_all_other', counts: 'class_levels' }) },
+  ], []);
+  assert(A.getMeldshapingAdvancementSpec('Totemist') == null,
+    'a base class carries no meldshaping advancement');
+  assert(A.getMeldshaperLevelRule('Level Only PrC') != null, 'the rule maps');
+  const pool = [];
+  const B = loadMeldshaping([
+    { name: 'Level Only PrC', entry_type: 'prc',
+      meldshaper_level_rule: JSON.stringify({ mode: 'full_of_base', counts: 'class_levels' }) },
+    { name: 'Other Mode PrC', entry_type: 'prc',
+      meldshaper_level_rule: JSON.stringify({ mode: 'half_of_all_other', counts: 'class_levels' }) },
+  ], pool, meldIndex(db));
+  meldPool(B, pool, [['Totemist', 4], ['Level Only PrC', 3], ['Other Mode PrC', 5]]);
+  assertEq(B.rowCalls.map(c => c[1]).join(','), '4', 'a level-only rule never raises the counts row');
+  assertEq(B.el.textContent, '7', 'full_of_base adds its 3 levels; an unread mode adds none');
+});
+
+// Necrocarnate's OWN increments (Ryan, 2026-12-08), read from its printed Special
+// column by the REAL matcher on the SHIPPED table (the seventh seat: two matchers
+// of one cell, test_db's and this one, must each be checked on the real data, or
+// they drift with both sides green). Printed: "Extra soulmeld" at 4 / 7 / 10 / 13,
+// "Extra chakra bind" at 4 / 8 / 12 (magic_of_incarnum_oef.txt L14057-14083,
+// L14109-14114); no essentia (L14023).
+test('meldshaping pillar: Necrocarnate adds its printed soulmelds and binds, nothing more', (db) => {
+  const rows = meldRows(db);
+  const index = meldIndex(db);
+  const inc8 = JSON.parse(index['Incarnate'].class_table)
+    .find(r => Number(r.level) === 8).columns;
+  assert(inc8 && inc8.soulmelds != null && inc8.chakra_binds != null && inc8.essentia != null,
+    'Incarnate row 8 prints soulmelds / essentia / chakra binds');
+  const run = (n) => {
+    const pool = [];
+    const A = loadMeldshaping(rows, pool, index);
+    meldPool(A, pool, [['Incarnate', 8], ['Necrocarnate', n]]);
+    return { rows: A.rowCalls.map(c => c[1]).join(','),
+             melds: A.els['#sm-max-soulmelds'].value,
+             ess: A.els['#sm-max-essentia'].value,
+             binds: A.els['#sm-max-binds'].value };
+  };
+  const want = { 3: [0, 0], 4: [1, 1], 7: [2, 1], 8: [2, 2], 12: [3, 3], 13: [4, 3] };
+  for (const [n, [m, b]] of Object.entries(want)) {
+    const r = run(Number(n));
+    assertEq(r.rows, '8', `Necrocarnate ${n}: the counts row stays Incarnate 8`);
+    assertEq(r.melds, String(Number(inc8.soulmelds) + m), `Necrocarnate ${n}: soulmelds +${m}`);
+    assertEq(r.binds, String(Number(inc8.chakra_binds) + b), `Necrocarnate ${n}: binds +${b}`);
+    assertEq(r.ess, String(inc8.essentia), `Necrocarnate ${n}: essentia unchanged`);
+  }
+  // The matcher itself, on the shipped table: once per PHRASE per row (row 4 prints
+  // both), and the tier rows ("Chakra bind(s) (...)" at 3 / 8 / 11 / 13) add nothing.
+  const A = loadMeldshaping(rows, [], index);
+  const at = (name, level) => {
+    const inc = A.meldshapingIncrementsOf({ className: name, classId: index[name].id, level });
+    return `${inc.soulmelds}/${inc.chakra_binds}`;
+  };
+  assertEq(at('Necrocarnate', 3), '0/0', 'row 3 is a tier row only');
+  assertEq(at('Necrocarnate', 4), '1/1', 'row 4 counts once for EACH phrase');
+  assertEq(at('Necrocarnate', 13), '4/3', 'all thirteen rows');
+  assertEq(at('Totem Rager', 10), '0/0', 'a full advancer prints neither phrase');
+});
+
+test('meldshaping pillar: wired at every site the mystery pillar is', () => {
+  const cp = readSource('class-picker.js');
+  const need = [
+    // remove-class reset, save stub, both load stubs, stamp keys, stamp, kept target,
+    // the gestalt merge, the refresh chain and the post-load reconcile.
+    [/e\.meldshapingAdvancesTarget = null;/, 'remove-class resets the target'],
+    [/meldshapingAdvancesLevels:\s+e\.meldshapingAdvancesLevels,/, 'the save stub'],
+    [/meldshapingAdvancesTarget:\s+stub\.meldshapingAdvancesTarget\s+\|\| undefined,[\s\S]*meldshapingAdvancesTarget:\s+stub\.meldshapingAdvancesTarget\s+\|\| undefined,/,
+      'both load stubs'],
+    [/'meldshapingAdvancesLevels', 'meldshapingAdvancingLevels', 'meldshapingAdvancesTarget'/,
+      'ADVANCEMENT_STAMP_KEYS'],
+    [/entry\.meldshapingAdvancesLevels = meldadv\.levels;/, 'stampAdvancement'],
+    [/meldshapingAdvancesTarget: prev\.meldshapingAdvancesTarget,/, 'the kept target'],
+    [/out\.meldshapingAdvancesTarget = other\.meldshapingAdvancesTarget;/, 'the gestalt merge'],
+    [/function refreshAllSpellTabs\(\)[\s\S]*?refreshMeldshapingAdvanceTarget\(e\)[\s\S]*?refreshAllMeldshaping\(\);/,
+      'refreshAllSpellTabs'],
+    [/function reconcileClassPillars\(\)[\s\S]*?refreshAllMeldshaping\(\);/, 'reconcileClassPillars'],
+  ];
+  for (const [re, what] of need) assert(re.test(cp), `meldshaping pillar not wired: ${what}`);
+  const eq = readSource('equipment.js');
+  assert(/id="sm-meldshaper-level"/.test(eq), 'the Equipment tab has no Meldshaper Level span');
 });
 
 // ---- tests: "one of" spell advancement (advancement.choice = 'one') ------

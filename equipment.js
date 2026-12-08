@@ -695,7 +695,11 @@ const Equipment = (function () {
     // Counters bar
     const countersDiv = document.createElement("div");
     countersDiv.className = "soulmeld-counters";
+    // Meldshaper Level is DERIVED by class-picker (refreshAllMeldshaping: base
+    // meldshaper levels + advancing PrC levels; one-half for a soulborn), so it
+    // is a read-only span and is not saved.
     countersDiv.innerHTML = `
+      <div class="field field-sm"><label>Meldshaper Level</label><span id="sm-meldshaper-level" class="calc-field" title="No meldshaping class (incarnate, soulborn or totemist).">—</span></div>
       <div class="field field-sm"><label>Max Soulmelds</label><input type="number" id="sm-max-soulmelds" min="0" value="0"></div>
       <div class="field field-sm"><label>Max Essentia</label><input type="number" id="sm-max-essentia" min="0" value="0"></div>
       <div class="field field-sm"><label>Max Binds</label><input type="number" id="sm-max-binds" min="0" value="0"></div>

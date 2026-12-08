@@ -590,6 +590,30 @@
     'Totemist', 'Incarnate', 'Soulborn',
   ]);
 
+  // Meldshaping-advancement metadata (Magic of Incarnum pillar, 2026-12-08).
+  // Parallels the invocation / mystery pillars, and is the fallback for an
+  // older DB blob; the DB's `meldshaping_advancement` is primary (derived from
+  // each table's "+1 level of existing meldshaping class" cells). The levels
+  // advance the base meldshaper (INCARNUM_CLASSES above, "the three
+  // meldshaping classes", magic_of_incarnum_oef.txt L1777-1782) "as if you had
+  // gained a level in the meldshaping class": meldshaper level, soulmelds,
+  // chakra binds and essentia pool.
+  //
+  // Not here: Necrocarnate. It raises meldshaper LEVEL only
+  // (magic_of_incarnum_oef.txt L14045-14051), which the DB ships as
+  // `meldshaper_level_rule`; meldshaperLevelOf reads that, and the soulmeld /
+  // essentia / bind counts never do.
+  // Query to re-check: SELECT name FROM entry
+  //    WHERE json_extract(data,'$.meldshaping_advancement') IS NOT NULL;
+  const _FALLBACK_MELDSHAPING_ADVANCERS = {
+    'Ironsoul Forgemaster': { advancingLevels: [2, 3, 4, 5, 6, 7, 8, 9, 10] },
+    'Sapphire Hierarch':    { advancingLevels: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+    'Soulcaster':           { advancingLevels: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+    'Totem Rager':          { advancingLevels: [2, 3, 4, 5, 7, 8, 9, 10] },
+    'Witchborn Binder':     { advancingLevels: [1, 3, 5, 7, 9, 10] },
+    'Soul Manifester':      { advancingLevels: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+  };
+
   const _FALLBACK_MANEUVER_ADVANCERS = {
     'Ruby Knight Vindicator': {
       advancingLevels: [2, 4, 6, 8, 10],
@@ -665,7 +689,9 @@
       "json_extract(data, '$.advancement')                        AS advancement, " +
       "json_extract(data, '$.maneuver_advancement')               AS maneuver_advancement, " +
       "json_extract(data, '$.invocation_advancement')             AS invocation_advancement, " +
-      "json_extract(data, '$.mystery_advancement')                AS mystery_advancement " +
+      "json_extract(data, '$.mystery_advancement')                AS mystery_advancement, " +
+      "json_extract(data, '$.meldshaping_advancement')            AS meldshaping_advancement, " +
+      "json_extract(data, '$.meldshaper_level_rule')              AS meldshaper_level_rule " +
       "FROM entry WHERE type IN ('class','prc')"
     );
     // Base classes advance no one BY DEFAULT (the advancement pillars are a
@@ -739,6 +765,19 @@
           mystadv = { advancingLevels: mystadv.advancing_levels || [] };
         }
       }
+      let meldadv = null;
+      if (r.meldshaping_advancement) {
+        try { meldadv = JSON.parse(r.meldshaping_advancement); } catch (e) { meldadv = null; }
+        if (meldadv) {
+          meldadv = { advancingLevels: meldadv.advancing_levels || [] };
+        }
+      }
+      // A meldshaper-LEVEL-only rule (Necrocarnate), in caster_level_rule's
+      // shape ({mode, counts, scope, text}). Read only by meldshaperLevelOf.
+      let mlRule = null;
+      if (r.meldshaper_level_rule) {
+        try { mlRule = JSON.parse(r.meldshaper_level_rule); } catch (e) { mlRule = null; }
+      }
       // Base-class guard. The four advancement pillars (spell / maneuver /
       // invocation / mystery) each describe a PRESTIGE class advancing some
       // base class's progression — they are PrC-only by definition; a base
@@ -749,7 +788,7 @@
       // BASE classes, which made the picker warn "no arcane class to
       // advance" the moment one was selected.)
       if (r.entry_type === 'class') {
-        madv = iadv = mystadv = null;   // base classes never advance these
+        madv = iadv = mystadv = meldadv = mlRule = null;   // base classes never advance these
         if (!BASE_CLASS_SPELL_ADVANCERS.has(r.name)) adv = null;  // ...nor spells, except the allowlist
       }
       _dbMetaCache.set(r.name, {
@@ -759,6 +798,8 @@
         maneuverAdvancement: madv,
         invocationAdvancement: iadv,
         mysteryAdvancement: mystadv,
+        meldshapingAdvancement: meldadv,
+        meldshaperLevelRule: mlRule,
         // Cross-class caster-level formula (six PrCs). Parsed here so the
         // panel reads a rule instead of the picker carrying its own table.
         casterLevelRule: (() => {
@@ -819,6 +860,19 @@
     const m = _dbMetaCache.get(className);
     if (m && m.mysteryAdvancement) return m.mysteryAdvancement;
     return _FALLBACK_MYSTERY_ADVANCERS[className] ?? null;
+  }
+  function getMeldshapingAdvancementSpec(className) {
+    loadDbMetadata();
+    const m = _dbMetaCache.get(className);
+    if (m && m.meldshapingAdvancement) return m.meldshapingAdvancement;
+    return _FALLBACK_MELDSHAPING_ADVANCERS[className] ?? null;
+  }
+  // No fallback map, like getCasterLevelRule: an older blob without the rule
+  // under-counts Necrocarnate's meldshaper level, which is the safe direction.
+  function getMeldshaperLevelRule(className) {
+    loadDbMetadata();
+    const m = _dbMetaCache.get(className);
+    return (m && m.meldshaperLevelRule) || null;
   }
   // True for classes whose "spells" never allow saving throws
   // (Artificer infusions are the canonical case). Consumers should
@@ -2856,6 +2910,11 @@
           e.mysteryAdvancesTarget.toLowerCase() === removedKey) {
         e.mysteryAdvancesTarget = null;
       }
+      // Meldshaping pillar — same pattern.
+      if (e.meldshapingAdvancesTarget &&
+          e.meldshapingAdvancesTarget.toLowerCase() === removedKey) {
+        e.meldshapingAdvancesTarget = null;
+      }
     }
 
     // Name-keyed teardown — skipped when the other side still grants this
@@ -3439,6 +3498,9 @@
       mysteryAdvancesLevels:  e.mysteryAdvancesLevels,
       mysteryAdvancesTarget:  e.mysteryAdvancesTarget,
       mysteryAdvancingLevels: e.mysteryAdvancingLevels,
+      meldshapingAdvancesLevels:  e.meldshapingAdvancesLevels,
+      meldshapingAdvancesTarget:  e.meldshapingAdvancesTarget,
+      meldshapingAdvancingLevels: e.meldshapingAdvancingLevels,
       monsterExt: e.monsterExt,
       castsAsChoice: e.castsAsChoice,
       monsterRacial: e.monsterRacial,
@@ -3548,6 +3610,9 @@
         mysteryAdvancesLevels:  stub.mysteryAdvancesLevels  || undefined,
         mysteryAdvancesTarget:  stub.mysteryAdvancesTarget  || undefined,
         mysteryAdvancingLevels: stub.mysteryAdvancingLevels || undefined,
+        meldshapingAdvancesLevels:  stub.meldshapingAdvancesLevels  || undefined,
+        meldshapingAdvancesTarget:  stub.meldshapingAdvancesTarget  || undefined,
+        meldshapingAdvancingLevels: stub.meldshapingAdvancingLevels || undefined,
         monsterExt: stub.monsterExt || undefined,
         monsterRacial: stub.monsterRacial || undefined,
       };
@@ -3582,6 +3647,9 @@
       mysteryAdvancesLevels:  stub.mysteryAdvancesLevels  || undefined,
       mysteryAdvancesTarget:  stub.mysteryAdvancesTarget  || undefined,
       mysteryAdvancingLevels: stub.mysteryAdvancingLevels || undefined,
+      meldshapingAdvancesLevels:  stub.meldshapingAdvancesLevels  || undefined,
+      meldshapingAdvancesTarget:  stub.meldshapingAdvancesTarget  || undefined,
+      meldshapingAdvancingLevels: stub.meldshapingAdvancingLevels || undefined,
       monsterExt: stub.monsterExt || undefined,
       monsterRacial: stub.monsterRacial || undefined,
     };
@@ -5210,6 +5278,7 @@
     for (const e of classPool()) refreshAdvanceTargets(e);
     for (const e of classPool()) refreshInvocationAdvanceTarget(e);
     for (const e of classPool()) refreshMysteryAdvanceTarget(e);
+    for (const e of classPool()) refreshMeldshapingAdvanceTarget(e);
     // After targets settle, resolve auto-lower slots (UM L1/4/7) using
     // the current state. This must come AFTER refreshAdvanceTargets
     // because slot targets are recomputed there for per-level entries.
@@ -5227,10 +5296,11 @@
     }
     // Refresh each applied ToB base class's maneuver panel IL.
     refreshAllManeuverTabs();
-    // Same for the invocation + mystery + psionic pillars.
+    // Same for the invocation + mystery + psionic + meldshaping pillars.
     refreshAllInvocationTabs();
     refreshAllMysteryTabs();
     refreshAllPsionicTabs();
+    refreshAllMeldshaping();
 
     // Re-fire class-spell-additions (Sand Shaper's Desert Insight, etc.)
     // for every applied class that has a CATALOG entry. Needed for the
@@ -5644,6 +5714,135 @@
     entry.mysteryAdvancesTarget = tgt || null;
   }
 
+  // ============================================================
+  // Meldshaping pillar (Magic of Incarnum, 2026-12-08)
+  //
+  // Parallel to the mystery / invocation pillars. A full advancer (DB
+  // `meldshaping_advancement`: Ironsoul Forgemaster, Sapphire Hierarch,
+  // Soulcaster, Totem Rager, Witchborn Binder, Soul Manifester) adds each passed
+  // advancing level to a base meldshaper "as if you had gained a level in the
+  // meldshaping class": its meldshaper level AND its soulmelds, chakra binds and
+  // essentia (e.g. magic_of_incarnum_oef.txt L16422-16433, Totem Rager).
+  // Necrocarnate (DB `meldshaper_level_rule`) adds to meldshaper LEVEL only
+  // (magic_of_incarnum_oef.txt L14045-14051), so it is read by meldshaperLevelOf
+  // and never by the counts.
+  //
+  // ONE TARGET, auto-picked: the first base meldshaper in the pool, kept on
+  // re-apply. The book lets a character with two meldshaping classes "decide to
+  // which class to add each level" (magic_of_incarnum_oef.txt L13425-13429);
+  // that per-level split is NOT modelled, as it is not for the mystery and
+  // invocation pillars. (The soulmeld counters are one set of fields anyway.)
+  // ============================================================
+
+  function detectMeldshapingAdvancement(className, classId, level) {
+    const spec = getMeldshapingAdvancementSpec(className);
+    if (!spec || !Array.isArray(spec.advancingLevels)) return null;
+    const passed = spec.advancingLevels.filter(lv => lv <= level);
+    if (!passed.length) return null;
+    return {
+      levels: passed.length,
+      advancingLevels: passed.slice(),
+    };
+  }
+
+  function pickMeldshapingAdvanceTarget(advancerEntry) {
+    for (const e of classPool()) {   // union — both sides
+      if (e === advancerEntry) continue;
+      if (INCARNUM_CLASSES.has(e.className)) return e.className;
+    }
+    return null;
+  }
+
+  // Levels an entry adds to meldshaper LEVEL alone, under its DB rule. The one
+  // rule that exists is full_of_base / class_levels ("Each time you gain a level
+  // of necrocarnate"), so every class level counts. Any other mode is left out
+  // rather than guessed at.
+  function meldshaperLevelOnlyLevels(entry) {
+    const rule = getMeldshaperLevelRule(entry.className);
+    if (!rule || rule.mode !== 'full_of_base' || rule.counts !== 'class_levels') return 0;
+    return Number(entry.level) || 0;
+  }
+
+  // The class level a base meldshaper counts as for its soulmelds, essentia and
+  // chakra binds: its own levels plus the passed levels of the full advancers
+  // that target it. The caller caps it at the table's 20: an epic meldshaper
+  // "does not gain any additional soulmelds, essentia, or chakra binds after
+  // 20th level" (magic_of_incarnum_oef.txt L22869-22905).
+  function effectiveMeldshapingClassLevel(target) {
+    let bonus = 0;
+    for (const e of classPool()) {   // union — both sides
+      if (e === target) continue;
+      if (!e.meldshapingAdvancesLevels) continue;
+      const tgt = e.meldshapingAdvancesTarget;
+      if (tgt && tgt.toLowerCase() === target.className.toLowerCase()) {
+        bonus += e.meldshapingAdvancesLevels;
+      }
+    }
+    return (Number(target.level) || 0) + bonus;
+  }
+
+  // A base meldshaper's meldshaper level, with the parts it came from. Its own
+  // levels, plus every advance targeting it (full and level-only); a soulborn's is
+  // one-half (magic_of_incarnum_oef.txt L2518-2519, L5116-5117), rounded down
+  // (players_handbook_premium_edition.txt L44490-44491). NOT capped at 20: "His
+  // meldshaper level continues to increase" (magic_of_incarnum_oef.txt
+  // L22869-22905). Distinct per class, "in much the same way as a cleric/wizard has
+  // discrete spellcasting levels" (magic_of_incarnum_oef.txt L5118-5122).
+  function meldshaperLevelOf(target) {
+    let levels = Number(target.level) || 0;
+    const parts = [`${target.className} ${levels}`];
+    for (const e of classPool()) {   // union — both sides
+      if (e === target) continue;
+      const tgt = e.meldshapingAdvancesTarget;
+      if (!tgt || tgt.toLowerCase() !== target.className.toLowerCase()) continue;
+      const add = (e.meldshapingAdvancesLevels || 0) + meldshaperLevelOnlyLevels(e);
+      if (!add) continue;
+      levels += add;
+      parts.push(`${e.className} +${add}`);
+    }
+    const half = target.className === 'Soulborn';
+    return { className: target.className, levels, half, parts,
+             level: half ? Math.floor(levels / 2) : levels };
+  }
+
+  // Necrocarnate's OWN soulmeld and chakra-bind increments (Ryan, 2026-12-08:
+  // "we'll want to make sure we have handling for the extra soulmelds and binds it
+  // *does* give"). Its table prints them in the Special column, "Extra soulmeld" at
+  // 4th / 7th / 10th / 13th and "Extra chakra bind" at 4th / 8th / 12th
+  // (magic_of_incarnum_oef.txt L14057-14083; the features at L14109-14114). They are
+  // read from there, the way eldritch blast reads its dice, so a re-walk is picked
+  // up with no code change. "extra" is REQUIRED: rows 3 / 8 / 11 / 13 also print
+  // "Chakra bind(s) (...)", which opens a chakra TIER and adds no bind. Each phrase
+  // counts once per row. test_db.TestMeldshapingAdvancement guards the same cells
+  // from the DB side, and fails on any other class whose table prints either phrase.
+  const EXTRA_SOULMELD_RE = /\bextra soulmelds?\b/i;
+  const EXTRA_CHAKRA_BIND_RE = /\bextra chakra binds?\b/i;
+  function meldshapingIncrementsOf(entry) {
+    const out = { soulmelds: 0, chakra_binds: 0 };
+    if (!entry || !entry.classId) return out;
+    for (const r of levelsUpTo(entry.classId, entry.level)) {
+      const sp = String(r.special || '');
+      if (EXTRA_SOULMELD_RE.test(sp)) out.soulmelds++;
+      if (EXTRA_CHAKRA_BIND_RE.test(sp)) out.chakra_binds++;
+    }
+    return out;
+  }
+
+  function refreshMeldshapingAdvanceTarget(entry) {
+    // An entry needs a target for ANY of the three things it can give a base
+    // meldshaper: full advances, level-only levels, or its own printed increments.
+    // The increments are checked on their own so they never hinge on the rule.
+    const inc = (entry.meldshapingAdvancesLevels || meldshaperLevelOnlyLevels(entry))
+      ? null : meldshapingIncrementsOf(entry);
+    if (inc && !inc.soulmelds && !inc.chakra_binds) return;
+    const stillExists = (name) =>
+      classPool().some(e => e.className.toLowerCase() === name.toLowerCase());
+    if (entry.meldshapingAdvancesTarget &&
+        stillExists(entry.meldshapingAdvancesTarget)) return;
+    const tgt = pickMeldshapingAdvanceTarget(entry);
+    entry.meldshapingAdvancesTarget = tgt || null;
+  }
+
   function refreshAllManeuverTabs() {
     for (const target of classPool()) {   // union — martial adepts on both sides
       if (!MARTIAL_ADEPT_CLASSES.has(target.className)) continue;
@@ -5776,6 +5975,50 @@
     }
   }
 
+  // Meldshaping pillar. Each base meldshaper's soulmeld / essentia / chakra-bind
+  // counts come from its class-table row at its EFFECTIVE class level (capped at
+  // 20), and the Equipment tab's read-only Meldshaper Level shows each one's
+  // meldshaper level. populateIncarnumCounts keeps its rule: it fills a counter
+  // only while it is empty, "0", or still auto-filled, so a typed value stands.
+  function refreshAllMeldshaping() {
+    const shown = [];
+    for (const target of classPool()) {   // union — both gestalt sides
+      if (!INCARNUM_CLASSES.has(target.className) || !target.classId) continue;
+      const eff = Math.min(20, effectiveMeldshapingClassLevel(target));
+      // Increments a PrC grants of its own (Necrocarnate), ADDED to the counts row:
+      // they raise soulmelds / binds, never the row's level and never essentia.
+      const extra = { soulmelds: 0, chakra_binds: 0 };
+      for (const e of classPool()) {   // union — both sides
+        if (e === target) continue;
+        const tgt = e.meldshapingAdvancesTarget;
+        if (!tgt || tgt.toLowerCase() !== target.className.toLowerCase()) continue;
+        const inc = meldshapingIncrementsOf(e);
+        extra.soulmelds += inc.soulmelds;
+        extra.chakra_binds += inc.chakra_binds;
+      }
+      if (eff >= 1) populateIncarnumCounts(target.className, eff, target.classId, extra);
+      shown.push(meldshaperLevelOf(target));
+    }
+    renderMeldshaperLevel(shown);
+  }
+
+  function renderMeldshaperLevel(list) {
+    if (typeof document === 'undefined') return;
+    const el = document.querySelector('#sm-meldshaper-level');
+    if (!el) return;
+    if (!list.length) {
+      el.textContent = '—';
+      el.title = 'No meldshaping class (incarnate, soulborn or totemist).';
+      return;
+    }
+    el.textContent = list.length === 1
+      ? String(list[0].level)
+      : list.map(m => `${m.className} ${m.level}`).join(' / ');
+    el.title = list.map(m => m.half
+      ? `${m.className}: (${m.parts.join(' ')}) / 2 = ${m.level}`
+      : `${m.className}: ${m.parts.join(' ')} = ${m.level}`).join('\n');
+  }
+
   // Post-load reconcile for the class-derived COUNT panels (invocations,
   // maneuvers, mysteries, psionics). On load the class hook re-applies classes
   // BEFORE Spells.loadData creates their panels, so the per-level counts were
@@ -5791,6 +6034,10 @@
     refreshAllInvocationTabs();
     refreshAllMysteryTabs();
     refreshAllPsionicTabs();
+    // The meldshaper level is a derived display (not saved), so a load has to
+    // compute it; the counts keep populateIncarnumCounts' typed-value rule.
+    for (const e of classPool()) refreshMeldshapingAdvanceTarget(e);
+    refreshAllMeldshaping();
     // The cross-class caster levels have the same never-ran-on-load bug this
     // function exists to fix (verified 2026-09-01: poison all three of Uta's
     // CL inputs to 1, run a full recalc, they stay at 1 — because the only
@@ -6507,6 +6754,7 @@
     'allowsMultiAdvance', 'advancementSlots', 'advancesTargets',
     'invocationAdvancesLevels', 'invocationAdvancingLevels', 'invocationAdvancesTarget',
     'mysteryAdvancesLevels', 'mysteryAdvancingLevels', 'mysteryAdvancesTarget',
+    'meldshapingAdvancesLevels', 'meldshapingAdvancingLevels', 'meldshapingAdvancesTarget',
   ];
   function stampAdvancement(entry, level, prev) {
     // Read the choices first: `prev` may be `entry` itself, cleared just below.
@@ -6517,6 +6765,7 @@
       advancementSlots: prev.advancementSlots,
       invocationAdvancesTarget: prev.invocationAdvancesTarget,
       mysteryAdvancesTarget: prev.mysteryAdvancesTarget,
+      meldshapingAdvancesTarget: prev.meldshapingAdvancesTarget,
     } : null;
     for (const k of ADVANCEMENT_STAMP_KEYS) delete entry[k];
     // Detect "+1 caster level of existing X spellcasting class" PrCs.
@@ -6562,6 +6811,15 @@
     if (mystadv) {
       entry.mysteryAdvancesLevels = mystadv.levels;
       entry.mysteryAdvancingLevels = mystadv.advancingLevels;
+    }
+    // Detect meldshaping-advancement (parallel pillar — the Magic of Incarnum
+    // PrCs and Soul Manifester). Soulcaster populates BOTH spell (arcane) and
+    // meldshaping. Necrocarnate's level-only rule needs no stamp: every one of
+    // its class levels counts (meldshaperLevelOnlyLevels).
+    const meldadv = detectMeldshapingAdvancement(entry.className, entry.classId, level);
+    if (meldadv) {
+      entry.meldshapingAdvancesLevels = meldadv.levels;
+      entry.meldshapingAdvancingLevels = meldadv.advancingLevels;
     }
     if (kept) {
       // Preserve user-pinned target overrides on re-apply (advancesTargets
@@ -6619,6 +6877,9 @@
       if (kept.mysteryAdvancesTarget) {
         entry.mysteryAdvancesTarget = kept.mysteryAdvancesTarget;
       }
+      if (kept.meldshapingAdvancesTarget) {
+        entry.meldshapingAdvancesTarget = kept.meldshapingAdvancesTarget;
+      }
     }
     // Seed advancementSlots for new perLevelChoice entries (or freshly
     // re-added slots after a level bump). Defaults each slot to the
@@ -6646,6 +6907,7 @@
         ? base.advancementSlots.slice() : null,
       invocationAdvancesTarget: base && base.invocationAdvancesTarget,
       mysteryAdvancesTarget: base && base.mysteryAdvancesTarget,
+      meldshapingAdvancesTarget: base && base.meldshapingAdvancesTarget,
     };
     for (const [other, os] of spans) {
       if (other === raw || os.primary !== raw) continue;
@@ -6672,6 +6934,9 @@
       }
       if (!out.mysteryAdvancesTarget && other.mysteryAdvancesTarget) {
         out.mysteryAdvancesTarget = other.mysteryAdvancesTarget;
+      }
+      if (!out.meldshapingAdvancesTarget && other.meldshapingAdvancesTarget) {
+        out.meldshapingAdvancesTarget = other.meldshapingAdvancesTarget;
       }
     }
     return out;
@@ -6932,6 +7197,13 @@
       advParts.push(`${asClass.mysteryAdvancesTarget} mysteries`);
     } else if (asClass.mysteryAdvancesLevels) {
       advParts.push(`mysteries — no mystery base found`);
+    }
+    if (asClass.meldshapingAdvancesTarget) {
+      advParts.push(asClass.meldshapingAdvancesLevels
+        ? `${asClass.meldshapingAdvancesTarget} meldshaping`
+        : `${asClass.meldshapingAdvancesTarget} meldshaper level`);
+    } else if (asClass.meldshapingAdvancesLevels || meldshaperLevelOnlyLevels(asClass)) {
+      advParts.push(`meldshaping — no meldshaper base found`);
     }
     const advNote = advParts.length ? ` (advances ${advParts.join(', ')})` : '';
     const summarySpans = currentSpans();
@@ -8057,7 +8329,10 @@
   // strips them via the global data-from-class sweep
   // (removeAutoFilledClassFeatureFields). A user-typed non-zero value
   // clears the marker (isTrusted listener) and is preserved.
-  function populateIncarnumCounts(className, level, classId) {
+  // `extra` (optional, the meldshaping pillar): {soulmelds, chakra_binds} a PrC
+  // grants of its own (Necrocarnate), added to the row's printed values. Essentia
+  // takes none. With no extra the row is written exactly as before.
+  function populateIncarnumCounts(className, level, classId, extra) {
     const row = classTableRowAt(classId, level);
     const cols = row && row.columns;
     if (!cols) return;
@@ -8077,9 +8352,13 @@
       }
       el.dispatchEvent(new Event('input', { bubbles: true }));
     };
-    if (cols.soulmelds    != null) set('#sm-max-soulmelds', cols.soulmelds);
+    const addMelds = (extra && extra.soulmelds) || 0;
+    const addBinds = (extra && extra.chakra_binds) || 0;
+    if (cols.soulmelds    != null) set('#sm-max-soulmelds',
+      addMelds ? Number(cols.soulmelds) + addMelds : cols.soulmelds);
     if (cols.essentia     != null) set('#sm-max-essentia',  cols.essentia);
-    if (cols.chakra_binds != null) set('#sm-max-binds',     cols.chakra_binds);
+    if (cols.chakra_binds != null) set('#sm-max-binds',
+      addBinds ? Number(cols.chakra_binds) + addBinds : cols.chakra_binds);
   }
 
   // Variant classes (variant_of) inherit their PARENT's class features —
