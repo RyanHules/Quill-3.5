@@ -245,6 +245,28 @@ test('spell-picker: distinct class names (init)', (db) => {
   assert(classes.has('Spellthief'));
 });
 
+// normalizeClass reads CLASS_ALIASES with a lower-cased class name. On a plain {} the
+// Mind's Eye PrC "Constructor" read Object.prototype.constructor and came back as the
+// Object function (DB 2026-12-08). Every class / prc name the DB ships must come back a
+// string; an alias still resolves, and a name with none is title-cased as before.
+test('spell-picker: normalizeClass returns a string for every class name, "Constructor" included', (db) => {
+  const src = readSource('spell-picker.js');
+  const a = src.indexOf('const CLASS_ALIASES = ');
+  const b = src.indexOf('\n  // canonical class name', a);
+  assert(a >= 0 && b > a, 'CLASS_ALIASES declaration not found');
+  const fn = (name, params) => `function ${name}(${params}) {${extractFunctionBody(src, name)}}\n`;
+  const normalizeClass = new Function(
+    src.slice(a, b) + '\n' + fn('squashKey', 's') + fn('normalizeClass', 'rawName') +
+    'return normalizeClass;')();
+  assertEq(normalizeClass('Constructor'), 'Constructor', 'Constructor');
+  assertEq(normalizeClass('wiz'), 'Wizard', 'an alias');
+  assertEq(normalizeClass('psychic theurge'), 'Psychic Theurge', 'a name with no alias');
+  const rows = execAll(db, "SELECT DISTINCT name FROM entry WHERE type IN ('class', 'prc')");
+  assertGE(rows.length, 600, 'class and prc names');
+  const bad = rows.map(r => r.name).filter(n => typeof normalizeClass(n) !== 'string');
+  assert(!bad.length, `normalizeClass gave a non-string for ${bad.length}: ${bad.slice(0, 6).join(', ')}`);
+});
+
 test('spell-picker: spell list join via entry table', (db) => {
   const rows = execAll(db,
     "SELECT DISTINCT e.id AS spell_id, e.name, e.school, e.version "
@@ -8255,6 +8277,8 @@ test('printed cells: a class prints off its label only where the book really doe
     'Swordsage 13 bab': 1, 'Swordsage 17 bab': 1,                          // tome_of_battle L1559, L1563
     'Swift Scion 2 fort': 1,                                               // unearthed_arcana L18874
     'Scourge of Chaos 2 ref': 1,                                           // bestiary_of_krynn_revised L13300 (PDF p.127, Ref column)
+    'Constructor 8 fort': 1, 'Constructor 8 ref': 1,                       // constructor_prestige_class_fitz L211-215 (Mind's Eye: Constructor)
+    'Body Leech 5 bab': 1,                                                 // the_body_leech_prestige_class L137 (Mind's Eye: The Body Leech)
     // champions_of_ruin L4580-4589 (Table 3-2, read on the page 2026-12-01): Fort and Ref
     // print one above good at every odd level, Will one above poor at 2nd
     'Justice of Weald and Woe 1 fort': 1, 'Justice of Weald and Woe 3 fort': 1,
@@ -11663,21 +11687,31 @@ test('lookup: every deity with titles shows them', (db) => {
 });
 
 // Mantles (Complete Psionic ch. 4) had no renderer: the lookup showed all 30 as a header and a
-// tag. Every mantle must show its granted ability, its divine mind aura and its classes in full,
-// each power as a pill that opens a POWER, and each deity as a pill.
+// tag. Every mantle must show its granted ability, each power as a pill that opens a POWER, and
+// each deity as a pill; its divine mind aura and its classes in full (required on every Complete
+// Psionic mantle, checked when present on another book's).
 test('lookup: every mantle renders its granted ability, aura, classes, powers and deities', (db) => {
   const L = loadLookupReqRenderer(db);
   const rows = execAll(db, "SELECT id, name, source, data FROM entry WHERE type = 'mantle'");
   assertGE(rows.length, 30, 'Complete Psionic prints 30 mantles');
   const bad = [];
-  let powers = 0, deities = 0;
+  let powers = 0, deities = 0, strict = 0;
   for (const r of rows) {
     const d = lookupDetailRow(r);
     const html = L.renderDetailHtml(d, 'mantle');
     const who = `${r.name} (${r.source})`;
+    // Complete Psionic prints an aura, classes and deities for all 30 of its mantles, so each is
+    // required there. Another book's mantle prints only what it prints (Mind's Eye's four
+    // elemental mantles print none of the three; DB 2026-12-08), so each is checked when present.
+    const cpsi = r.source === 'Complete Psionic';
+    if (cpsi) strict++;
+    const classes = Array.isArray(d.classes) && d.classes.length ? d.classes : null;
     if (!html.includes(`<b>Granted ability:</b> ${lookupEsc(d.granted_power)}`)) bad.push(`${who}: granted ability`);
-    if (!html.includes(`<b>Divine mind aura:</b> ${lookupEsc(d.divine_mind_aura)}`)) bad.push(`${who}: aura`);
-    if (!html.includes(`<b>Classes:</b> ${lookupEsc(d.classes.join(', '))}`)) bad.push(`${who}: classes`);
+    if ((cpsi || d.divine_mind_aura) &&
+        !(d.divine_mind_aura && html.includes(`<b>Divine mind aura:</b> ${lookupEsc(d.divine_mind_aura)}`))) bad.push(`${who}: aura`);
+    if ((cpsi || classes) &&
+        !(classes && html.includes(`<b>Classes:</b> ${lookupEsc(classes.join(', '))}`))) bad.push(`${who}: classes`);
+    if (cpsi && !(Array.isArray(d.deities) && d.deities.length)) bad.push(`${who}: no deities`);
     for (const p of d.powers) {
       powers++;
       if (!html.includes(`<b>${p.level}:</b>`)) bad.push(`${who}: no level ${p.level} group`);
@@ -11686,14 +11720,79 @@ test('lookup: every mantle renders its granted ability, aura, classes, powers an
       const hit = m && execOne(db, 'SELECT type FROM entry WHERE id = ?', [Number(m[1])]);
       if (!hit || hit.type !== 'power') bad.push(`${who}: power ${p.name} opens ${hit ? hit.type : 'nothing'}`);
     }
-    for (const n of d.deities) {
+    for (const n of (Array.isArray(d.deities) ? d.deities : [])) {
       deities++;
       if (!html.includes(`data-see-also-name="${lookupEsc(n)}"`)) bad.push(`${who}: deity ${n}`);
     }
   }
+  assertGE(strict, 30, 'Complete Psionic mantles checked strictly');
   assertGE(powers, 229, 'mantle powers checked');
   assertGE(deities, 291, 'mantle deities checked');
   assert(!bad.length, `${bad.length} mantle defects: ${bad.slice(0, 6).join('; ')}`);
+});
+
+// Mind's Eye: Expanded Classes, Part Four prints thirteen of its elemental mantles' powers with the
+// element inside the name, because "some powers are modified or limited to a single elemental
+// aspect or energy" (EC4 L78-79). The pill keeps the printed name and opens the base power, through
+// a retry only renderMantleExtra uses (lookup.js resolveMantlePower; DB 2026-12-08, the walk seat's
+// ruling). Pinned name by name. Complete Psionic's rows must never need the retry, and a stripped
+// name that is not a power must open nothing.
+test('lookup: a mantle power printed with its element opens the base power, and only then', (db) => {
+  const L = loadLookupReqRenderer(db);
+  const EC4 = "Mind's Eye: Expanded Classes, Part Four";
+  const BASE = {
+    'Telekinetic (Air) Thrust': 'Telekinetic Thrust',
+    'Telekinetic (Air) Buffer': 'Telekinetic Buffer',
+    'Major (Earth) Creation, Psionic': 'Major Creation, Psionic',
+    'Energy (Fire) Emanation': 'Energy Emanation',
+    'Energy (Fire) Burst': 'Energy Burst',
+    'Energy (Fire) Wall': 'Energy Wall',
+    'Energy (Fire) Current': 'Energy Current',
+    'Energy (Fire) Barrage': 'Energy Barrage',
+    'Energy (Fire) Wave': 'Energy Wave',
+    'Control Object (Water)': 'Control Object',
+    'Energy (Ice) Lance': 'Energy Lance',
+    'Energy (Ice) Flash': 'Energy Flash',
+    'Energy (Ice) Current': 'Energy Current',
+  };
+  const rows = execAll(db, "SELECT id, name, source, data FROM entry WHERE type = 'mantle'");
+  const bad = [], retried = [];
+  let cpsi = 0, ec4 = 0;
+  for (const r of rows) {
+    const d = lookupDetailRow(r);
+    const ctx = { id: d.id, source: d.source, preferTypes: ['power'] };
+    for (const p of (Array.isArray(d.powers) ? d.powers : [])) {
+      if (r.source === 'Complete Psionic') cpsi++;
+      if (r.source === EC4) ec4++;
+      const exact = L.resolveSeeAlsoEntry(p.name, ctx);
+      const hit = L.resolveMantlePower(p.name, ctx);
+      if (exact) {
+        if (!hit || hit.id !== exact.id) bad.push(`${r.name}: ${p.name} resolves differently through the retry`);
+        continue;
+      }
+      if (r.source === 'Complete Psionic') bad.push(`${r.name} (Complete Psionic): ${p.name} needs the retry`);
+      retried.push(p.name);
+      const want = BASE[p.name];
+      if (r.source !== EC4 || !want) bad.push(`${r.name} (${r.source}): ${p.name} went through the retry, unpinned`);
+      else if (!hit || hit.type !== 'power' || hit.name !== want) {
+        bad.push(`${p.name} opens ${hit ? `${hit.type} "${hit.name}"` : 'nothing'}, not power "${want}"`);
+      }
+    }
+  }
+  assertGE(cpsi, 229, "Complete Psionic's mantle powers checked");
+  assertEq(ec4, 32, "EC4's elemental mantle powers checked");
+  assertEq(retried.length, 13, 'mantle powers resolved through the retry');
+  assertEq(JSON.stringify(retried.slice().sort()), JSON.stringify(Object.keys(BASE).sort()),
+    'the retried names are the pinned thirteen');
+  // A stripped name that matches nothing, or matches an entry that is not a power, opens nothing.
+  const ctx = { id: null, source: EC4, preferTypes: ['power'] };
+  const fire = L.resolveSeeAlsoEntry('Fire', ctx);
+  assert(fire && fire.type !== 'power', '"Fire" resolves, and to something that is not a power');
+  for (const n of ['Nonexistent (Fire) Power', 'Fire (Elemental)']) {
+    const hit = L.resolveMantlePower(n, ctx);
+    if (hit) bad.push(`${n} opens ${hit.type} "${hit.name}"`);
+  }
+  assert(!bad.length, `${bad.length} bad: ${bad.slice(0, 6).join('; ')}`);
 });
 
 // Six mantles carry deities Secrets of Sarlona grants, appended to Complete Psionic's list by the
@@ -11722,7 +11821,8 @@ test('lookup: a mantle\'s cross-book deities carry the book that grants them, an
       bad.push(`${who}: marked ${JSON.stringify(marked)}, granted ${JSON.stringify(want)}`);
     }
     const nested = L.renderMantleExtra(d, { nested: true });
-    for (const n of d.deities) {
+    // a mantle that prints no deities (Mind's Eye's elemental four) carries none
+    for (const n of (Array.isArray(d.deities) ? d.deities : [])) {
       const from = g.get(n.trim().toLowerCase());
       if (from && !nested.includes(`${lookupEsc(n)} <span class="lookup-mantle-xbook"`)) {
         bad.push(`${who}: nested view does not mark ${n}`);
@@ -12532,9 +12632,11 @@ test('lookup: a prereq naming a feat or spell is a pill to it, even when a rule 
   const rows = execAll(db,
     "SELECT id, type, name, source, json_extract(data, '$.prerequisites') AS p FROM entry " +
     "WHERE type IN ('feat', 'item', 'armor', 'gear') AND json_type(data, '$.prerequisites') = 'text'");
+  // Keyed by a lower-cased NAME, so the map has no prototype: on a plain {} the PrC
+  // "Constructor" (Mind's Eye) reads Object.prototype.constructor and .add throws.
   const typesOf = execAll(db, 'SELECT LOWER(name) AS k, type FROM entry').reduce((m, r) => {
     (m[r.k] = m[r.k] || new Set()).add(r.type); return m;
-  }, {});
+  }, Object.create(null));
   let checked = 0;
   const bad = [];
   for (const r of rows) {

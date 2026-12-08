@@ -2900,6 +2900,25 @@
   // spells differently from the deity entries ("Selune", "Silver Flame", "The
   // Dragon Below", and the OCR's "Olidarnmara"); they stay pills with no id, as
   // an unresolved deity see_also does. Nested, both are plain names.
+  // A mantle power's pill target. Mind's Eye: Expanded Classes, Part Four prints some of its
+  // elemental mantles' powers with the element inside the name ("Energy (Fire) Burst",
+  // "Control Object (Water)"), because "some powers are modified or limited to a single
+  // elemental aspect or energy" (EC4 L78-79). Each is the base power, limited, so the pill keeps
+  // the printed name and opens the base power. The exact name always comes first (all of
+  // Complete Psionic's resolve that way, its "Charm, Psionic" names included). The retry happens
+  // only when the exact name finds nothing and holds exactly one "(X)" group, and it is kept only
+  // if the name without the group is a POWER. Otherwise the pill has no target, as before
+  // (DB 2026-12-08, the walk seat's ruling).
+  function resolveMantlePower(name, ctx) {
+    const hit = resolveSeeAlsoEntry(name, ctx);
+    if (hit) return hit;
+    const n = String(name || '');
+    if ((n.match(/\([^()]*\)/g) || []).length !== 1) return null;
+    const base = n.replace(/\s*\([^()]*\)/, '').replace(/\s+/g, ' ').trim();
+    const b = base && base !== n ? resolveSeeAlsoEntry(base, ctx) : null;
+    return b && b.type === 'power' ? b : null;
+  }
+
   function renderMantleExtra(d, opts) {
     const nested = !!(opts && opts.nested);
     const lines = [];
@@ -2922,7 +2941,7 @@
         .map(l => {
           const names = byLvl.get(l);
           const shown = nested ? escapeHtml(names.join(', ')) : names.map(n => {
-            const hit = resolveSeeAlsoEntry(n, ctx);
+            const hit = resolveMantlePower(n, ctx);
             return renderSeeAlsoPill(n, hit ? hit.id : null);
           }).join(' ');
           return `<b>${escapeHtml(l)}:</b> ${shown}`;
@@ -6534,6 +6553,7 @@
     // mantle picker marks those too, so it reads the same parser).
     renderMantleExtra,
     mantleDeityGrants,
+    resolveMantlePower,
     // For tests/test_pickers.js: the detail row exactly as the modal builds it,
     // and why a shipped field is kept off the panel (null when it is not).
     fetchDetail,

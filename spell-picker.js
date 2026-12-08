@@ -29,7 +29,10 @@
 
   // Lowercased input → canonical class name. Order doesn't matter; the
   // raw DB values are normalized through this map at index-build time.
-  const CLASS_ALIASES = {
+  // No prototype: it is read with a lower-cased class NAME, and on a plain
+  // {} "constructor" (the Mind's Eye PrC Constructor) returned the Object
+  // function as the class.
+  const CLASS_ALIASES = Object.assign(Object.create(null), {
     // Core casters
     'wiz': 'Wizard',         'wizard': 'Wizard',
     'sor': 'Sorcerer',       'sorcerer': 'Sorcerer',
@@ -57,7 +60,7 @@
     'death delver': 'Death Delver',
     'champion of gwynharwyf': 'Champion of Gwynharwyf',
     'apostle of peace': 'Apostle of Peace',
-  };
+  });
 
   // canonical class name → [raw class_name variants in DB]
   let canonical = new Map();
