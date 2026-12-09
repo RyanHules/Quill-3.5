@@ -16725,6 +16725,128 @@ test('ability DC: wired into the sheet', () => {
   assert(/\.sa-dc\b/.test(readSource('styles.css')), 'the chip is styled');
 });
 
+// ---- caster_level_rule: every mode, through the real functions (2026-12-08) ----
+// The DB's `caster_level_rule` became ONE shape with two new modes (scaled_self:
+// Paladin / Ranger / Hexblade / Spellthief x0.5 from 4th, Beholder Mage x2;
+// full_of_all_other: Knight of the Weave) and named classes (Blighter, Nentyar
+// Hunter). The rules here are CONSTRUCTED, fed through stubbed accessors, so the
+// logic tests do not move with what the blob ships; the census test at the end
+// reads the blob. Functions are lifted from class-picker.js, as loadAdvancement does.
+function loadCasterLevelRules(rules, types, pool) {
+  const src = readSource('class-picker.js');
+  const grab = (re, what) => {
+    const m = src.match(re);
+    if (!m) throw new Error(`could not lift ${what} out of class-picker.js`);
+    return m[0];
+  };
+  const fn = (name) =>
+    grab(new RegExp(`function ${name}\\s*\\([\\s\\S]*?[\\r\\n]  \\}`), name);
+  const parts = [
+    'const getCasterLevelRule = (n) => rules[n] || null;',
+    'const getClassType = (n) => types[n] || null;',
+    'const stackedCasterLevels = () => 0;',
+    grab(/const CL_RULE_MODES = new Set\(\[[\s\S]*?\]\);/, 'CL_RULE_MODES'),
+    ...['advanceLevelsFor', 'effectiveSpellLevel', 'classTypeMatches', 'isSpellAdvancer',
+        'sublimeChordTotals', 'scaledSelfCasterLevel', 'ownCasterLevel',
+        'crossClassCasterLevel', 'casterLevelDerivation'].map(fn),
+    'return { crossClassCasterLevel, casterLevelDerivation, CL_RULE_MODES };',
+  ];
+  // Every pool member with no advancer fields casts (has a slots row).
+  const getSpellcastingDataAtLevel = (id) =>
+    pool.some(e => e.classId === id && !e.advancesTargets) ? {} : null;
+  return new Function('rules', 'types', 'classPool', 'getSpellcastingDataAtLevel',
+    parts.join('\n'))(rules, types, () => pool, getSpellcastingDataAtLevel);
+}
+
+const CLR_HALF = { mode: 'scaled_self', factor: 0.5, min_level: 4, rounding: 'down', text: 't' };
+const CLR_TYPES = { Paladin: 'divine', Ranger: 'divine', Hexblade: 'arcane', Wizard: 'arcane',
+  Cleric: 'divine', Druid: 'divine', 'Beholder Mage': 'arcane', 'Knight of the Weave': 'arcane',
+  'Green Star Adept': 'arcane', Blighter: 'divine', 'Nentyar Hunter': 'divine' };
+const clrMember = (className, level, id, extra) =>
+  Object.assign({ className, level, classId: id }, extra || {});
+
+test('caster_level_rule scaled_self: half from 4th, rounded down; twice; none below min_level', () => {
+  const rules = { Paladin: CLR_HALF, 'Beholder Mage': { mode: 'scaled_self', factor: 2,
+    rounding: 'down', text: 't' } };
+  const cl = (cls, lvl) => {
+    const pool = [clrMember(cls, lvl, 1)];
+    const A = loadCasterLevelRules(rules, CLR_TYPES, pool);
+    return A.crossClassCasterLevel(pool[0], rules[cls], false);
+  };
+  assert(cl('Paladin', 8).total === 4, `Paladin 8 should cast at CL 4, got ${JSON.stringify(cl('Paladin', 8))}`);
+  assert(cl('Paladin', 9).total === 4, 'Paladin 9 rounds 4.5 down to 4');
+  assert(cl('Paladin', 3) === null, 'Paladin 3 has no caster level (min_level 4)');
+  assert(cl('Beholder Mage', 5).total === 10, 'Beholder Mage 5 casts at CL 10');
+  const pool = [clrMember('Paladin', 8, 1)];
+  const A = loadCasterLevelRules(rules, CLR_TYPES, pool);
+  const d = A.casterLevelDerivation(pool[0], CLR_HALF, A.crossClassCasterLevel(pool[0], CLR_HALF), false);
+  assert(d === 'Paladin 8 × ½ = 4', `derivation: ${d}`);
+});
+
+test('caster_level_rule scaled_self: Stalker of Kharash advancing a ranger gives half the sum', () => {
+  // book_of_exalted_deeds_oef.txt L7923-7924: "one-half the sum of his ranger
+  // levels and his stalker levels". No rule of its own: the Ranger row on the
+  // effective ranger level.
+  const rules = { Ranger: CLR_HALF };
+  const pool = [clrMember('Ranger', 6, 1),
+    clrMember('Stalker of Kharash', 5, 2, { advancesTargets: ['Ranger'],
+      advancesTypes: ['divine'], advancesLevels: 5 })];
+  const A = loadCasterLevelRules(rules, CLR_TYPES, pool);
+  const r = A.crossClassCasterLevel(pool[0], CLR_HALF, false);
+  assert(r && r.total === 5, `Ranger 6 / Stalker 5 should be CL 5, got ${JSON.stringify(r)}`);
+});
+
+test('caster_level_rule named classes: blighter adds druid levels; Nentyar adds the best of cleric, druid, half ranger', () => {
+  const blighter = { mode: 'full_of_one_other', counts: 'class_levels', scope: 'named',
+    classes: ['Druid'], text: 't' };
+  const nentyar = { mode: 'full_of_one_other', counts: 'class_levels', scope: 'named',
+    classes: ['Cleric', 'Druid'], classes_half: ['Ranger'], pick: 'highest', text: 't' };
+  let pool = [clrMember('Blighter', 5, 1), clrMember('Druid', 6, 2), clrMember('Wizard', 9, 3)];
+  let A = loadCasterLevelRules({ Blighter: blighter }, CLR_TYPES, pool);
+  let r = A.crossClassCasterLevel(pool[0], blighter, false);
+  assert(r.total === 11, `Blighter 5 / Druid 6 / Wizard 9 should be 11 (wizard not named), got ${r.total}`);
+  pool = [clrMember('Nentyar Hunter', 4, 1), clrMember('Ranger', 9, 2), clrMember('Cleric', 3, 3)];
+  A = loadCasterLevelRules({ 'Nentyar Hunter': nentyar }, CLR_TYPES, pool);
+  r = A.crossClassCasterLevel(pool[0], nentyar, false);
+  assert(r.total === 8, `Nentyar 4 + max(Cleric 3, half Ranger 9 = 4) should be 8, got ${r.total}`);
+  const d = A.casterLevelDerivation(pool[0], nentyar, r, false);
+  assert(d === 'Nentyar Hunter 4 + ½ Ranger 9lv = 8', `derivation: ${d}`);
+});
+
+test('caster_level_rule full_of_all_other sums; a caster-levels count reads the other class\'s own rule', () => {
+  const kotw = { mode: 'full_of_all_other', counts: 'caster_levels', scope: 'arcane', text: 't' };
+  const gsa = { mode: 'full_of_one_other', counts: 'caster_levels', scope: 'arcane',
+    pick: 'highest', text: 't' };
+  const rules = { 'Knight of the Weave': kotw, 'Green Star Adept': gsa, Hexblade: CLR_HALF };
+  let pool = [clrMember('Knight of the Weave', 3, 1), clrMember('Wizard', 5, 2),
+    clrMember('Hexblade', 8, 3), clrMember('Cleric', 7, 4)];
+  let A = loadCasterLevelRules(rules, CLR_TYPES, pool);
+  let r = A.crossClassCasterLevel(pool[0], kotw, false);
+  assert(r.total === 12, `KotW 3 + Wizard 5 + Hexblade CL 4 (not 8; cleric not arcane) = 12, got ${r.total}`);
+  pool = [clrMember('Green Star Adept', 2, 1), clrMember('Hexblade', 8, 2)];
+  A = loadCasterLevelRules(rules, CLR_TYPES, pool);
+  r = A.crossClassCasterLevel(pool[0], gsa, false);
+  assert(r.total === 6, `Green Star Adept 2 + Hexblade CL 4 = 6, got ${r.total}`);
+});
+
+test('caster_level_rule: an unknown mode returns null (the panel keeps its class-level seed)', () => {
+  const odd = { mode: 'some_future_mode', counts: 'class_levels', scope: 'any_spellcasting', text: 't' };
+  const pool = [clrMember('Paladin', 8, 1), clrMember('Wizard', 5, 2)];
+  const A = loadCasterLevelRules({ Paladin: odd }, CLR_TYPES, pool);
+  const r = A.crossClassCasterLevel(pool[0], odd, false);
+  assert(r === null, `an unknown mode must not be read as full_of_one_other, got ${JSON.stringify(r)}`);
+});
+
+test('caster_level_rule census: every mode in the blob is one the sheet reads', (db) => {
+  const A = loadCasterLevelRules({}, {}, []);
+  const res = db.exec("SELECT name, source, json_extract(data, '$.caster_level_rule.mode') FROM entry " +
+    "WHERE json_type(data, '$.caster_level_rule') = 'object'");
+  const rows = res.length ? res[0].values : [];
+  assert(rows.length >= 7, `expected the rule rows, got ${rows.length}`);
+  const unknown = rows.filter(([, , m]) => !A.CL_RULE_MODES.has(m));
+  assert(!unknown.length, `modes the sheet does not read: ${JSON.stringify(unknown)}`);
+});
+
 (async function main() {
   let db;
   try {

@@ -5119,10 +5119,57 @@
     return out;
   }
 
+  // The modes this reader knows (DB `caster_level_rule.mode`, 2026-12-08). An
+  // unknown mode returns null, so the panel keeps its class-level seed. Until
+  // 2026-12-08 the final `else` below read EVERY non-half mode as
+  // full_of_one_other, so a mode added to the DB first would have added another
+  // class's whole level to this one's (a Paladin 8 / Wizard 5 at CL 13).
+  const CL_RULE_MODES = new Set(['half_of_all_other', 'full_of_one_other',
+    'full_of_all_other', 'full_of_base', 'scaled_self']);
+
+  // A class's OWN caster level, for a rule that counts other classes' CASTER
+  // levels: its effective level, or its own scaled_self formula (a Hexblade 8
+  // casts at 4, so a Knight of the Weave or a Green Star Adept adds 4, not 8).
+  // Only scaled_self is applied here: a cross-class rule of the other class's
+  // would make this recursive.
+  function ownCasterLevel(e) {
+    const eff = effectiveSpellLevel(e);
+    const r = getCasterLevelRule(e.className);
+    if (!r || r.mode !== 'scaled_self') return eff;
+    const s = scaledSelfCasterLevel(eff, r);
+    return s == null ? 0 : s;
+  }
+
+  // scaled_self: floor(effective level x factor), from min_level up ("Through 3rd
+  // level, a paladin has no caster level", players_handbook_premium_edition.txt
+  // L5231-5232). Rounded down (PHB L44490-44491). null below min_level.
+  function scaledSelfCasterLevel(self, rule) {
+    const factor = Number(rule.factor);
+    if (!(factor > 0)) return null;
+    if (rule.min_level && self < rule.min_level) return null;
+    return Math.floor(self * factor);
+  }
+
   function crossClassCasterLevel(target, rule, useAlt) {
     if (!target || !rule || !rule.mode) return null;
+    if (!CL_RULE_MODES.has(rule.mode)) return null;
+    if (rule.mode === 'scaled_self') {
+      // Paladin / Ranger / Hexblade / Spellthief (x 0.5 from 4th), Beholder Mage
+      // (x 2). The effective level, so a Stalker of Kharash's levels advancing a
+      // ranger give "one-half the sum of his ranger levels and his stalker
+      // levels" (book_of_exalted_deeds_oef.txt L7923-7924) with no rule of its own.
+      const eff = effectiveSpellLevel(target) || target.level || 0;
+      const total = scaledSelfCasterLevel(eff, rule);
+      return total == null ? null : { total, parts: [], counts: null, self: eff };
+    }
     const counts = (useAlt && rule.counts_alt) ? rule.counts_alt : rule.counts;
     const arcaneOnly = rule.scope === 'arcane';
+    // scope 'named': only these classes count, by class level, whether or not
+    // they still cast (a blighter's druid levels; Nentyar Hunter's cleric or
+    // druid levels, or half its ranger levels).
+    const named = rule.scope === 'named';
+    const namedFull = new Set((rule.classes || []).map(c => String(c).toLowerCase()));
+    const namedHalf = new Set((rule.classes_half || []).map(c => String(c).toLowerCase()));
     // ⚠ SELF IS THE EFFECTIVE LEVEL, NOT THE CLASS LEVEL.
     //
     // These PrCs can themselves be advanced by another PrC, and when they are,
@@ -5141,6 +5188,14 @@
 
     for (const e of classPool()) {
       if (e === target || !e.classId) continue;
+      if (named) {
+        const nm = String(e.className || '').toLowerCase();
+        const half = !namedFull.has(nm) && namedHalf.has(nm);
+        if (!namedFull.has(nm) && !half) continue;
+        const n = half ? Math.floor((e.level || 0) / 2) : (e.level || 0);
+        if (n > 0) parts.push({ name: e.className, n, half, lv: e.level || 0 });
+        continue;
+      }
       const isAdvancer = isSpellAdvancer(e);
       const sc = getSpellcastingDataAtLevel(e.classId, e.level);
       if (!sc && !isAdvancer) continue;                 // not a casting class
@@ -5149,7 +5204,7 @@
       let n;
       if (counts === 'caster_levels') {
         if (isAdvancer && !sc) continue;                // already counted
-        n = effectiveSpellLevel(e);
+        n = ownCasterLevel(e);
         // A sublime chord in the build raises every OTHER arcane class to its
         // own caster level, so that — not the class's own progression — is the
         // caster level this rule must count.
@@ -5175,7 +5230,12 @@
     if (rule.mode === 'half_of_all_other') {
       const sum = parts.reduce((s, p) => s + p.n, 0);
       total = self + Math.floor(sum / 2);
+    } else if (rule.mode === 'full_of_all_other') {
+      // Knight of the Weave: "plus any other arcane caster levels you may have"
+      // (champions_of_valor.txt L10346-10348). Summed, not halved.
+      total = self + parts.reduce((s, p) => s + p.n, 0);
     } else {
+      // full_of_one_other / full_of_base (unknown modes returned null above).
       const best = parts.reduce((a, b) => (b.n > a.n ? b : a));
       total = self + best.n;
       parts.length = 0;
@@ -5188,8 +5248,15 @@
   // bare integer the player has to trust.
   function casterLevelDerivation(target, rule, calc, useAlt) {
     if (!calc || !rule) return '';
+    if (rule.mode === 'scaled_self') {
+      const f = Number(rule.factor);
+      const how = f === 0.5 ? '× ½' : `× ${f}`;
+      return `${target.className} ${calc.self} ${how} = ${calc.total}`;
+    }
     const unit = calc.counts === 'caster_levels' ? 'CL' : 'lv';
-    const bits = calc.parts.map(p => `${p.name} ${p.n}${unit}`).join(' + ');
+    const bits = calc.parts.map(p => p.half
+      ? `½ ${p.name} ${p.lv}${unit}`
+      : `${p.name} ${p.n}${unit}`).join(' + ');
     if (!calc.parts.length) return `${target.className} ${target.level} (no other casting classes)`;
     const how = rule.mode === 'half_of_all_other'
       ? `+ ½(${bits})`
