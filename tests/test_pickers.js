@@ -7113,7 +7113,11 @@ test('meldshaping pillar: the DB ships the corpus-read specs, and only those', (
 // Stubs: classPool, DB.query (the metadata rows), DB.queryOne (each class's REAL
 // blob row, by its real id, from `index`), and a document holding the four
 // Equipment fields. classTableRowAt is wrapped to record which row was read.
-function loadMeldshaping(rows, pool, index = {}) {
+// opts (2026-12-08, the counters as TOTALS): `feats` (feat-row names, one per
+// copy), `race` (#char-race), and `grants` {feats, races}: what the two DB
+// queries for "You gain 1 point of essentia." / "essentia pool is permanently
+// increased by 1" return.
+function loadMeldshaping(rows, pool, index = {}, opts = {}) {
   const src = readSource('class-picker.js');
   const grab = (re, what) => {
     const m = src.match(re);
@@ -7131,24 +7135,39 @@ function loadMeldshaping(rows, pool, index = {}) {
       '_FALLBACK_MELDSHAPING_ADVANCERS'),
     grab(/const EXTRA_SOULMELD_RE\s*=[^\r\n]*/, 'EXTRA_SOULMELD_RE'),
     grab(/const EXTRA_CHAKRA_BIND_RE\s*=[^\r\n]*/, 'EXTRA_CHAKRA_BIND_RE'),
+    grab(/const ESSENTIA_FEAT_SENTENCE\s*=[^\r\n]*/, 'ESSENTIA_FEAT_SENTENCE'),
+    grab(/const ESSENTIA_RACE_PHRASE\s*=[^\r\n]*/, 'ESSENTIA_RACE_PHRASE'),
+    grab(/const INCARNUM_COUNT_FEATS\s*=[\s\S]*?[\r\n]  \};/, 'INCARNUM_COUNT_FEATS'),
+    'let _essentiaNames = null;',
+    grab(/const CHAKRA_NAMES\s*=[\s\S]*?\]\);/, 'CHAKRA_NAMES'),
+    grab(/const CHAKRA_CELL_RE\s*=[^\r\n]*/, 'CHAKRA_CELL_RE'),
     ...['_normalizeAbility', 'loadDbMetadata', 'getMeldshapingAdvancementSpec',
         'getMeldshaperLevelRule', 'detectMeldshapingAdvancement',
         'pickMeldshapingAdvanceTarget', 'meldshaperLevelOnlyLevels',
         'effectiveMeldshapingClassLevel', 'meldshaperLevelOf',
         'meldshapingIncrementsOf', 'refreshMeldshapingAdvanceTarget',
+        'refreshMeldshapingWholeTarget', 'meldshapingFullLevelsTo', 'seedMeldshapingSlots',
+        'essentiaGrantNames', 'takenFeatCounts', 'characterRaceName',
+        'incarnumGrantCounts', 'incarnumClassCounts', 'writeIncarnumTotals', 'openChakras',
         'refreshAllMeldshaping', 'renderMeldshaperLevel', 'populateIncarnumCounts',
         'classTableRowAt', 'levelsUpTo', 'fetchClassTable'].map(fn),
+    // Records the COUNT rows read (a row carrying count columns). The totals
+    // writer also reads non-count rows (Totem Rager's, Soulcaster's) to find which
+    // classes are count sources; those are not "the counts row".
     'const __rowCalls = []; const __rowAt = classTableRowAt;',
-    'classTableRowAt = function (id, lvl) { __rowCalls.push([id, lvl]); return __rowAt(id, lvl); };',
+    'classTableRowAt = function (id, lvl) { const r = __rowAt(id, lvl);',
+    '  if (r && r.columns) __rowCalls.push([id, lvl]); return r; };',
     'return { getMeldshapingAdvancementSpec, getMeldshaperLevelRule,',
     '         detectMeldshapingAdvancement, refreshMeldshapingAdvanceTarget,',
     '         effectiveMeldshapingClassLevel, meldshaperLevelOf, refreshAllMeldshaping,',
-    '         meldshapingIncrementsOf, rowCalls: __rowCalls };',
+    '         meldshapingIncrementsOf, openChakras, rowCalls: __rowCalls };',
   ];
   const byId = new Map(Object.values(index).map(r => [r.id, r]));
+  const grants = opts.grants || { feats: [], races: [] };
   const DB = {
     isLoaded: () => true,
-    query: () => rows,
+    query: (sql) => /type = 'feat'/.test(sql) ? grants.feats.map(name => ({ name }))
+      : /type = 'race'/.test(sql) ? grants.races.map(name => ({ name })) : rows,
     queryOne: (sql, params) => {
       const r = byId.get(params && params[0]);
       return r && /class_table/.test(sql)
@@ -7158,8 +7177,11 @@ function loadMeldshaping(rows, pool, index = {}) {
   const field = () => ({ value: '0', title: '', textContent: '', dataset: {},
     addEventListener() {}, dispatchEvent() {} });
   const els = { '#sm-meldshaper-level': field(), '#sm-max-soulmelds': field(),
-    '#sm-max-essentia': field(), '#sm-max-binds': field() };
-  const document = { querySelector: (sel) => els[sel] || null };
+    '#sm-max-essentia': field(), '#sm-max-binds': field(),
+    '#char-race': Object.assign(field(), { value: opts.race || '' }) };
+  const featRows = (opts.feats || []).map(value => ({ value }));
+  const document = { querySelector: (sel) => els[sel] || null,
+    querySelectorAll: (sel) => sel === '#feats-container .feat-entry' ? featRows : [] };
   const A = new Function('window', 'DB', 'classPool', 'document', 'Event',
     parts.join('\n'))({ DB }, DB, () => pool, document, function Event() {});
   return Object.assign(A, { el: els['#sm-meldshaper-level'], els, index });
@@ -7317,6 +7339,239 @@ test('meldshaping pillar: Necrocarnate adds its printed soulmelds and binds, not
   assertEq(at('Necrocarnate', 4), '1/1', 'row 4 counts once for EACH phrase');
   assertEq(at('Necrocarnate', 13), '4/3', 'all thirteen rows');
   assertEq(at('Totem Rager', 10), '0/0', 'a full advancer prints neither phrase');
+});
+
+// ---- The counters as TOTALS (2026-12-08; Ryan's rulings, ml-LEADS-DESIGN.md C1 / F1) ----
+// magic_of_incarnum_oef.txt is the source of every count below; the class rows are
+// the blob's own.
+// The whole `function NAME(...) { ... }` of a two-space-indented module function.
+function extractFunctionSource(src, name) {
+  const m = src.match(new RegExp(`function ${name}\\s*\\([\\s\\S]*?[\\r\\n]  \\}`));
+  if (!m) throw new Error(`could not lift ${name}`);
+  return m[0];
+}
+function essentiaGrantRows(db) {
+  return {
+    feats: execAll(db, "SELECT name FROM entry WHERE type = 'feat' AND " +
+      "json_extract(data, '$.benefit') LIKE '%You gain 1 point of essentia.%'").map(r => r.name),
+    races: execAll(db, "SELECT name FROM entry WHERE type = 'race' AND " +
+      "data LIKE '%\"name\": \"Essentia Pool\"%'").map(r => r.name),
+  };
+}
+function meldTotals(db, members, opts = {}) {
+  const pool = [];
+  const A = loadMeldshaping(meldRows(db), pool, meldIndex(db),
+    Object.assign({ grants: essentiaGrantRows(db) }, opts));
+  if (opts.preset) for (const [sel, v] of Object.entries(opts.preset)) A.els[sel].value = v;
+  meldPool(A, pool, members);
+  return { A, melds: A.els['#sm-max-soulmelds'].value, ess: A.els['#sm-max-essentia'].value,
+           binds: A.els['#sm-max-binds'].value, ml: A.el.textContent };
+}
+
+test('meldshaping totals: the Multiclass Meldshapers example sums every class', (db) => {
+  // L1837-1846: a 6th-level incarnate / 6th-level totemist has "a total essentia pool
+  // of 10 (6 from your incarnate levels and 4 from your totemist levels)", can "shape
+  // four incarnate soulmelds and four totemist soulmelds", and binds "two of your
+  // incarnate soulmelds" and "two of your totemist soulmelds".
+  const r = meldTotals(db, [['Incarnate', 6], ['Totemist', 6]]);
+  assertEq(`${r.melds}/${r.ess}/${r.binds}`, '8/10/4', 'soulmelds / essentia / binds summed');
+  assertEq(r.ml, 'Incarnate 6 / Totemist 6', 'meldshaper levels stay distinct (L5118-5122)');
+});
+
+test('meldshaping totals: Spinemeld Warrior is a count source and a meldshaper of its own', (db) => {
+  // Table 6-7, 7th row "Chakra bind (arms) 2 5 1" (L15871); "Your meldshaper level
+  // for these soulmelds equals your spinemeld warrior level" (L15798-15799).
+  const r = meldTotals(db, [['Spinemeld Warrior', 7]]);
+  assertEq(`${r.melds}/${r.ess}/${r.binds}`, '2/5/1', 'its own row');
+  assertEq(r.ml, '7', 'its meldshaper level is its class level');
+  const s = meldTotals(db, [['Soulborn', 8], ['Spinemeld Warrior', 7]]);
+  assertEq(s.ml, 'Soulborn 4 / Spinemeld Warrior 7', 'distinct from a soulborn\'s half');
+});
+
+test('meldshaping totals: essentia-only PrC columns join the pool', (db) => {
+  // Umbral Disciple: "Your essentia pool increases in size as you progress in the
+  // umbral disciple prestige class, as given on Table 6-9" (L16978-16982); the pool is
+  // one sum (L1824-1826). Incandescent Champion prints the column only (L12145-12161).
+  const idx = meldIndex(db);
+  const col = (n, lv) => JSON.parse(idx[n].class_table).find(x => x.level === lv).columns.essentia;
+  const want = col('Soulborn', 8) + col('Umbral Disciple', 3) + col('Incandescent Champion', 2);
+  const r = meldTotals(db, [['Soulborn', 8], ['Umbral Disciple', 3], ['Incandescent Champion', 2]]);
+  assertEq(r.ess, String(want), 'essentia is the sum of all three rows');
+  assert(want > col('Soulborn', 8), 'and the PrCs add something');
+});
+
+test('meldshaping totals: feats add their printed counts, per copy', (db) => {
+  const g = essentiaGrantRows(db);
+  // 28 feats end "You gain 1 point of essentia." (Azure Toughness L3477, ...).
+  assertEq(g.feats.length, 28, 'the essentia-line feats');
+  const base = meldTotals(db, [['Totemist', 5]]);
+  const r = meldTotals(db, [['Totemist', 5]], { feats: ['Azure Toughness', 'Bonus Essentia',
+    'Epic Essentia', 'Epic Essentia', 'Bonus Soulmeld (Totemist)', 'Extra Chakra Bind'] });
+  // +1 Azure Toughness (L3477); +2 Bonus Essentia, "If you are capable of shaping
+  // soulmelds, you instead gain 2" (L3510-3511); +3 per Epic Essentia (L22927).
+  assertEq(Number(r.ess) - Number(base.ess), 1 + 2 + 6, 'essentia from the feats');
+  // Bonus Soulmeld: "increases by one" (L22919-22920); Extra Chakra Bind: "increases
+  // by one" (L22937-22938).
+  assertEq(Number(r.melds) - Number(base.melds), 1, 'Bonus Soulmeld +1');
+  assertEq(Number(r.binds) - Number(base.binds), 1, 'Extra Chakra Bind +1');
+});
+
+test('meldshaping totals: a non-meldshaper\'s feats still make a pool, Bonus Essentia at +1', (db) => {
+  // Bonus Essentia "You gain 1 point of essentia" without a soulmeld (L3510).
+  const r = meldTotals(db, [['Fighter', 6]], { feats: ['Azure Toughness', 'Bonus Essentia'] });
+  assertEq(`${r.melds}/${r.ess}/${r.binds}`, '0/2/0', 'two feats, one point each');
+});
+
+test('meldshaping totals: Azurin adds one; a typed value wins', (db) => {
+  // "An azurin's essentia pool is permanently increased by 1" (L690-692).
+  const base = meldTotals(db, [['Totemist', 5]]);
+  const r = meldTotals(db, [['Totemist', 5]], { race: 'Azurin' });
+  assertEq(Number(r.ess) - Number(base.ess), 1, 'Azurin +1');
+  const t = meldTotals(db, [['Totemist', 5]], { preset: { '#sm-max-essentia': '7' } });
+  assertEq(t.ess, '7', 'a value the player typed is not overwritten');
+});
+
+test('soulmeld cap: Con - 10 bounds the total; persistent Con only (Ryan, 2026-12-08)', () => {
+  // L1858-1864: "Your maximum number of simultaneously shaped soulmelds is equal to
+  // your Constitution score -10, or the number indicated in your class table,
+  // whichever is less." On the TOTAL: 4 + 4 needs "at least an 18 Constitution"
+  // (L1840-1841).
+  const eq = readSource('equipment.js');
+  const limit = new Function(extractFunctionSource(eq, 'soulmeldLimit') + '; return soulmeldLimit;')();
+  assertEq(limit(8, 18), 8, 'Con 18 shapes all eight');
+  assertEq(limit(4, 18), 4, 'the class count binds when it is the lesser');
+  assertEq(limit(8, 16), 6, 'Con 16 caps the eight at six');
+  assertEq(limit(8, 9), 0, 'Con 9 shapes none');
+  assertEq(limit(8, null), 8, 'no Con read: the count stands');
+  // The score: base + racial + template + persistent rows, no Buff Stack, no Temp.
+  const app = readSource('app.js');
+  const vals = { 'con-score': '18', 'con-race': '0', 'con-template': '0', 'con-temp': '0' };
+  const $ = (sel) => { const k = sel.replace('#', ''); return k in vals ? { value: vals[k] } : null; };
+  const score = new Function('$', 'DND35', extractFunctionSource(app, 'getAbilityScore') +
+    '; return getAbilityScore;')($, { abilityModifier: s => Math.floor((s - 10) / 2) });
+  const noBuffs = { CON: 2 };                 // an item +2
+  const cap = () => limit(99, score('CON', noBuffs, { includeTemp: false }));
+  assertEq(cap(), 10, 'Con 18 + an item +2 -> cap 10');
+  assertEq(limit(99, score('CON', { CON: 6 }, { includeTemp: false })), 14,
+    'control: the buffed stack would give 14, so the no-buff stack is what makes 10');
+  vals['con-temp'] = '4';
+  assertEq(cap(), 10, 'a +4 Temp does not raise it');
+  vals['con-temp'] = '-2';
+  assertEq(cap(), 10, 'a -2 Temp does not lower it');
+  assertEq(score('CON', noBuffs), 18, 'the default (getAbilityMod\'s) still adds Temp');
+  assert(/getAbilityScore\("CON", bonuses\.abilitiesNoBuffs,\s*\{ includeTemp: false \}\)/.test(app),
+    'recalcAll reads the cap from the no-buff stack without Temp');
+});
+
+// ---- Chakra access (lead 5, 2026-12-08: warn, never gate) ----
+function openSet(db, members, opts = {}) {
+  const pool = [];
+  const A = loadMeldshaping(meldRows(db), pool, meldIndex(db), opts);
+  meldPool(A, pool, members);
+  const o = A.openChakras();
+  return o ? [...o].sort().join(',') : null;
+}
+
+test('chakra access: each class\'s printed cells, at its OWN level; upgrades are not chakras', (db) => {
+  // Totemist: "Totem chakra bind (+1 capacity)" at 2nd, "Chakra binds (crown, feet,
+  // hands)" at 5th, "Totem chakra bind (+1 meldshaper level)" at 6th (its table).
+  assertEq(openSet(db, [['Totemist', 4]]), 'totem', 'the totem chakra from 2nd');
+  assertEq(openSet(db, [['Totemist', 6]]), 'crown,feet,hands,totem',
+    'least chakras at 5th; "+1 capacity" / "+1 meldshaper level" open nothing');
+  // Ironsoul Forgemaster opens single chakras: "Chakra bind (arms)" 4th, "(waist)" 6th.
+  // A full advancer gains no new tiers of the class it advances, so Incarnate 1's
+  // own level (crown only at 2nd) decides the incarnate's tiers, not its effective 7.
+  assertEq(openSet(db, [['Incarnate', 1], ['Ironsoul Forgemaster', 6]]), 'arms,waist',
+    'the advancer\'s own cells; the base class by its own level');
+  assertEq(openSet(db, [['Spinemeld Warrior', 7]]), 'arms', 'Spinemeld Warrior: arms at 7th');
+  assertEq(openSet(db, [['Fighter', 5]]), null, 'nothing opens a chakra: no warnings at all');
+  // No shipped cell prints an upgrade WITHOUT the "Totem" prefix, so a constructed one
+  // proves the name filter: "(+1 capacity)" opens nothing, "(crown)" opens the crown.
+  const idx = meldIndex(db);
+  idx['Upgrade Test PrC'] = { id: 990001, variant_of: null, source: 'test',
+    class_table: JSON.stringify([{ level: 1, special: 'Chakra bind (+1 capacity), chakra bind (crown)' }]) };
+  const pool = [];
+  const U = loadMeldshaping(meldRows(db), pool, idx);
+  meldPool(U, pool, [['Upgrade Test PrC', 1]]);
+  assertEq([...U.openChakras()].join(','), 'crown', 'an upgrade parenthetical is not a chakra');
+  // Open Lesser Chakra: "choose one of the following chakras" (header L3978); Open
+  // Heart Chakra [Epic] (header L22940).
+  assertEq(openSet(db, [['Fighter', 5]], { feats: ['Open Lesser Chakra (Arms)', 'Open Heart Chakra'] }),
+    'arms,heart', 'the feats open their chakras');
+});
+
+test('chakra access: a Bound slot warns only when none of its chakras is open', () => {
+  const eq = readSource('equipment.js');
+  const map = { head: ['Crown', 'Brow'], neck: ['Throat'], totem: ['Totem'] };
+  const closed = new Function('SoulmeldEffects',
+    extractFunctionSource(eq, 'slotChakras') + '\n' + extractFunctionSource(eq, 'chakraClosed') +
+    '; return chakraClosed;')({ chakrasForSlot: (s) => map[s] || [] });
+  assert(!closed('head', new Set(['brow'])), 'the head slot is crown OR brow');
+  assert(closed('neck', new Set(['crown', 'feet', 'hands'])), 'throat not open: warns');
+  assert(!closed('totem', new Set(['totem'])), 'the totem is open');
+  assert(!closed('neck', null), 'nothing in the build opens chakras: no warning');
+  assert(!closed('ring', new Set(['crown'])), 'a slot with no chakra never warns');
+});
+
+// ---- Per-level allocation between two base meldshapers (lead 6, Ryan: A2) ----
+// "you must decide to which class to add each level for the purpose of determining
+// your essentia pool, meldshaper level, and the number of soulmelds and chakra binds
+// available" (Ironsoul Forgemaster, magic_of_incarnum_oef.txt L13425-13429; every
+// full advancer prints it).
+test('meldshaping per-level slots: two base meldshapers split an advancer by level', (db) => {
+  const idx = meldIndex(db);
+  const col = (n, lv, k) => JSON.parse(idx[n].class_table).find(x => x.level === lv).columns[k];
+  // One base meldshaper: no slots, the whole PrC to its one target (as before).
+  let pool = [];
+  let A = loadMeldshaping(meldRows(db), pool, idx);
+  meldPool(A, pool, [['Totemist', 5], ['Totem Rager', 6]]);
+  assert(pool[1].meldshapingSlots === undefined, 'one meldshaper: no per-level slots');
+  // Two: Totem Rager 6 has passed 2, 3, 4, 5; each is a slot, defaulting to its target.
+  pool = [];
+  A = loadMeldshaping(meldRows(db), pool, idx);
+  meldPool(A, pool, [['Totemist', 5], ['Incarnate', 4], ['Totem Rager', 6]]);
+  const tr = pool[2];
+  assertEq((tr.meldshapingSlots || []).map(s => `${s.prcLevel}:${s.targets[0]}`).join(','),
+    '2:Totemist,3:Totemist,4:Totemist,5:Totemist', 'seeded to the whole-PrC target');
+  assertEq(A.el.textContent, 'Totemist 9 / Incarnate 4', 'all four levels to the totemist');
+  // The player gives 4th and 5th to the incarnate.
+  tr.meldshapingSlots[2].targets = ['Incarnate'];
+  tr.meldshapingSlots[3].targets = ['Incarnate'];
+  A.refreshMeldshapingAdvanceTarget(tr);
+  assertEq(tr.meldshapingSlots.map(s => s.targets[0]).join(','),
+    'Totemist,Totemist,Incarnate,Incarnate', 'the picks survive a reseed');
+  A.refreshAllMeldshaping();
+  assertEq(A.el.textContent, 'Totemist 7 / Incarnate 6', 'each class counts its own levels');
+  const want = col('Totemist', 7, 'essentia') + col('Incarnate', 6, 'essentia');
+  assertEq(A.els['#sm-max-essentia'].value, String(want), 'the pool sums the two allocated rows');
+  // A slot above the PrC's level does not count.
+  tr.level = 4;
+  assertEq(String(A.effectiveMeldshapingClassLevel(pool[1])), '5', 'the 5th-level slot needs 5th level');
+  tr.level = 6;
+  // Remove the incarnate: no second meldshaper, no slots, everything back to the totemist.
+  pool.splice(1, 1);
+  A.refreshMeldshapingAdvanceTarget(tr);
+  assert(tr.meldshapingSlots === undefined, 'one meldshaper left: slots dropped');
+  assertEq(String(A.effectiveMeldshapingClassLevel(pool[0])), '9', 'the whole PrC to the totemist');
+});
+
+test('meldshaping per-level slots: saved, loaded, kept, merged and drawn', () => {
+  const src = readSource('class-picker.js');
+  assert(/meldshapingSlots:\s+e\.meldshapingSlots,/.test(src), 'collectData saves the slots');
+  assert((src.match(/meldshapingSlots:\s+stub\.meldshapingSlots\s+\|\| undefined,/g) || []).length === 2,
+    'both load stubs restore them');
+  assert(/'meldshapingAdvancesTarget',\s*'meldshapingSlots',/.test(src), 'a stamp key');
+  assert(/entry\.meldshapingSlots = kept\.meldshapingSlots\.map/.test(src), 'kept on re-apply');
+  assert(/out\.meldshapingSlots = other\.meldshapingSlots\.slice\(\)/.test(src), 'the gestalt merge');
+  const choosers = extractFunctionBody(src, 'renderAdvancerChoosers');
+  assert(choosers.indexOf('renderMeldshapingChooser') >= 0 &&
+         choosers.indexOf('renderMeldshapingChooser') < choosers.indexOf('if (!advancers.length) return;'),
+    'the meld chooser is drawn even with no spell advancer');
+  const slot = extractFunctionBody(src, 'renderChoiceSlot');
+  assert(/opts && opts\.group/.test(slot) && /opts && opts\.onChange/.test(slot),
+    'renderChoiceSlot is reused (group suffix, change hook), not copied');
+  assert(/renderChoiceSlot\(slotRow, adv, slot, candidates, null, \{ group: 'meld', onChange \}\)/
+    .test(extractFunctionBody(src, 'renderMeldshapingChooser')), 'the meld chooser calls it');
 });
 
 test('meldshaping pillar: wired at every site the mystery pillar is', () => {
@@ -9365,12 +9620,16 @@ test('ability table: Misc (catch-all, hides empty) + Temp delta column; no Temp 
     'index.html: the old ability Temp Mod spans (#x-tempmod) must be removed.');
 
   const app = readSource('app.js');
-  const body = extractFunctionBody(app, 'getAbilityMod');
+  // The score assembly moved into getAbilityScore (2026-12-08, the soulmeld
+  // cap needs the SCORE); getAbilityMod is its modifier.
+  const body = extractFunctionBody(app, 'getAbilityScore');
   assert(/-temp`?\)?\.value|#\$\{ab\}-temp/.test(body) && /score\s*\+=/.test(body),
-    'app.js#getAbilityMod must add the Temp value to the score as a delta ' +
+    'app.js#getAbilityScore must add the Temp value to the score as a delta ' +
     '(not replace the base score).');
   assert(!/active\s*=\s*temp/.test(body),
-    'app.js#getAbilityMod must NOT use the old temp-replaces-base logic.');
+    'app.js#getAbilityScore must NOT use the old temp-replaces-base logic.');
+  assert(/getAbilityScore\(ability, abilityBonuses\)/.test(extractFunctionBody(app, 'getAbilityMod')),
+    'app.js#getAbilityMod must read its score from getAbilityScore (Temp included).');
 
   const ch = readSource('character.js');
   assert(/-temp-adj/.test(ch),

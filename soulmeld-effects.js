@@ -1842,5 +1842,7 @@ const SoulmeldEffects = (function () {
     dbRowsFor, dbGrantsFor,
     collectData, loadData,
     TYPES, APPLIES,
+    // equipment.js's chakra-access warning reads the same slot map (lead 5).
+    chakrasForSlot,
   };
 })();

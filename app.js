@@ -94,6 +94,21 @@
   // Get ability modifier (used by multiple modules)
   // ============================================================
   function getAbilityMod(ability, abilityBonuses) {
+    const score = getAbilityScore(ability, abilityBonuses);
+    return score == null ? 0 : DND35.abilityModifier(score);
+  }
+
+  // The SCORE getAbilityMod reads its modifier from (extracted 2026-12-08, the
+  // modifier is unchanged). null for a nonability. `opts.includeTemp` (default
+  // true) adds the #<ab>-temp field: "a temporary ADJUSTMENT to the score".
+  //
+  // The soulmeld cap reads it with includeTemp false and the no-Buff-Stack
+  // bonuses (bonuses.soulmeldCapConScore below). Ryan, 2026-12-08: "no,
+  // temporary effects shouldn't change it (though items giving a persistent
+  // bonus should)". The temp field mixes buffs with ability damage, so typed
+  // Con damage does not lower the cap either.
+  function getAbilityScore(ability, abilityBonuses, opts) {
+    const includeTemp = !opts || opts.includeTemp !== false;
     const ab = ability.toLowerCase();
     const base = $(`#${ab}-score`)?.value;
     const race = $(`#${ab}-race`)?.value;
@@ -115,11 +130,11 @@
     // computing a Con modifier of -6, and Kell (blank Con, +2) -4, both
     // feeding HP, Fort saves and Concentration. Blank base parsed as 0, then
     // the modifiers were added on top.
-    if ($(`#${ab}-nonability`)?.checked) return 0;
+    if ($(`#${ab}-nonability`)?.checked) return null;
     // Legacy: a dash that reached the field before it was `type=number`
     // (or via an imported save). Kept so such a value still reads as a
     // nonability rather than silently becoming 0.
-    if (base === "—" || base === "–" || base === "-") return 0;
+    if (base === "—" || base === "–" || base === "-") return null;
     let score = parseInt(base) || 0;
     score += parseInt(race) || 0;  // racial adjustment always applies
     score += parseInt(tpl)  || 0;  // template adjustment (Half-Dragon, etc.)
@@ -127,8 +142,8 @@
     // Temp is a temporary ADJUSTMENT to the score (e.g. +4 Bull's Strength,
     // -2 ability damage), not a full alternate score — so it stacks like
     // every other modifier rather than replacing the base.
-    score += parseInt($(`#${ab}-temp`)?.value) || 0;
-    return DND35.abilityModifier(score);
+    if (includeTemp) score += parseInt($(`#${ab}-temp`)?.value) || 0;
+    return score;
   }
 
   // ============================================================
@@ -497,6 +512,12 @@
     const getModWithBonuses = (ability) => getAbilityMod(ability, bonuses.abilities);
     // Bonus spells and bonus PP only: the modifier without the Buff Stack's rows.
     bonuses.bonusSpellAbilityMod = (ability) => getAbilityMod(ability, bonuses.abilitiesNoBuffs);
+    // The soulmeld cap's Constitution: base + racial + template + the persistent
+    // (non-Buff-Stack) rows, WITHOUT the Temp field (Ryan, 2026-12-08: "no,
+    // temporary effects shouldn't change it (though items giving a persistent
+    // bonus should)"). magic_of_incarnum_oef.txt L1858-1864.
+    bonuses.soulmeldCapConScore = getAbilityScore("CON", bonuses.abilitiesNoBuffs,
+                                                  { includeTemp: false });
 
     Character.recalc(getModWithBonuses, bonuses);
     Skills.recalc(getModWithBonuses);
@@ -511,6 +532,10 @@
     }
     Spells.recalc(getModWithBonuses, bonuses);
     Equipment.updatePaperDoll();
+    if (typeof ClassPicker !== "undefined" && ClassPicker.refreshMeldshapingCounts) {
+      ClassPicker.refreshMeldshapingCounts();
+    }
+    if (Equipment.setSoulmeldCapCon) Equipment.setSoulmeldCapCon(bonuses.soulmeldCapConScore);
 
     // Re-run the audit after every recalc so the floating widget
     // reflects current state across all tabs.

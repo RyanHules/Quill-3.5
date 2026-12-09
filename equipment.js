@@ -700,7 +700,7 @@ const Equipment = (function () {
     // is a read-only span and is not saved.
     countersDiv.innerHTML = `
       <div class="field field-sm"><label>Meldshaper Level</label><span id="sm-meldshaper-level" class="calc-field" title="No meldshaping class (incarnate, soulborn or totemist).">—</span></div>
-      <div class="field field-sm"><label>Max Soulmelds</label><input type="number" id="sm-max-soulmelds" min="0" value="0"></div>
+      <div class="field field-sm"><label>Max Soulmelds</label><input type="number" id="sm-max-soulmelds" min="0" value="0"><span id="sm-con-cap-note" class="sm-cap-note" hidden></span></div>
       <div class="field field-sm"><label>Max Essentia</label><input type="number" id="sm-max-essentia" min="0" value="0"></div>
       <div class="field field-sm"><label>Max Binds</label><input type="number" id="sm-max-binds" min="0" value="0"></div>
       <div class="field field-sm"><label>Base Capacity</label><input type="number" id="sm-base-capacity" min="0" value="0"><span id="sm-cap-bonus-note" class="sm-cap-note" hidden></span></div>
@@ -1343,8 +1343,24 @@ const Equipment = (function () {
 
   function recalcSoulmelds() {
     let shaped = 0, essentia = 0, binds = 0;
+    // Chakra access (lead 5, warn never gate): ClassPicker.openChakras is null when
+    // nothing in the build opens a chakra, and then nothing warns.
+    const open = (typeof ClassPicker !== "undefined" && ClassPicker.openChakras)
+      ? ClassPicker.openChakras() : null;
+    const markBound = (cb, slotId) => {
+      if (!cb) return;
+      const wrap = cb.closest("label") || cb;
+      const closed = cb.checked && chakraClosed(slotId, open);
+      wrap.classList.toggle("sm-chakra-closed", closed);
+      wrap.title = closed
+        ? `No class or feat in this build opens the ${slotChakras(slotId).join(" / ")} ` +
+          `chakra yet (each class's Special column lists the chakras it opens).`
+        : "";
+    };
 
     $$(".magic-item-slot[data-slot-id]").forEach(slot => {
+      markBound(slot.querySelector(".slot-sm-bound"), slot.dataset.slotId);
+      markBound(slot.querySelector(".slot-sm2-bound"), slot.dataset.slotId);
       if (!slot.querySelector(".slot-soulmeld-check")?.checked) return;
       shaped++;
       binds += slot.querySelector(".slot-sm-bound")?.checked ? 1 : 0;
@@ -1356,6 +1372,8 @@ const Equipment = (function () {
       }
     });
 
+    markBound($("#totem-sm-bound"), "totem");
+    markBound($("#totem-sm2-bound"), "totem");
     // Totem
     if ($("#totem-sm-name")?.value) {
       shaped++;
@@ -1372,9 +1390,58 @@ const Equipment = (function () {
     const maxEss = parseInt($("#sm-max-essentia")?.value) || 0;
     const maxBinds = parseInt($("#sm-max-binds")?.value) || 0;
 
-    setCounterDisplay("sm-count-shaped", shaped, maxSm);
+    // The Constitution cap (magic_of_incarnum_oef.txt L1858-1864): "Your maximum
+    // number of simultaneously shaped soulmelds is equal to your Constitution
+    // score -10, or the number indicated in your class table, whichever is less."
+    // On the TOTAL across classes (the incarnate 6 / totemist 6 example, L1837-1841,
+    // needs "at least an 18 Constitution" for 4 + 4). The field keeps the class and
+    // feat count; the cap binds the Shaped check and is named in a note.
+    const effSm = soulmeldLimit(maxSm, soulmeldCapCon);
+    const capNote = $("#sm-con-cap-note");
+    if (capNote) {
+      const binds = maxSm > 0 && effSm < maxSm;
+      capNote.hidden = !binds;
+      capNote.textContent = binds ? `Con cap ${effSm}` : "";
+      capNote.title = binds
+        ? `Constitution ${soulmeldCapCon} − 10 = ${effSm}, less than ${maxSm} ` +
+          `(magic_of_incarnum_oef.txt L1858-1864). Persistent Con only: Buff Stack ` +
+          `and Temp do not count (Ryan, 2026-12-08).`
+        : "";
+    }
+    setCounterDisplay("sm-count-shaped", shaped, effSm);
+    if (maxSm > 0 && effSm === 0) $("#sm-count-shaped")?.classList.toggle("counter-over", shaped > 0);
     setCounterDisplay("sm-count-essentia", essentia, maxEss);
     setCounterDisplay("sm-count-binds", binds, maxBinds);
+  }
+
+  // A body slot's chakras: soulmeld-effects' chakrasForSlot (itself read from
+  // soulmeld-picker's SLOT_TO_CHAKRAS, never copied; the head slot is crown OR brow).
+  // Closed when the build opens chakras (open non-null) and none of the slot's is
+  // among them.
+  function slotChakras(slotId) {
+    if (typeof SoulmeldEffects !== "undefined" && SoulmeldEffects.chakrasForSlot) {
+      return SoulmeldEffects.chakrasForSlot(slotId);
+    }
+    return [];
+  }
+  function chakraClosed(slotId, open) {
+    if (!open) return false;
+    const cs = slotChakras(slotId).map(c => String(c).toLowerCase());
+    return cs.length > 0 && !cs.some(c => open.has(c));
+  }
+
+  // The soulmeld limit: min(the class / feat count, Constitution - 10), never
+  // below 0. A null Con (no score, or not yet computed) leaves the count alone.
+  let soulmeldCapCon = null;
+  function soulmeldLimit(count, con) {
+    if (con == null || !Number.isFinite(Number(con))) return count;
+    return Math.max(0, Math.min(count, Number(con) - 10));
+  }
+  // Called by app.js recalcAll on every recalc, so the cap AND the chakra-access
+  // warnings follow a Con edit, an item, a level-up or a feat with no soulmeld edit.
+  function setSoulmeldCapCon(con) {
+    soulmeldCapCon = con;
+    recalcSoulmelds();
   }
 
   function setCounterDisplay(id, current, max) {
@@ -2261,6 +2328,8 @@ const Equipment = (function () {
     getActiveSaveBonuses,
     getActiveGrappleBonus,
     updatePaperDoll, collectData, loadData,
+    // app.js recalcAll passes the soulmeld cap's Constitution (persistent only).
+    setSoulmeldCapCon, soulmeldLimit,
     // Exposed so other item surfaces (e.g. the Magic Items list) can
     // reuse the same name→DB rules lookup the Possessions ⓘ panel uses.
     renderItemRules,

@@ -2194,6 +2194,13 @@
   //   - perLevelChoice advancer (Ultimate Magus): one row per advancing
   //     PrC level, with checkboxes for prepared and spontaneous slots.
   function renderAdvancerChoosers(listEl) {
+    // Meldshaping per-level picks (lead 6), drawn whether or not any SPELL advancer
+    // is present: a Totem Rager advances no spellcasting.
+    for (const adv of classPool()) {
+      if (Array.isArray(adv.meldshapingSlots) && adv.meldshapingSlots.length) {
+        renderMeldshapingChooser(listEl, adv);
+      }
+    }
     // Union: advancers on EITHER gestalt side get a chooser (track-agnostic).
     const advancers = classPool().filter(e =>
       e.advancesTypes && e.advancesTypes.length);
@@ -2727,13 +2734,51 @@
     listEl.appendChild(wrap);
   }
 
+  // The meldshaping per-level chooser (lead 6): one radio group per passed advancing
+  // level, naming the base meldshapers, in renderPerLevelChooser's grid. Writes
+  // through renderChoiceSlot (group 'meld', so a Soulcaster's spell picks at the same
+  // level stay their own group) and refreshes the meldshaping counts, not the spells.
+  function renderMeldshapingChooser(listEl, adv) {
+    const wrap = document.createElement('div');
+    wrap.className = 'mc-advance-perlevel mc-advance-perlevel-meld';
+    wrap.style.cssText =
+      'flex:1 1 100%; font-size:0.82em; ' +
+      'padding:0.4rem 0.6rem; background:rgba(var(--overlay-rgb), 0.03); ' +
+      'border-left:2px solid var(--steel); border-radius:0 3px 3px 0; ' +
+      'display:grid; grid-template-columns:auto 1fr; gap:0.2rem 0.6rem; ' +
+      'align-items:center;';
+    const header = document.createElement('div');
+    header.style.cssText = 'grid-column:1 / -1; opacity:0.7;';
+    header.textContent = `${adv.className} ${adv.level} — meldshaping, per level`;
+    wrap.appendChild(header);
+    const candidates = classPool().filter(e => e !== adv && e.classId
+      && INCARNUM_CLASSES.has(e.className));
+    const onChange = () => { refreshAllMeldshaping(); };
+    for (const slot of adv.meldshapingSlots) {
+      if (slot.prcLevel > (Number(adv.level) || 0)) continue;
+      const lvLbl = document.createElement('span');
+      lvLbl.textContent = `L${slot.prcLevel}:`;
+      lvLbl.style.cssText = 'text-align:right; opacity:0.7;';
+      wrap.appendChild(lvLbl);
+      const slotRow = document.createElement('span');
+      slotRow.style.cssText = 'display:inline-flex; flex-wrap:wrap; gap:0.5rem; align-items:center;';
+      renderChoiceSlot(slotRow, adv, slot, candidates, null, { group: 'meld', onChange });
+      wrap.appendChild(slotRow);
+    }
+    listEl.appendChild(wrap);
+  }
+
   // Render a choice slot: checkboxes (or radios) for each eligible
   // target, filtered by requiresStyles.
   // `forType` is set only in the multi-type case. It scopes this group's
   // radio name and, critically, scopes the WRITE: choosing a new arcane
   // target must replace the slot's arcane pick and leave its divine one
   // alone. Without that, picking Sorcerer would silently drop the Cleric.
-  function renderChoiceSlot(rowEl, adv, slot, candidates, forType) {
+  // `opts` (2026-12-08, the meldshaping pillar's per-level slots reuse this):
+  // `group` suffixes the radio name, so a Soulcaster's spell and meld picks at one
+  // level are separate groups; `onChange` replaces the spell refresh. Unset, the
+  // spell pillar's behaviour is unchanged.
+  function renderChoiceSlot(rowEl, adv, slot, candidates, forType, opts) {
     // Read the pool member's types, so a hand-added target keeps its type
     // (getClassType("Cleric (hand-added)") is null, and picking a new divine
     // target then left the hand-added divine one in the slot as well).
@@ -2753,7 +2798,8 @@
       const cb = document.createElement('input');
       cb.type = adv.allowsMultiAdvance ? 'checkbox' : 'radio';
       cb.name = `mc-slot-${adv.className}-${slot.prcLevel}`
-              + (forType ? `-${forType}` : '');
+              + (forType ? `-${forType}` : '')
+              + (opts && opts.group ? `-${opts.group}` : '');
       cb.value = cand.className;
       cb.checked = (slot.targets || []).includes(cand.className);
       cb.addEventListener('change', () => {
@@ -2773,7 +2819,8 @@
           next = cb.checked ? [cand.className] : [];
         }
         slot.targets = next;
-        refreshAllSpellTabs();
+        if (opts && opts.onChange) opts.onChange();
+        else refreshAllSpellTabs();
         renderClassList();  // re-render to refresh auto-lower resolution
       });
       label.appendChild(cb);
@@ -3501,6 +3548,7 @@
       meldshapingAdvancesLevels:  e.meldshapingAdvancesLevels,
       meldshapingAdvancesTarget:  e.meldshapingAdvancesTarget,
       meldshapingAdvancingLevels: e.meldshapingAdvancingLevels,
+      meldshapingSlots:           e.meldshapingSlots,
       monsterExt: e.monsterExt,
       castsAsChoice: e.castsAsChoice,
       monsterRacial: e.monsterRacial,
@@ -3613,6 +3661,7 @@
         meldshapingAdvancesLevels:  stub.meldshapingAdvancesLevels  || undefined,
         meldshapingAdvancesTarget:  stub.meldshapingAdvancesTarget  || undefined,
         meldshapingAdvancingLevels: stub.meldshapingAdvancingLevels || undefined,
+        meldshapingSlots:           stub.meldshapingSlots           || undefined,
         monsterExt: stub.monsterExt || undefined,
         monsterRacial: stub.monsterRacial || undefined,
       };
@@ -3650,6 +3699,7 @@
       meldshapingAdvancesLevels:  stub.meldshapingAdvancesLevels  || undefined,
       meldshapingAdvancesTarget:  stub.meldshapingAdvancesTarget  || undefined,
       meldshapingAdvancingLevels: stub.meldshapingAdvancingLevels || undefined,
+      meldshapingSlots:           stub.meldshapingSlots           || undefined,
       monsterExt: stub.monsterExt || undefined,
       monsterRacial: stub.monsterRacial || undefined,
     };
@@ -5839,13 +5889,51 @@
     let bonus = 0;
     for (const e of classPool()) {   // union — both sides
       if (e === target) continue;
-      if (!e.meldshapingAdvancesLevels) continue;
-      const tgt = e.meldshapingAdvancesTarget;
-      if (tgt && tgt.toLowerCase() === target.className.toLowerCase()) {
-        bonus += e.meldshapingAdvancesLevels;
-      }
+      bonus += meldshapingFullLevelsTo(e, target);
     }
     return (Number(target.level) || 0) + bonus;
+  }
+
+  // The full-advance levels advancer `e` gives base meldshaper `target` (lead 6,
+  // Ryan 2026-12-08: A2). Per-level slots when it has them: with two or more base
+  // meldshapers "you must decide to which class to add each level for the purpose of
+  // determining your essentia pool, meldshaper level, and the number of soulmelds and
+  // chakra binds available" (magic_of_incarnum_oef.txt L13425-13429). Otherwise every
+  // level goes to its one target.
+  function meldshapingFullLevelsTo(e, target) {
+    if (!e || !e.meldshapingAdvancesLevels) return 0;
+    const name = String(target.className || '').toLowerCase();
+    if (Array.isArray(e.meldshapingSlots) && e.meldshapingSlots.length) {
+      const lvl = Number(e.level) || 0;
+      return e.meldshapingSlots.filter(s => s && s.prcLevel <= lvl
+        && (s.targets || []).some(t => String(t).toLowerCase() === name)).length;
+    }
+    const tgt = e.meldshapingAdvancesTarget;
+    return tgt && tgt.toLowerCase() === name ? e.meldshapingAdvancesLevels : 0;
+  }
+
+  // Seed / refresh `entry.meldshapingSlots`, the spell pillar's advancementSlots
+  // SHAPE ({prcLevel, kind: 'choice', targets: [name]}) under its own key: a
+  // Soulcaster or Sapphire Hierarch can hold spell slots AND meld slots. Only with two
+  // or more base meldshapers; one meldshaper keeps the whole-PrC target. A pick that
+  // still names a base meldshaper in the pool survives; the default is the whole-PrC
+  // target. Necrocarnate (level-only, no multi-class clause) never gets slots.
+  function seedMeldshapingSlots(entry) {
+    const levels = entry.meldshapingAdvancingLevels || [];
+    const bases = classPool().filter(e => e !== entry && e.classId
+      && INCARNUM_CLASSES.has(e.className)).map(e => e.className);
+    if (!entry.meldshapingAdvancesLevels || !levels.length || bases.length < 2) {
+      delete entry.meldshapingSlots;
+      return;
+    }
+    const def = bases.includes(entry.meldshapingAdvancesTarget)
+      ? entry.meldshapingAdvancesTarget : bases[0];
+    const prev = new Map((entry.meldshapingSlots || []).map(s => [s.prcLevel, s]));
+    entry.meldshapingSlots = levels.map((lvl) => {
+      const p = prev.get(lvl);
+      const t = p && (p.targets || [])[0];
+      return { prcLevel: lvl, kind: 'choice', targets: [bases.includes(t) ? t : def] };
+    });
   }
 
   // A base meldshaper's meldshaper level, with the parts it came from. Its own
@@ -5861,8 +5949,8 @@
     for (const e of classPool()) {   // union — both sides
       if (e === target) continue;
       const tgt = e.meldshapingAdvancesTarget;
-      if (!tgt || tgt.toLowerCase() !== target.className.toLowerCase()) continue;
-      const add = (e.meldshapingAdvancesLevels || 0) + meldshaperLevelOnlyLevels(e);
+      const whole = !!tgt && tgt.toLowerCase() === target.className.toLowerCase();
+      const add = meldshapingFullLevelsTo(e, target) + (whole ? meldshaperLevelOnlyLevels(e) : 0);
       if (!add) continue;
       levels += add;
       parts.push(`${e.className} +${add}`);
@@ -5896,6 +5984,11 @@
   }
 
   function refreshMeldshapingAdvanceTarget(entry) {
+    refreshMeldshapingWholeTarget(entry);
+    seedMeldshapingSlots(entry);
+  }
+
+  function refreshMeldshapingWholeTarget(entry) {
     // An entry needs a target for ANY of the three things it can give a base
     // meldshaper: full advances, level-only levels, or its own printed increments.
     // The increments are checked on their own so they never hinge on the rule.
@@ -6047,26 +6140,246 @@
   // 20), and the Equipment tab's read-only Meldshaper Level shows each one's
   // meldshaper level. populateIncarnumCounts keeps its rule: it fills a counter
   // only while it is empty, "0", or still auto-filled, so a typed value stands.
-  function refreshAllMeldshaping() {
-    const shown = [];
-    for (const target of classPool()) {   // union — both gestalt sides
-      if (!INCARNUM_CLASSES.has(target.className) || !target.classId) continue;
-      const eff = Math.min(20, effectiveMeldshapingClassLevel(target));
-      // Increments a PrC grants of its own (Necrocarnate), ADDED to the counts row:
-      // they raise soulmelds / binds, never the row's level and never essentia.
-      const extra = { soulmelds: 0, chakra_binds: 0 };
-      for (const e of classPool()) {   // union — both sides
-        if (e === target) continue;
-        const tgt = e.meldshapingAdvancesTarget;
-        if (!tgt || tgt.toLowerCase() !== target.className.toLowerCase()) continue;
-        const inc = meldshapingIncrementsOf(e);
-        extra.soulmelds += inc.soulmelds;
-        extra.chakra_binds += inc.chakra_binds;
+  // ---- The soulmeld counters as TOTALS (2026-12-08, Ryan approved C1) ----------
+  // Magic of Incarnum combines counts across classes (magic_of_incarnum_oef.txt
+  // L1824-1846): "a single essentia pool consisting of all the essentia you have
+  // acquired from your class levels and other sources" (L1824-1826), soulmelds and
+  // binds per class ("four incarnate soulmelds and four totemist soulmelds",
+  // L1839-1840). The sheet has ONE counter set and soulmeld slots carry no class,
+  // so it shows the SUM; which list / chakra each class's melds use is not modelled.
+  // The Constitution cap on the soulmeld total is equipment.js recalcSoulmelds'.
+  //
+  // A COUNT SOURCE is any class whose table row carries a count column, found from
+  // the data: the three base meldshapers at their effective level, and Spinemeld
+  // Warrior / Umbral Disciple / Incandescent Champion at their own.
+
+  // "You gain 1 point of essentia." ends 28 Magic of Incarnum feat benefits (e.g.
+  // Azure Enmity, magic_of_incarnum_oef.txt L3370), each +1 per copy taken. Read
+  // from the DB so a re-walk is picked up; test_db.TestIncarnumCountFeats pins the
+  // 28 and the sentence. Bonus Essentia's own benefit starts with the same words.
+  const ESSENTIA_FEAT_SENTENCE = 'You gain 1 point of essentia.';
+  // Races: "Essentia Pool: An azurin's essentia pool is permanently increased by 1"
+  // (L690-692), the duskling's the same (L915-917). Matched on the printed trait
+  // NAME: the DB's two trait descriptions are paraphrases ("Permanent +1
+  // essentia...", a TODO lead), so the printed sentence is not there to match.
+  const ESSENTIA_RACE_PHRASE = '"name": "Essentia Pool"';
+  // The feats whose counts are not that sentence (magic_of_incarnum_oef.txt):
+  //   Bonus Essentia (L3506-3511): "You gain 1 point of essentia. If you are capable
+  //     of shaping soulmelds, you instead gain 2 points of essentia." Not repeatable.
+  //   Bonus Soulmeld [Epic] (L22914-22923): "The number of soulmelds for that class
+  //     you can have shaped at any given time increases by one." Repeatable.
+  //   Epic Essentia [Epic] (L22924-22931): "You gain 3 points of essentia."
+  //     Repeatable.
+  //   Extra Chakra Bind [Epic] (L22932-22939): "The number of chakras to which you
+  //     can bind soulmelds increases by one." Repeatable.
+  const INCARNUM_COUNT_FEATS = {
+    'bonus essentia':    { essentia: 1, essentiaIfShaper: 2 },
+    'bonus soulmeld':    { soulmelds: 1 },
+    'epic essentia':     { essentia: 3 },
+    'extra chakra bind': { chakra_binds: 1 },
+  };
+  let _essentiaNames = null;
+  function essentiaGrantNames() {
+    if (_essentiaNames) return _essentiaNames;
+    const out = { feats: new Set(), races: new Set() };
+    try {
+      for (const r of DB.query("SELECT name FROM entry WHERE type = 'feat' AND " +
+          "json_extract(data, '$.benefit') LIKE ?", ['%' + ESSENTIA_FEAT_SENTENCE + '%'])) {
+        out.feats.add(String(r.name).toLowerCase());
       }
-      if (eff >= 1) populateIncarnumCounts(target.className, eff, target.classId, extra);
-      shown.push(meldshaperLevelOf(target));
+      for (const r of DB.query("SELECT name FROM entry WHERE type = 'race' AND data LIKE ?",
+          ['%' + ESSENTIA_RACE_PHRASE + '%'])) {
+        out.races.add(String(r.name).toLowerCase());
+      }
+    } catch (e) { return out; }   // no DB yet: count nothing, cache nothing
+    _essentiaNames = out;
+    return out;
+  }
+  // Each taken feat's name (line one, a trailing "(choice)" dropped, lower-cased),
+  // with its copy count: the Feats tab's own reading (feats.js hasFeat).
+  function takenFeatCounts() {
+    const counts = new Map();
+    if (typeof document === 'undefined') return counts;
+    document.querySelectorAll('#feats-container .feat-entry').forEach((ta) => {
+      const n = String(ta.value || '').trim().split(/\r?\n/)[0].trim()
+        .toLowerCase().replace(/\s*\([^)]*\)\s*$/, '');
+      if (n) counts.set(n, (counts.get(n) || 0) + 1);
+    });
+    return counts;
+  }
+  function characterRaceName() {
+    if (typeof document === 'undefined') return '';
+    const el = document.querySelector('#char-race');
+    return String((el && el.value) || '').trim().toLowerCase();
+  }
+  // What feats and the race add: { soulmelds, essentia, chakra_binds, why: [] }.
+  function incarnumGrantCounts(canShape) {
+    const out = { soulmelds: 0, essentia: 0, chakra_binds: 0, why: [] };
+    const names = essentiaGrantNames();
+    for (const [name, n] of takenFeatCounts()) {
+      const special = INCARNUM_COUNT_FEATS[name];
+      if (special) {
+        if (special.essentia) {
+          const per = (canShape && special.essentiaIfShaper) || special.essentia;
+          // Bonus Essentia is not repeatable: one copy counts.
+          const copies = special.essentiaIfShaper ? 1 : n;
+          out.essentia += per * copies;
+          out.why.push(`${name}: +${per * copies} essentia`);
+        }
+        if (special.soulmelds) { out.soulmelds += n; out.why.push(`${name}: +${n} soulmeld`); }
+        if (special.chakra_binds) { out.chakra_binds += n; out.why.push(`${name}: +${n} bind`); }
+      } else if (names.feats.has(name)) {
+        out.essentia += n;
+        out.why.push(`${name}: +${n} essentia`);
+      }
     }
-    renderMeldshaperLevel(shown);
+    const race = characterRaceName();
+    if (race && names.races.has(race)) { out.essentia += 1; out.why.push(`${race}: +1 essentia`); }
+    return out;
+  }
+
+  // The class sums: { totals, why, canShape, marker, shown }.
+  function incarnumClassCounts() {
+    const totals = { soulmelds: 0, essentia: 0, chakra_binds: 0 };
+    const why = [];
+    const shown = [];
+    let canShape = false, marker = null;
+    for (const e of classPool()) {   // union — both gestalt sides
+      if (!e.classId || !e.className) continue;
+      const isBase = INCARNUM_CLASSES.has(e.className);
+      const lvl = isBase ? Math.min(20, effectiveMeldshapingClassLevel(e)) : (Number(e.level) || 0);
+      if (isBase) shown.push(meldshaperLevelOf(e));
+      if (lvl < 1) continue;
+      const row = classTableRowAt(e.classId, lvl);
+      const cols = row && row.columns;
+      if (!cols || (cols.soulmelds == null && cols.essentia == null && cols.chakra_binds == null)) continue;
+      marker = marker || e.className;
+      // Increments a PrC grants of its own (Necrocarnate), ADDED to its target's
+      // row: they raise soulmelds / binds, never the row's level and never essentia.
+      const extra = { soulmelds: 0, chakra_binds: 0 };
+      if (isBase) {
+        for (const o of classPool()) {   // union — both sides
+          if (o === e) continue;
+          const tgt = o.meldshapingAdvancesTarget;
+          if (!tgt || tgt.toLowerCase() !== e.className.toLowerCase()) continue;
+          const inc = meldshapingIncrementsOf(o);
+          extra.soulmelds += inc.soulmelds;
+          extra.chakra_binds += inc.chakra_binds;
+        }
+      } else if (cols.soulmelds != null) {
+        // A meldshaper of its own (Spinemeld Warrior): "Your meldshaper level for
+        // these soulmelds equals your spinemeld warrior level" (L15798-15799).
+        // Not an advancement target (Ryan, 2026-12-08).
+        shown.push({ className: e.className, level: lvl, half: false,
+                     parts: [`${e.className} ${lvl}`] });
+      }
+      const bits = [];
+      for (const k of ['soulmelds', 'essentia', 'chakra_binds']) {
+        if (cols[k] == null) continue;
+        const n = (Number(cols[k]) || 0) + (extra[k] || 0);
+        totals[k] += n;
+        bits.push(`${n} ${k === 'chakra_binds' ? 'binds' : k}`);
+      }
+      if ((Number(cols.soulmelds) || 0) > 0) canShape = true;
+      why.push(`${e.className} ${lvl}: ${bits.join(', ')}`);
+    }
+    return { totals, why, canShape, marker, shown };
+  }
+
+  function refreshAllMeldshaping() {
+    const cls = incarnumClassCounts();
+    const add = incarnumGrantCounts(cls.canShape);
+    const granted = add.soulmelds || add.essentia || add.chakra_binds;
+    // A character with no count-source class can still have an essentia pool from
+    // feats or race ("If he doesn't have an essentia pool, this trait grants him
+    // one", L690-692); its marker is then its first class.
+    const own = classPool().filter(e => e.classId && e.className).map(e => e.className);
+    const marker = cls.marker || (granted ? own[0] : null);
+    if (marker) {
+      const t = cls.totals;
+      writeIncarnumTotals(marker, {
+        soulmelds: t.soulmelds + add.soulmelds,
+        essentia: t.essentia + add.essentia,
+        chakra_binds: t.chakra_binds + add.chakra_binds,
+      }, cls.why.concat(add.why), new Set(own));
+    }
+    renderMeldshaperLevel(cls.shown);
+  }
+
+  // The one writer of #sm-max-soulmelds / -essentia / -binds. A typed value wins:
+  // a field is rewritten only while empty, "0", or still marked by one of the
+  // character's classes. The marker is a CLASS name because _fromClassMarkers
+  // persists only markers naming the character's own classes (collectData /
+  // loadData), so an auto-filled total keeps tracking after a reload.
+  function writeIncarnumTotals(marker, totals, why, ownClasses) {
+    if (typeof document === 'undefined') return;
+    const tip = why.join('\n');
+    const set = (sel, val) => {
+      const el = document.querySelector(sel);
+      if (!el) return;
+      const cur = (el.value || '').trim();
+      const stillAuto = !!el.dataset.fromClass && ownClasses.has(el.dataset.fromClass);
+      if (cur !== '' && cur !== '0' && !stillAuto) return;
+      el.dataset.fromClass = marker;
+      el.title = tip;
+      if (!el.dataset.fromClassWired) {
+        el.dataset.fromClassWired = '1';
+        el.addEventListener('input', (ev) => {
+          if (ev.isTrusted) delete el.dataset.fromClass;
+        });
+      }
+      if (cur === String(val)) return;
+      el.value = String(val);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    set('#sm-max-soulmelds', totals.soulmelds);
+    set('#sm-max-essentia', totals.essentia);
+    set('#sm-max-binds', totals.chakra_binds);
+  }
+
+  // ---- Chakra access (lead 5, 2026-12-08: WARN, never gate; Ryan approved T1) ----
+  // Each class prints the chakras it opens in its Special column: "Chakra binds
+  // (crown, feet, hands)", "Chakra bind (heart)", "Totem chakra bind (+1 capacity)".
+  // The full advancers print their own ("You do not, however, gain any other
+  // abilities of that class, such as new tiers of chakra binds", so the BASE class
+  // opens tiers by its own level, not its effective one). A parenthetical that names
+  // no chakra ("+1 capacity", "double bind", "+1 meldshaper level") is an upgrade.
+  // Feats: Open Least / Lesser / Greater Chakra (X) (magic_of_incarnum_oef.txt
+  // headers L3952 / L3978 / L3938: "choose one of the following chakras"), Open
+  // Heart / Soul Chakra [Epic] (headers L22940 / L22953). Multiclass access is by
+  // class (L1831-1836); the sheet's slots carry no class, so this is the UNION.
+  const CHAKRA_NAMES = new Set(['crown', 'feet', 'hands', 'arms', 'brow', 'shoulders',
+    'throat', 'waist', 'heart', 'soul', 'totem']);
+  const CHAKRA_CELL_RE = /(totem\s+)?chakra\s+binds?\s*\(([^)]*)\)/gi;
+  // null when nothing in the build opens a chakra (no warnings then); else a Set of
+  // lower-cased chakra names.
+  function openChakras() {
+    const open = new Set();
+    let any = false;
+    for (const e of classPool()) {   // union — both gestalt sides
+      if (!e.classId) continue;
+      for (const r of levelsUpTo(e.classId, Number(e.level) || 0)) {
+        const sp = String(r.special || '');
+        for (const m of sp.matchAll(CHAKRA_CELL_RE)) {
+          any = true;
+          if (m[1]) { open.add('totem'); continue; }
+          for (const part of m[2].split(/,|\band\b/)) {
+            const c = part.trim().toLowerCase();
+            if (CHAKRA_NAMES.has(c)) open.add(c);
+          }
+        }
+      }
+    }
+    if (typeof document !== 'undefined') {
+      document.querySelectorAll('#feats-container .feat-entry').forEach((ta) => {
+        const line = String(ta.value || '').trim().split(/\r?\n/)[0].trim().toLowerCase();
+        let m = line.match(/^open (?:least|lesser|greater) chakra\s*\(([^)]+)\)/);
+        if (m && CHAKRA_NAMES.has(m[1].trim())) { open.add(m[1].trim()); any = true; return; }
+        m = line.match(/^open (heart|soul) chakra\b/);
+        if (m) { open.add(m[1]); any = true; }
+      });
+    }
+    return any ? open : null;
   }
 
   function renderMeldshaperLevel(list) {
@@ -6822,6 +7135,7 @@
     'invocationAdvancesLevels', 'invocationAdvancingLevels', 'invocationAdvancesTarget',
     'mysteryAdvancesLevels', 'mysteryAdvancingLevels', 'mysteryAdvancesTarget',
     'meldshapingAdvancesLevels', 'meldshapingAdvancingLevels', 'meldshapingAdvancesTarget',
+    'meldshapingSlots',
   ];
   function stampAdvancement(entry, level, prev) {
     // Read the choices first: `prev` may be `entry` itself, cleared just below.
@@ -6833,6 +7147,7 @@
       invocationAdvancesTarget: prev.invocationAdvancesTarget,
       mysteryAdvancesTarget: prev.mysteryAdvancesTarget,
       meldshapingAdvancesTarget: prev.meldshapingAdvancesTarget,
+      meldshapingSlots: prev.meldshapingSlots,
     } : null;
     for (const k of ADVANCEMENT_STAMP_KEYS) delete entry[k];
     // Detect "+1 caster level of existing X spellcasting class" PrCs.
@@ -6947,6 +7262,11 @@
       if (kept.meldshapingAdvancesTarget) {
         entry.meldshapingAdvancesTarget = kept.meldshapingAdvancesTarget;
       }
+      // The player's per-level picks survive a re-apply; seedMeldshapingSlots then
+      // drops levels the PrC no longer has and re-defaults a pick whose class left.
+      if (Array.isArray(kept.meldshapingSlots)) {
+        entry.meldshapingSlots = kept.meldshapingSlots.map(s => Object.assign({}, s));
+      }
     }
     // Seed advancementSlots for new perLevelChoice entries (or freshly
     // re-added slots after a level bump). Defaults each slot to the
@@ -6975,6 +7295,8 @@
       invocationAdvancesTarget: base && base.invocationAdvancesTarget,
       mysteryAdvancesTarget: base && base.mysteryAdvancesTarget,
       meldshapingAdvancesTarget: base && base.meldshapingAdvancesTarget,
+      meldshapingSlots: base && Array.isArray(base.meldshapingSlots)
+        ? base.meldshapingSlots.slice() : undefined,
     };
     for (const [other, os] of spans) {
       if (other === raw || os.primary !== raw) continue;
@@ -7004,6 +7326,9 @@
       }
       if (!out.meldshapingAdvancesTarget && other.meldshapingAdvancesTarget) {
         out.meldshapingAdvancesTarget = other.meldshapingAdvancesTarget;
+      }
+      if (!out.meldshapingSlots && Array.isArray(other.meldshapingSlots)) {
+        out.meldshapingSlots = other.meldshapingSlots.slice();
       }
     }
     return out;
@@ -8426,6 +8751,9 @@
     if (cols.essentia     != null) set('#sm-max-essentia',  cols.essentia);
     if (cols.chakra_binds != null) set('#sm-max-binds',
       addBinds ? Number(cols.chakra_binds) + addBinds : cols.chakra_binds);
+    // The apply-time entry point. The counters are TOTALS now (refreshAllMeldshaping,
+    // 2026-12-08), so the class's own row above is superseded straight away.
+    refreshAllMeldshaping();
   }
 
   // Variant classes (variant_of) inherit their PARENT's class features —
@@ -9651,6 +9979,11 @@
     // and for whatever eventually fixes the load path (see reconcileClassPillars
     // for why it is not wired there yet).
     applyCrossClassCasterLevels,
+    // app.js recalcAll: a feat or race edit changes the essentia / soulmeld / bind
+    // totals with no class change.
+    refreshMeldshapingCounts: refreshAllMeldshaping,
+    // equipment.js recalcSoulmelds: warn on a Bound slot whose chakra is not open.
+    openChakras,
     // Read-only: what the rule computes for one class, without writing it.
     // Returns {total, parts, counts} or null.
     computeCasterLevel(className) {

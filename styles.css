@@ -1497,6 +1497,8 @@ input.atk-bonus-auto { background: var(--calc-bg); color: var(--calc-text); font
 .btn-sm-edit:hover { background: var(--panel-hover, var(--gray-383838)); }
 
 .counter-over { background: var(--danger) !important; color: white !important; }
+/* A Bound soulmeld on a chakra no class or feat in the build opens (a warning, not a gate). */
+.sm-chakra-closed { color: var(--danger); text-decoration: underline wavy var(--danger); }
 
 .slot-header {
   display: flex;
