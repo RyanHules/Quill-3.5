@@ -8823,6 +8823,9 @@ test('printed cells: a class prints off its label only where the book really doe
     'Scourge of Chaos 2 ref': 1,                                           // bestiary_of_krynn_revised L13300 (PDF p.127, Ref column)
     'Constructor 8 fort': 1, 'Constructor 8 ref': 1,                       // constructor_prestige_class_fitz L211-215 (Mind's Eye: Constructor)
     'Body Leech 5 bab': 1,                                                 // the_body_leech_prestige_class L137 (Mind's Eye: The Body Leech)
+    'Ruby Disciple 8 ref': 1,                                              // ruby_disciple_prestige_class_fitz L149-154 (Mind's Eye: The Ruby Disciple)
+    'Shadow Mind 8 fort': 1, 'Shadow Mind 8 ref': 1,                       // shadow_mind_prestige_class_fitz L194-198 (Mind's Eye: Shadow Mind)
+    'Shadow Mind 9 bab': 1,                                                // shadow_mind_prestige_class_fitz L202-206 (Mind's Eye: Shadow Mind)
     // champions_of_ruin L4580-4589 (Table 3-2, read on the page 2026-12-01): Fort and Ref
     // print one above good at every odd level, Will one above poor at 2nd
     'Justice of Weald and Woe 1 fort': 1, 'Justice of Weald and Woe 3 fort': 1,
@@ -17104,6 +17107,37 @@ test('caster_level_rule census: every mode in the blob is one the sheet reads', 
   assert(rows.length >= 7, `expected the rule rows, got ${rows.length}`);
   const unknown = rows.filter(([, , m]) => !A.CL_RULE_MODES.has(m));
   assert(!unknown.length, `modes the sheet does not read: ${JSON.stringify(unknown)}`);
+});
+
+// A class table's Power Points cell can PRINT a pointer instead of a count: five 3.0 Mind's Eye PrCs print
+// "*see text" in row 1 (DB 2026-12-09). class-picker writes the cell into the Base PP NUMBER box only for the
+// base classes in PSIONIC_CLASSES (populatePsionicPanelCounts); a PrC's cell reaches only the preview, which
+// prints it as text ("PP/Day: *see text"), so a pointer reads as unknown, never 0 or NaN. A cell with no
+// leading digit is a pointer; Psychic Warrior's printed '0*' (a count with a footnote) is a count.
+test('class-picker: a printed PP pointer cell ("*see text") is never on a base psionic class', (db) => {
+  const src = fs.readFileSync(path.join(ROOT, 'class-picker.js'), 'utf8');
+  const m = src.match(/const PSIONIC_CLASSES = new Set\(\[([\s\S]*?)\]\)/);
+  assert(m, 'PSIONIC_CLASSES not found in class-picker.js');
+  const base = new Set([...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]));
+  assertGE(base.size, 8, 'PSIONIC_CLASSES members');
+  const rows = execAll(db,
+    "SELECT e.name AS name, e.source AS source, json_extract(r.value, '$.level') AS lvl, " +
+    "json_extract(r.value, '$.columns.power_points_day') AS pp " +
+    "FROM entry e, json_each(json_extract(e.data, '$.class_table')) r " +
+    "WHERE e.type IN ('class', 'prc') AND json_type(r.value, '$.columns.power_points_day') = 'text'");
+  const isPointer = (v) => !/^\d/.test(String(v).trim());
+  // the predicate is not vacuous: the one printed count-with-a-mark, Psychic Warrior's '0*', reads as a count
+  const marked = rows.filter((r) => r.pp === '0*');
+  assertGE(marked.length, 1, "Psychic Warrior's printed '0*' PP cell");
+  assert(marked.every((r) => !isPointer(r.pp)), "'0*' must read as a count");
+  const onBase = rows.filter((r) => isPointer(r.pp) && base.has(r.name));
+  assert(!onBase.length, 'a printed PP pointer on a base psionic class would reach the Base PP number box: ' +
+    onBase.map((r) => `${r.name} (${r.source}) L${r.lvl} ${JSON.stringify(r.pp)}`).join('; '));
+  // the preview prints the cell's own words
+  assert(/power_points_per_day: cols\(row\)\.power_points_day/.test(src),
+    'rowToLevelDetail no longer passes the PP cell through');
+  assert(/PP\/Day:<\/b> \$\{lvlRow\.power_points_per_day\}/.test(src),
+    'the PrC preview no longer prints the PP cell as printed');
 });
 
 (async function main() {

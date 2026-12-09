@@ -3131,6 +3131,7 @@
     divine_spells_per_day: 'Divine Spells/Day',  //   (spell levels 1st-4th)
     device_powers_known: 'Device Powers Known',  // Gnome Artificer, MoF Table 3-1 (power levels 0-4)
     dodge_bonus: 'Dodge Bonus',                  // Shou Disciple, Unapproachable East Table 2-10
+    initiative_modifier: 'Init Mod',             // Percipient, Mind's Eye: The Percipient (printed header, L169-170)
     graft_reserve: 'Graft Reserve',              // Fleshwarper, Lords of Madness Table 9-6
     inspiration_points: 'Inspiration Points',    // Factotum, Dungeonscape Table 1-1
     max_spell_level: 'Spell Level',              // Factotum, ibid. (the book prints "Spell Level")
