@@ -93,14 +93,32 @@
   // a 3.5 row of the same name+type exists. Strict keying — cross-
   // type matches don't count (a 3.0 feat named 'X' doesn't get hidden
   // because there's an unrelated 3.5 item named 'X').
+  //
+  // A 3.5 entry also stands for the 3.0 element it RENAMED or ABSORBED
+  // (2026-12-10, for Vaire's ECL 7 rule: "where a 3.5 version exists, it
+  // governs"). The DB records those old names on the 3.5 entry, as
+  // `also_known_as` (Snilloc's Snowball Swarm -> Snowball Swarm, Spinagon ->
+  // Spined Devil) and `incorporates` (Great Shout, folded into Shout,
+  // Greater). Name-only keying left 35 such 3.0 entries visible. Same type
+  // only, as above.
+  //
+  // Lowercased here in JS, with the same toLowerCase has35Counterpart()
+  // uses, so the index and the lookup cannot disagree. SQL LOWER() folds
+  // ASCII only; on 2026-12-10 that differed for no 3.5 name.
   function buildCounterpartIndex() {
     if (!window.DB || !window.DB.isLoaded()) return;
     try {
       const rows = window.DB.query(
-        "SELECT DISTINCT type, LOWER(name) AS lname " +
-        "FROM entry WHERE version = '3.5'"
+        "SELECT DISTINCT type, name AS n FROM entry WHERE version = '3.5' " +
+        "UNION SELECT e.type, j.value FROM entry e, " +
+        "  json_each(e.data, '$.also_known_as') j " +
+        "  WHERE e.version = '3.5' AND j.type = 'text' " +
+        "UNION SELECT e.type, j.value FROM entry e, " +
+        "  json_each(e.data, '$.incorporates') j " +
+        "  WHERE e.version = '3.5' AND j.type = 'text'"
       );
-      counterparts35 = new Set(rows.map(r => `${r.type}|${r.lname}`));
+      counterparts35 = new Set(rows.filter(r => r.n)
+        .map(r => `${r.type}|${String(r.n).toLowerCase()}`));
       console.log(`[book-filter] indexed ${counterparts35.size} 3.5 ` +
         `(type, name) keys for counterpart matching`);
     } catch (err) {

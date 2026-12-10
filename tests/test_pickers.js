@@ -6532,6 +6532,81 @@ test('save: absent _hide_30_mode means off', () => {
     "book-filter.js loadData must setHide30Mode('off') when neither key is present.");
 });
 
+// ---- tests: "hide 3.0 with a 3.5 counterpart" knows about renames --------
+// Vaire's ECL 7 build rule (2026-12-10): 3.0 content is legal unless a 3.5
+// version of the same element exists, enforced by the book filter's
+// 'counterpart' mode. That mode matched (type, name) only, so a 3.0 element 3.5
+// RENAMED stayed visible: Snilloc's Snowball Swarm beside Snowball Swarm. The DB
+// records the old names on the 3.5 entry (`also_known_as` for a rename,
+// `incorporates` for a fold), so the counterpart index reads them too.
+
+function loadBookFilterModule(db) {
+  const dbStub = {
+    isLoaded: () => true,
+    query: (sql, params) => execAll(db, sql, params),
+    queryOne: (sql, params) => execOne(db, sql, params),
+    ready: Promise.resolve(),
+  };
+  const win = { DB: dbStub };
+  const doc = {
+    addEventListener: () => {}, removeEventListener: () => {},
+    dispatchEvent: () => true,
+  };
+  function CustomEventStub(name) { this.type = name; }
+  const src = fs.readFileSync(path.join(ROOT, 'book-filter.js'), 'utf8');
+  const fn = new Function('window', 'document', 'CustomEvent',
+    src + '\n;return window.BookFilter;');
+  return fn(win, doc, CustomEventStub);
+}
+
+test('book-filter: counterpart mode hides a 3.0 entry that 3.5 renamed or folded', async (db) => {
+  const BF = loadBookFilterModule(db);
+  await BF.ready;
+  BF.setHide30Mode('counterpart');
+  const entry = (type, name, source) => {
+    const r = execOne(db, "SELECT type, name, source, version FROM entry "
+      + "WHERE type = ? AND name = ? AND source = ?", [type, name, source]);
+    assert(r, `fixture missing: ${type} ${name} (${source})`);
+    assertEq(r.version, '3.0', `${name} (${source}) must be a 3.0 entry`);
+    return r;
+  };
+  // A rename (also_known_as), a fold (incorporates), and a creature.
+  for (const [type, name, source] of [
+    ['spell', "Snilloc's Snowball Swarm", 'Forgotten Realms Campaign Setting'],
+    ['spell', 'Great Shout', 'Forgotten Realms Campaign Setting'],
+    ['creature', 'Spinagon', 'Manual of the Planes'],
+  ]) {
+    assert(!BF.allowsEntry(entry(type, name, source)),
+      `${name} (${source}) has a 3.5 version under another name and must be hidden`);
+  }
+  // Census: every 3.0 entry whose (type, name) a 3.5 entry records as an old
+  // name is hidden. Derived from the DB, so a new rename extends it.
+  const oldNames = "SELECT e.type AS type, LOWER(j.value) AS lname FROM entry e, "
+    + "json_each(e.data, '$.also_known_as') j WHERE e.version = '3.5' "
+    + "UNION SELECT e.type, LOWER(j.value) FROM entry e, "
+    + "json_each(e.data, '$.incorporates') j WHERE e.version = '3.5'";
+  const renamed = execAll(db,
+    "SELECT DISTINCT o.type, o.name, o.source, o.version FROM entry o "
+    + `JOIN (${oldNames}) a ON a.type = o.type AND a.lname = LOWER(o.name) `
+    + "WHERE o.version = '3.0'");
+  assert(renamed.length >= 30, `census found only ${renamed.length} renamed 3.0 entries`);
+  const shown = renamed.filter(r => BF.allowsEntry(r));
+  assertEq(shown.length, 0,
+    `renamed 3.0 entries still shown: ${shown.slice(0, 5).map(r => r.name).join(', ')}`);
+  // Control: a 3.0 spell with no 3.5 version under any name stays visible.
+  const keep = execOne(db,
+    "SELECT o.type, o.name, o.source, o.version FROM entry o "
+    + "WHERE o.version = '3.0' AND o.type = 'spell' "
+    + "AND NOT EXISTS (SELECT 1 FROM entry n WHERE n.version = '3.5' "
+    + "  AND n.type = o.type AND LOWER(n.name) = LOWER(o.name)) "
+    + `AND NOT EXISTS (SELECT 1 FROM (${oldNames}) a `
+    + "  WHERE a.type = o.type AND a.lname = LOWER(o.name)) "
+    + "ORDER BY o.name LIMIT 1");
+  assert(keep, 'no 3.0 spell without a 3.5 version found for the control');
+  assert(BF.allowsEntry(keep), `${keep.name} has no 3.5 version and must stay visible`);
+  BF.setHide30Mode('off');
+});
+
 test('save: turn resistance is in both of Character\'s field lists', () => {
   // Regression guard for the 2026-10-31 fix. It was in neither: lost on every
   // reload, and left behind for the next character.
