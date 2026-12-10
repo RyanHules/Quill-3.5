@@ -108,6 +108,22 @@ const CASES = [
   { query: 'great shout', expect: { name: 'Shout, Greater', type: 'spell' }, maxRank: 3,
     note: 'incorporation: FRCS 3.0 spell absorbed into the PHB 3.5 one' },
 
+  // --- folded 3.0 names (incorporates; Ryan, 2026-12-10: "split and sheet search") ---
+  // The 3.5 Accessory Update folded four 3.0 names into a 3.5 entry. A fold is
+  // not a rename, so the DB holds them in `incorporates`, not `also_known_as`,
+  // and lookup.js scores an exact hit on one at 90. A reader with a 3.0 book
+  // types the name printed in it. Measured on build 15cb736d before that tier:
+  // Bluff rank 6 and Spot rank 4 (body text only), Survival and Two-Weapon
+  // Fighting MISS. maxRank 1 pins the rank, not mere presence.
+  { query: 'innuendo', expect: { name: 'Bluff', type: 'skill' }, maxRank: 1,
+    note: 'fold: the 3.0 skill Innuendo, now part of Bluff' },
+  { query: 'intuit direction', expect: { name: 'Survival', type: 'skill' }, maxRank: 1,
+    note: 'fold: 90 must beat ELH "Intuit Direction (Epic Usage)", a name prefix (80)' },
+  { query: 'read lips', expect: { name: 'Spot', type: 'skill' }, maxRank: 1,
+    note: 'fold: 90 must beat ELH "Read Lips (Epic Usage)", a name prefix (80)' },
+  { query: 'ambidexterity', expect: { name: 'Two-Weapon Fighting', type: 'feat' }, maxRank: 1,
+    note: 'fold: type feat, because a PHB rule is also named Two-Weapon Fighting' },
+
   // --- book sections (`sections`) ---
   // The SECOND instance of the rmsf7qe99 bug, one field over: content sits in
   // the entry and is invisible to search because its field was not in the

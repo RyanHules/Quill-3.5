@@ -4796,8 +4796,9 @@
       // — and the DB records the old name in `also_known_as` rather than
       // overwriting the printed one. Indexing it is what makes a search for
       // the name actually on the reader's page find the entry. `incorporates`
-      // names a spell that was FOLDED INTO this one and no longer exists
-      // separately; used by the dedupe below to hide the absorbed entry.
+      // names what was FOLDED INTO this one and no longer exists separately (a
+      // spell, a 3.0 skill or feat). An exact search on such a name finds this
+      // entry (score 90), and the dedupe below hides an absorbed SPELL.
       "  json_extract(data, '$.also_known_as') AS also_known_as_json, " +
       "  json_extract(data, '$.incorporates')  AS incorporates_json, " +
       "  CASE WHEN type IN ('creature', 'npc') " +
@@ -4901,6 +4902,12 @@
         .map(squash).filter(Boolean);
       const incorporatesNames = jsonList(r.incorporates_json)
         .map(s => s.toLowerCase()).filter(Boolean);
+      // The same names squashed, for SCORING. The parsed query `q` is squashed
+      // (parseQuery), so a key compared with it must be too, or a name with an
+      // apostrophe or a comma never matches. The dedupe compares entry NAMES,
+      // so it keeps the lowercased list above.
+      const incorporatesKeys = jsonList(r.incorporates_json)
+        .map(squash).filter(Boolean);
       return {
         id: r.id,
         name: r.name,
@@ -4925,9 +4932,13 @@
         // Former names (see the index query). Squashed the same way nameKey
         // is, so an alias can be ranked with the same comparisons.
         aliasKeys,
-        // Names this entry ABSORBED — those entries are hidden by the dedupe
+        // Names this entry ABSORBED — an absorbed SPELL is hidden by the dedupe
         // when this one is present. Lowercased for comparison.
         incorporates: incorporatesNames,
+        // The same names squashed, for the exact-hit tier in score() (90).
+        // Deliberately NOT in searchKey: the ruling is exact hits only, so no
+        // contains fallback reaches an absorbed name.
+        incorporatesKeys,
         searchKey: nameKey + '·' +
           (TYPE_LABELS[r.type] || r.type).toLowerCase() + '·' +
           (r.source || '').toLowerCase() + '·' +
@@ -5061,7 +5072,7 @@
         id, name, type: 'creature_ability',
         source: `${count} creature${count === 1 ? '' : 's'}`,
         version: null, epic: false, prereqKey: '', centrality: count,
-        tags: new Set(), nameKey: k, aliasKeys: [], incorporates: [],
+        tags: new Set(), nameKey: k, aliasKeys: [], incorporates: [], incorporatesKeys: [],
         searchKey: k + '·creature ability',
         bodyKey: squash(g.members.map(m => m.description).join(' ').slice(0, 4000)),
       });
@@ -5481,6 +5492,8 @@
     const q = parsed.q;
     // Tiered scoring on the name:
     //   100 — exact match
+    //    95 — exact former name (`also_known_as`)
+    //    90 — exact absorbed name (`incorporates`)
     //    80 — name-prefix match (feat/spell/class/rule/prc). For a magic
     //         ITEM/WEAPON/ARMOR/GEAR a name-prefix drops to 68 — below curated
     //         -core (70) — so gear that merely starts with a mechanic word does
@@ -5510,6 +5523,19 @@
     // swarm"; the only reason it is not 100 is so a genuine name match wins a
     // tie against an alias on some other entry.
     if (entry.aliasKeys && entry.aliasKeys.some(a => a === q)) return 95;
+    // An exact hit on a name this entry ABSORBED ranks just under a former
+    // name (Ryan, 2026-12-10: "split and sheet search"). The 3.5 Accessory
+    // Update folded 3.0's Innuendo into Bluff, Intuit Direction into Survival,
+    // Read Lips into Spot and Ambidexterity into Two-Weapon Fighting, and
+    // Spell Compendium folded three spells the same way. A reader typing the
+    // name in a 3.0 book is as precise as one typing a former name, but a fold
+    // is not a rename: a former name names the whole entry, an absorbed name
+    // names a part of it. So 90 sits below an exact alias (95), which a
+    // genuine former name on another entry wins, and above every name prefix
+    // (80 / 68), so "intuit direction" leads to Survival ahead of ELH's
+    // "Intuit Direction (Epic Usage)". Exact hits only, by the same ruling:
+    // there is no prefix or contains tier for an absorbed name.
+    if (entry.incorporatesKeys && entry.incorporatesKeys.some(k => k === q)) return 90;
     if (entry.nameKey.startsWith(q)) {
       // A name-prefix hit on a magic ITEM/GEAR is a weak signal for a
       // mechanic/build query: the ~35 "Metamagic Rod (X)" SKUs and the
@@ -6014,6 +6040,14 @@
     // a query that surfaces only the absorbed spell, hiding it would return
     // nothing at all, which is strictly worse than showing a real historical
     // printing. The survivor carries the explanation in its errata note.
+    //
+    // PRESENT means scored at ANY tier. Before the absorbed-name tier (90,
+    // 2026-12-10) each of Spell Compendium's three old names already reached
+    // its survivor (Shout, Greater and Breath Weapon Admixture by an alias at
+    // 95, Teleport by its "teleport" tag at 50), so all three older printings
+    // were already hidden. The tier did not start that; it made the survivor
+    // lead. Only a SPELL is hidden here: an absorbed skill or feat (Innuendo,
+    // Ambidexterity) would stay visible if the DB held a printing of it.
     const absorbed = new Set();
     for (const { entry } of scored) {
       for (const n of (entry.incorporates || [])) absorbed.add(n);

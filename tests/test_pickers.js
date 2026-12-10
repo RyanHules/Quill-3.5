@@ -11374,6 +11374,72 @@ test('lookup: the search index carries version', (db) => {
     'version must stay in the index SELECT');
 });
 
+// ---- tests: a folded name finds the entry it was folded into --------------
+// (Ryan, 2026-12-10: "split and sheet search")
+//
+// A FOLD is not a rename. The 3.5 Accessory Update folded four 3.0 names into a
+// 3.5 entry, and Spell Compendium folded three spells. The DB holds those names
+// in `incorporates`, and lookup.js scores an exact hit on one at 90: below an
+// exact former name (95), above every name prefix (80). The four fold ranks are
+// also recall cases in test_lookup_recall.js. They are repeated here because
+// this is the suite the DB deploy runs.
+//
+// The three spell rows pin the side effect Ryan accepted: the absorber leads,
+// and the dedupe in rankParsed hides the older printing. The HIDING predates
+// the 90 tier. On the deployed blob 5f0ca01e and on build 15cb736d, all three
+// older printings were already hidden, because each absorber already scored on
+// its old name: Shout, Greater and Breath Weapon Admixture through an
+// `also_known_as` alias (95), Teleport through its "teleport" tag (50). On those
+// rows the tier changed one thing, Teleport's rank on "mass teleport" (2 -> 1).
+
+test('lookup: a folded name finds the entry it was folded into', (db) => {
+  const L = loadLookupModule(db);
+  const problems = [];
+  // 1-based rank of the first row with this name and type; 0 when absent.
+  const rankOf = (out, name, type) =>
+    out.findIndex(e => e.name === name && e.type === type) + 1;
+  // [old name as typed, the entry it was folded into, that entry's type]
+  const folds = [
+    ['innuendo', 'Bluff', 'skill'],
+    ['intuit direction', 'Survival', 'skill'],
+    ['read lips', 'Spot', 'skill'],
+    ['ambidexterity', 'Two-Weapon Fighting', 'feat'],   // a PHB rule shares the name
+    ['great shout', 'Shout, Greater', 'spell'],
+    ['mass teleport', 'Teleport', 'spell'],
+    ['deafening breath', 'Breath Weapon Admixture', 'spell'],
+  ];
+  for (const [q, name, type] of folds) {
+    // The fold must really be in the data, or the rank proves nothing.
+    const rows = execAll(db, "SELECT json_extract(data, '$.incorporates') AS inc " +
+      'FROM entry WHERE name = ? AND type = ?', [name, type]);
+    const folded = rows.some(r => r.inc &&
+      JSON.parse(r.inc).some(s => String(s).toLowerCase() === q));
+    if (!folded) {
+      problems.push(`fixture: no ${type} "${name}" incorporates "${q}"`);
+      continue;
+    }
+    const rank = rankOf(L.rankResults(q), name, type);
+    if (rank !== 1) problems.push(`"${q}" -> ${name} [${type}] at rank ${rank || 'MISS'}, want 1`);
+  }
+  // The older printing each spell fold retired: in the DB, and not in the results.
+  const retired = [
+    ['great shout', 'Great Shout', 'Forgotten Realms Campaign Setting'],
+    ['mass teleport', 'Mass Teleport', 'Magic of Faerun'],
+    ['deafening breath', 'Deafening Breath', 'Draconomicon'],
+  ];
+  for (const [q, name, source] of retired) {
+    if (!execOne(db, "SELECT id FROM entry WHERE type = 'spell' AND name = ? AND source = ?",
+      [name, source])) {
+      problems.push(`fixture: no ${source} spell "${name}"`);
+      continue;
+    }
+    if (L.rankResults(q).some(e => e.type === 'spell' && e.name === name)) {
+      problems.push(`"${q}" still shows the ${source} "${name}" beside its absorber`);
+    }
+  }
+  assert(!problems.length, problems.join('; '));
+});
+
 // ---- tests: "As X, except…" base-entry references (fmt0bmlw6-898g) --------
 //
 // 167 powers and spells are a DELTA against another entry. In the book the
