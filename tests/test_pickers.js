@@ -3807,6 +3807,9 @@ test('companion: every relevant class feature has metadata or explicit exclusion
     // 2026-12-01: Champions of Ruin L5656-5662, "as if you had cast a locate object spell and
     // were FAMILIAR with the items" (the adjective again). Mirrors the None in OVERRIDES.
     'Shade Hunter/Locate Ancient Magic (Su)',
+    // 2026-12-16: Races of Stone fitz L12345-12346, "contact a particular creature with which he is
+    // FAMILIAR" (the adjective again). Mirrors the None in OVERRIDES.
+    'Deepwarden/Sending (Sp)',
     // 2026-11-04 (Lords of Madness / Masters of the Wild walks), each read:
     //   Cavefighting: "so FAMILIAR with the terrain features" - the adjective.
     //   Appraise Mount: compares two mounts; grants none.
