@@ -13639,6 +13639,11 @@ test('lookup: every collapsed printing is reachable from the ones shown', (db) =
     if (!variants.has(base(r))) variants.set(base(r), new Set());
     variants.get(base(r)).add(v);
   }
+  // Computed ONCE (2026-12-16): it was called inside this loop, once per rule row (10,929
+  // identical full-table json_extract scans), which took 643 of the suite's 906 CPU-seconds
+  // and grew quadratically with the DB. The DB does not change during a test, so the set is
+  // the same on every iteration.
+  const adv = adventureSourcesOf(db);
   const groups = new Map();
   for (const r of rows) {
     let k = base(r);
@@ -13649,7 +13654,7 @@ test('lookup: every collapsed printing is reachable from the ones shown', (db) =
     // book's printing is its own results row, so it has no other printings to reach.
     if (r.type === 'template') k += '\u0000' + r.source;
     // Nor do an adventure's section rules (lookup.js dedupeKeyOf; Ryan, 2026-12-04).
-    if (r.type === 'rule' && adventureSourcesOf(db).has(r.source)) k += '\u0000' + r.source;
+    if (r.type === 'rule' && adv.has(r.source)) k += '\u0000' + r.source;
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(r);
   }
