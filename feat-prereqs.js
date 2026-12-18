@@ -447,6 +447,8 @@ const FeatPrereqs = (function () {
     // input; flavor (arcane / divine / psionic) is best-effort from
     // the notes string (or DB class metadata if available).
     for (const panel of document.querySelectorAll('[data-caster-type="spellcasting"]')) {
+      // A dormant class's tab is kept but casts nothing (class-picker's syncDormantMarks).
+      if (panel.classList.contains('caster-dormant')) continue;
       const lvl = parseInt(panel.querySelector('.sc-caster-level')?.value, 10) || 0;
       if (!lvl) continue;
       const notes = (panel.querySelector('.caster-notes')?.value || '').toLowerCase();
@@ -461,6 +463,7 @@ const FeatPrereqs = (function () {
       s.casterLevels.any = Math.max(s.casterLevels.any, lvl);
     }
     for (const panel of document.querySelectorAll('[data-caster-type="psionics"]')) {
+      if (panel.classList.contains('caster-dormant')) continue;   // as above
       const lvl = parseInt(panel.querySelector('.psi-manifester-level')?.value, 10) || 0;
       if (!lvl) continue;
       s.casterLevels.psionic = Math.max(s.casterLevels.psionic, lvl);

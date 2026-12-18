@@ -3443,8 +3443,10 @@ tr.gear-stowed .gear-weight {
   min-height: 1.8rem;
 }
 
-/* Customization tag badges inline on each applied-class chip. */
-.mc-chip-tag {
+/* Customization tag badges inline on each applied-class chip. The dormant-class tags
+   (.mc-dorm-tag, dormant-classes.js) are drawn the same but are not customizations. */
+.mc-chip-tag,
+.mc-dorm-tag {
   display: inline-block;
   padding: 0 0.4em;
   background: rgba(var(--gold-rgb), 0.18);
@@ -3462,6 +3464,30 @@ tr.gear-stowed .gear-weight {
 .mc-chip-action:hover,
 .mc-chip-action:focus-visible { background: rgba(var(--gold-rgb), 0.32); outline: none; }
 .mc-chip-custom { background: rgba(var(--steel-rgb), 0.3); color: var(--text); }
+/* Dormant classes (dormant-classes.js, report r-ss-recall-cf). The ☾ on an awake chip
+   stays faint until the chip is hovered or the tag focused: it is rarely wanted. A
+   dormant chip is dashed and its name dimmed; its rows and Spells tab are marked by
+   class-picker's syncDormantMarks. */
+.mc-chip-dormancy { opacity: 0.35; background: transparent; }
+.mc-class-chip:hover .mc-chip-dormancy,
+.mc-chip-dormancy:focus-visible { opacity: 1; }
+.mc-class-chip.mc-chip-dormant { outline: 1px dashed rgba(var(--steel-rgb), 0.7); }
+.mc-class-chip.mc-chip-dormant > span:first-child { opacity: 0.6; font-style: italic; }
+.mc-chip-dormant-tag { background: rgba(var(--steel-rgb), 0.3); color: var(--text); }
+.mc-chip-recalled { background: rgba(var(--success-rgb, 90, 160, 110), 0.25); color: var(--text); }
+.feat-row.sa-dormant > .special-ability-entry { opacity: 0.55; font-style: italic; }
+.feat-row.sa-dormant::after {
+  content: 'dormant';
+  align-self: center;
+  margin-left: 0.3rem;
+  padding: 0 0.4em;
+  border-radius: 6px;
+  font-size: 0.75em;
+  background: rgba(var(--steel-rgb), 0.3);
+  color: var(--text);
+}
+.caster-dormant > :not(.caster-dormant-note) { opacity: 0.55; }
+.caster-dormant-note { margin: 0.2rem 0 0.4rem; color: var(--gold); }
 .mc-chip-warn,
 .mc-chip-designate.cc-undesignated {
   background: rgba(var(--danger-rgb), 0.16);

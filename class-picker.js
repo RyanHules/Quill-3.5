@@ -1114,6 +1114,56 @@
   function sideArray(side) {
     return side === 'B' ? pickedClassesB : pickedClasses;
   }
+
+  // ── Dormant classes (report r-ss-recall-cf; Ryan's ruling 2026-12-18) ──
+  // A class entry can be DORMANT: its levels stay on the sheet, and none of them count,
+  // not toward character level (ECL), BAB, base saves, Hit Dice (the Build Timeline's
+  // levels, and so its hit points), skills, or class features. Savage Species' freed spawn
+  // is the rule that needs it (Emancipated Spawn, savage_species_playing_monstrous_
+  // characters.txt L7922-8024): the spawn keeps its former class levels and gets them back
+  // in two steps.
+  //   Recall Class Features (2nd, L7975-7990): "can use all the class features of one
+  //     former class, as a character of that former class's level". That is `recalled`:
+  //     the class's features are live again, at its own level, and its levels still count
+  //     for nothing else.
+  //   Rediscovery (3rd, L7991-8010): "regains her former base attack bonus, base saving
+  //     throw bonuses ..., hit points, and all other class benefits". That is the class
+  //     no longer dormant, and the ECL then counts its levels (Yvine, 5 + 3 + 10 = 18).
+  // The model is general: any class entry can be dormant, and nothing here names the
+  // prestige class. A creature's Hit Dice cannot (no control is offered, and a racial-HD
+  // stub never loads with the flag).
+  //
+  // Two flags on the entry, each saved on its stub only when set, so a save without them
+  // loads and computes exactly as it did:
+  //   dormant    the class's levels count for nothing
+  //   recalled   (only with dormant) its class features are live, at its own level
+  // Which readers see which entries:
+  //   NUMBERS    classSpansOf, aggregateTotals, gestaltTotals, expandTrack,
+  //              totalCharacterLevel, racialClassStandingOf, getState / getStateB (and so
+  //              the Build Timeline and its hit points): never a dormant class.
+  //   FEATURES   classPool, entryPool, featureClasses, getClassLevel, getClasses: a dormant
+  //              class only when recalled.
+  //   HELD       the chips, the save, removeClass, and anything a dormant class OWNS: its
+  //              Spells sub-tab (never mistaken for a hand-added panel), its Special
+  //              Abilities rows, an advancer's choice of it as a target. Sleeping a class
+  //              removes nothing the player made; waking it brings its features back where
+  //              they stood (setClassDormant).
+  // Both helpers hand back the array itself when no entry is dormant, so a character
+  // without one runs exactly the code it ran before.
+  function countedEntries(arr) {
+    const a = arr || [];
+    return a.some(e => e && e.dormant) ? a.filter(e => !(e && e.dormant)) : a;
+  }
+  function featureEntries(arr) {
+    const a = arr || [];
+    return a.some(e => e && e.dormant && !e.recalled)
+      ? a.filter(e => !(e && e.dormant && !e.recalled)) : a;
+  }
+  // The entries that are asleep with their features off, both sides: what owns a panel or
+  // an advancer's choice without being in classPool.
+  function dormantHeld() {
+    return pickedClasses.concat(pickedClassesB).filter(e => e && e.dormant && !e.recalled);
+  }
   // Advancement is TRACK-AGNOSTIC in gestalt (UA): an advancer on either side
   // can advance a caster on either side, and class progression sums across
   // both tracks for these purposes. So the entire advancement / spell-refresh
@@ -1142,11 +1192,13 @@
   // What counts per CHARACTER level (BAB, saves, Hit Dice, the save file, the chips)
   // reads the sides themselves, with classSpansOf saying which class levels each entry
   // holds.
+  // A dormant class is not in the pool unless its features are recalled, and a recalled
+  // one is at its own level (it holds no character levels, so it has no span).
   function classPool() {
-    if (!gestalt) return pickedClasses;
+    if (!gestalt) return featureEntries(pickedClasses);
     const spans = classSpansOf(pickedClasses, pickedClassesB);
     const out = [];
-    for (const e of pickedClasses.concat(pickedClassesB)) {
+    for (const e of featureEntries(pickedClasses).concat(featureEntries(pickedClassesB))) {
       const s = spans.get(e);
       if (!s || s.count < 2) out.push(e);
       else if (s.primary === e) out.push(classView(e));
@@ -1156,7 +1208,8 @@
   // Every ENTRY on the live sides: what a per-entry walk (an unresolved row, a recorded
   // monster extension) needs. classPool() is the classes.
   function entryPool() {
-    return gestalt ? pickedClasses.concat(pickedClassesB) : pickedClasses;
+    return gestalt ? featureEntries(pickedClasses).concat(featureEntries(pickedClassesB))
+      : featureEntries(pickedClasses);
   }
 
   function classKeyOf(e) {
@@ -1179,7 +1232,9 @@
   function classSpansOf(sideA, sideB) {
     const spans = new Map();
     const groups = new Map();
-    for (const [side, arr] of [['A', sideA || []], ['B', sideB || []]]) {
+    // A dormant entry holds no character levels and no class levels: it has no span, and
+    // the entries after it on its side start where it would have.
+    for (const [side, arr] of [['A', countedEntries(sideA)], ['B', countedEntries(sideB)]]) {
       let at = 1;
       for (const e of arr) {
         if (!e) continue;
@@ -1242,7 +1297,7 @@
   // merged and the higher level wins, as before.
   function featureClasses() {
     const byName = new Map();
-    for (const e of classPool().concat(gestalt ? [] : pickedClassesB)) {
+    for (const e of classPool().concat(gestalt ? [] : featureEntries(pickedClassesB))) {
       // A custom class has no class features: these readers key on the name, and a
       // DB that later gains it must not give the custom row its features.
       if (!e || !e.className || e.custom) continue;
@@ -1255,9 +1310,10 @@
 
   // Names of the classes that have an entry on each side, gestalt on or off: what
   // switching gestalt changes the class level of.
+  // A dormant entry holds no class levels, so it is on neither side here.
   function classesOnBothSides() {
-    const b = new Set(pickedClassesB.map(classKeyOf).filter(Boolean));
-    return pickedClasses.filter(e => !e.racialHD && b.has(classKeyOf(e)))
+    const b = new Set(countedEntries(pickedClassesB).map(classKeyOf).filter(Boolean));
+    return countedEntries(pickedClasses).filter(e => !e.racialHD && b.has(classKeyOf(e)))
       .map(e => e.className);
   }
 
@@ -1269,7 +1325,8 @@
     const blocks = (arr) => {
       let at = 1;
       const out = [];
-      for (const e of (arr || [])) {
+      // A dormant entry occupies no character levels.
+      for (const e of countedEntries(arr)) {
         const n = Math.max(0, Number(e && e.level) || 0);
         if (n && e && !e.racialHD) out.push({ e, start: at, end: at + n - 1 });
         at += n;
@@ -1318,7 +1375,8 @@
   // what character level means: Savage Species p.5 has "Use character level for all game
   // functions" except experience and starting wealth, which use the #char-level box.
   function totalCharacterLevel() {
-    const sum = (arr) => arr.reduce((s, e) => s + (e.level || 0), 0);
+    // A dormant class's levels are not character levels.
+    const sum = (arr) => countedEntries(arr).reduce((s, e) => s + (e.level || 0), 0);
     const total = gestalt
       ? Math.max(sum(pickedClasses), sum(pickedClassesB))
       : sum(pickedClasses);
@@ -1604,7 +1662,8 @@
   // `spans`: a racial class on both gestalt sides reads its table at the class level its
   // entry reaches (classSpansOf), not at the entry's own count.
   function racialClassStandingOf(track, spans) {
-    const racial = (track || []).find(e => { const p = monsterPool(e); return p && p.racial; });
+    track = countedEntries(track);   // dormant levels are neither racial nor standard
+    const racial = track.find(e => { const p = monsterPool(e); return p && p.racial; });
     if (!racial) return null;
     const table = fetchClassTable(racial.classId);
     const span = spans && spans.get(racial);
@@ -1725,6 +1784,7 @@
   // its class, for one side's own numbers inside gestaltTotals. Absent, every entry
   // starts at its class's 1st level, which is all a single track can hold.
   function aggregateTotals(entries, spans) {
+    entries = countedEntries(entries);   // a dormant class adds nothing (see sideArray)
     let lvl = 0;
     for (const e of entries) lvl += e.level;
     const epic = epicSplit(entries, spans);
@@ -1753,7 +1813,7 @@
   // asks the table about 4-6, not 1-3.
   function expandTrack(entries, spans) {
     const out = [];
-    for (const e of (entries || [])) {
+    for (const e of countedEntries(entries)) {   // dormant levels are not character levels
       const p = progFor(e);          // ACF save overrides apply on both tracks
       const pool = monsterPool(e);
       const cat = {
@@ -1793,6 +1853,7 @@
   // per character level. It matters for a monster class, whose Hit Dice fall on given
   // CLASS levels, hence the spans.
   function gestaltTotals(sideA, sideB) {
+    sideA = countedEntries(sideA); sideB = countedEntries(sideB);   // see sideArray
     const spans = classSpansOf(sideA, sideB);
     const ea = expandTrack(sideA, spans), eb = expandTrack(sideB, spans);
     const n = Math.max(ea.length, eb.length);
@@ -1852,7 +1913,9 @@
     // typed number (Ryan, 2026-10-31: a real discrepancy belongs in a value of its own,
     // not in these fields). The exception is a class the DB could not resolve: it adds
     // nothing here, so writing would drop its levels and the next Save would keep the loss.
-    if (!entryPool().some(e => e._unhydrated)) {
+    // A dormant unresolved row adds nothing either way, so it does not hold the numbers.
+    const counted = countedEntries(pickedClasses).concat(gestalt ? countedEntries(pickedClassesB) : []);
+    if (!counted.some(e => e._unhydrated)) {
       setNumeric('bab-1',     totals.bab);
       setNumeric('fort-base', totals.fort);
       setNumeric('ref-base',  totals.ref);
@@ -1868,7 +1931,11 @@
       // A class on both gestalt sides names the class levels each entry holds:
       // "Wizard 3 (1–3) / Fighter 3 // Rogue 3 / Wizard 3 (4–6)" (entryLabel).
       const spans = currentSpans();
-      const fmt = (arr) => arr.map(e => entryLabel(e, spans)).join(' / ');
+      // A dormant class keeps its place, named as one: "Fighter 10 (dormant)", or
+      // "(recalled)" once its features are back. Neither form parses as a class level
+      // (feat-prereqs' fallback reads "Name N" only), so nothing counts it from here.
+      const fmt = (arr) => arr.map(e => entryLabel(e, spans) +
+        (e.dormant ? (e.recalled ? ' (recalled)' : ' (dormant)') : '')).join(' / ');
       // Gestalt notation: the two sides joined by " // " (e.g.
       // "Fighter 5 / Rogue 5 // Wizard 10"). Non-gestalt is just Side A.
       let classStr = fmt(pickedClasses);
@@ -2053,6 +2120,10 @@
       if (typeof CustomClass !== 'undefined' && CustomClass.decorateChip) {
         try { CustomClass.decorateChip(chip, e, side || 'A'); } catch (err) { /* never break the row */ }
       }
+      // The dormant control (dormant-classes.js): span tags too, so × stays the only button.
+      if (typeof DormantClasses !== 'undefined' && DormantClasses.decorateChip) {
+        try { DormantClasses.decorateChip(chip, e, side || 'A'); } catch (err) { /* never break the row */ }
+      }
       const x = document.createElement('button');
       x.type = 'button';
       x.textContent = '×';
@@ -2186,6 +2257,55 @@
     // covers apply, remove, load, and the DB-ready re-resolution
     // uniformly — same model as bloodline.syncBonusFeats.
     syncClassBonusFeats();
+    // A dormant class's rows and Spells sub-tab are shown as dormant. Derived, never saved,
+    // so it runs on every render too (a load renders again once its panels exist,
+    // reconcileClassPillars).
+    syncDormantMarks();
+  }
+
+  // Mark what a dormant class owns, and unmark what it no longer does: its Special
+  // Abilities rows and its Spells sub-tabs. CSS classes only (no data-* attribute, no id),
+  // so a character with no dormant class gets no change to its DOM at all. A class whose
+  // features are recalled, or that the other gestalt side still holds awake, is live.
+  function syncDormantMarks() {
+    if (typeof document === 'undefined') return;
+    const live = new Set(classPool().map(classKeyOf));
+    const asleep = new Map();   // key -> entry
+    for (const e of dormantHeld()) {
+      const k = classKeyOf(e);
+      if (k && !live.has(k)) asleep.set(k, e);
+    }
+    const nameOf = (s) => String(s || '').trim().toLowerCase();
+    document.querySelectorAll('#special-abilities-container .special-ability-entry').forEach(ta => {
+      const row = ta.closest('.feat-row');
+      if (!row) return;
+      // Styled by the class alone (styles.css draws the "dormant" badge): a row's own
+      // title and attributes are the player's and the row model's, not ours.
+      row.classList.toggle('sa-dormant', asleep.has(nameOf(ta.dataset.fromClass)));
+    });
+    const mine = new Map();     // panel -> class name
+    for (const e of asleep.values()) {
+      for (const t of ['spellcasting', 'psionics', 'maneuvers', 'invocations', 'binding', 'shadowcaster']) {
+        const p = findExistingCasterPanel(t, e.className);
+        if (p && !p.dataset.fromRace) mine.set(p, e.className);
+      }
+    }
+    document.querySelectorAll('#spells-content [data-caster-type]').forEach(p => {
+      const name = mine.get(p);
+      p.classList.toggle('caster-dormant', !!name);
+      let note = p.querySelector(':scope > .caster-dormant-note');
+      if (name && !note) {
+        note = document.createElement('div');
+        note.className = 'caster-dormant-note derived-note';
+        p.prepend(note);
+      }
+      if (name) {
+        note.textContent = `${name} is dormant: this tab is kept as it stands, and nothing ` +
+          'on it can be used until the class wakes or its features are recalled.';
+      } else if (note) {
+        note.remove();
+      }
+    });
   }
 
   // Render per-advancer target choosers. Inserts a row below the chip
@@ -2456,7 +2576,9 @@
     const realNames = new Set(classPool().map(e => String(e.className || '').toLowerCase()));
     const kept = castingSources().filter(s => !stacksIntoRealClass(s, realNames));
     const owned = new Set();
-    for (const e of classPool().concat(kept)) {
+    // A dormant class still owns its panel: it is the class's, kept as it stands, and must
+    // not turn into a hand-added panel an advancer could take.
+    for (const e of classPool().concat(kept, dormantHeld())) {
       // A custom class owns no panel: one the player added and named for it is a
       // hand-added panel, and an advancer can target it.
       if (e.custom) continue;
@@ -2505,7 +2627,7 @@
       .map(v => key(v.grantedBy, v.className)));
     for (const p of document.querySelectorAll('#spells-content [data-from-casts-as]')) {
       const owner = p.dataset.fromCastsAs;
-      const ownedByClass = classPool().some(e =>
+      const ownedByClass = classPool().concat(dormantHeld()).some(e =>
         findExistingCasterPanel(p.dataset.casterType, e.className) === p);
       if (!live.has(key(owner, p.dataset.castsAsClass || casterTabName(p))) && !ownedByClass
           && typeof Spells?.removeCaster === 'function') {
@@ -3062,6 +3184,129 @@
   }
 
   // ============================================================
+  // Sleeping and waking a class (the model is at sideArray)
+  //
+  // setClassDormant(name, true): the class's levels stop counting. What its features
+  // DERIVED goes (the Class Features fields it filled, its class skills, its bonus feats,
+  // its feature bonuses, its share of every total); what the player MADE stays: its
+  // Special Abilities rows and its Spells sub-tab are kept and shown as dormant, its ACFs
+  // and an advancer's choice of it are kept. setClassRecalled(name, true) brings the
+  // features back at the class's level; setClassDormant(name, false) brings everything
+  // back. Both return { ok, error }.
+  // ============================================================
+
+  function locateClassEntry(className, side) {
+    const k = String(className || '').toLowerCase();
+    const sides = side === 'B' ? [pickedClassesB] : side === 'A' ? [pickedClasses]
+      : [pickedClasses, pickedClassesB];
+    for (const arr of sides) {
+      const i = arr.findIndex(e => String(e.className || '').toLowerCase() === k);
+      if (i >= 0) return arr[i];
+    }
+    return null;
+  }
+  function dormancyState(e) {
+    return { features: !e.dormant || !!e.recalled, skills: !e.dormant };
+  }
+  // Why an entry cannot be dormant, or null. A creature's Hit Dice are the creature.
+  function dormancyRefusal(e) {
+    if (e.racialHD) return `${e.className}: racial Hit Dice belong to the creature and cannot be dormant.`;
+    if (monsterPool(e)) return `${e.className} is a monster class: its levels are the creature's Hit Dice.`;
+    return null;
+  }
+  // Public-API helpers, named so the export object stays a flat brace-free literal.
+  function apiGetHeld() {
+    return { A: pickedClasses.slice(), B: pickedClassesB.slice() };
+  }
+  function apiWhyNotDormant(e) {
+    return e ? dormancyRefusal(e) : 'No class.';
+  }
+  function setClassDormant(className, on, side) {
+    const e = locateClassEntry(className, side);
+    if (!e) return { ok: false, error: `${className} is not applied.` };
+    if (on && !e.dormant) {
+      const why = dormancyRefusal(e);
+      if (why) return { ok: false, error: why };
+    }
+    if (!!e.dormant === !!on) return { ok: true };
+    const before = dormancyState(e);
+    delete e.recalled;
+    if (on) e.dormant = true; else delete e.dormant;
+    afterDormancyChange(e, before);
+    return { ok: true };
+  }
+  function setClassRecalled(className, on, side) {
+    const e = locateClassEntry(className, side);
+    if (!e) return { ok: false, error: `${className} is not applied.` };
+    if (!e.dormant) return { ok: false, error: `${className} is not dormant, so it has nothing to recall.` };
+    if (!!e.recalled === !!on) return { ok: true };
+    const before = dormancyState(e);
+    if (on) e.recalled = true; else delete e.recalled;
+    afterDormancyChange(e, before);
+    return { ok: true };
+  }
+
+  // The Class Features fields a class filled in for itself (turn undead, rage, the incarnum
+  // totals), when it falls asleep: the ones still marked as its auto-fill, so a value the
+  // player typed stays. Not its Special Abilities rows (they carry the same marker and are
+  // kept, syncDormantMarks) and nothing on a Spells sub-tab (kept as it stands).
+  function clearDormantClassFields(className) {
+    const fields = document.querySelectorAll(
+      `[data-from-class="${String(className).replace(/"/g, '\\"')}"][id]`);
+    for (const el of fields) {
+      if (el.classList.contains('special-ability-entry') || el.closest('#spells-content')) continue;
+      if (el.id === 'char-size' || el.id === 'char-race') continue;   // monster classes only
+      el.value = '';
+      delete el.dataset.fromClass;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  }
+
+  function afterDormancyChange(e, before) {
+    const name = e.className;
+    const now = dormancyState(e);
+    // The other gestalt side can hold the class awake: its name-keyed pieces (fields,
+    // skills, rows) are that entry's as well, and stay.
+    const awakeElsewhere = pickedClasses.concat(pickedClassesB)
+      .some(o => o !== e && classKeyOf(o) === classKeyOf(e) && !o.dormant);
+    // A custom class has no features of its own (featureClasses); only its skills move.
+    const hasFeatures = !e.custom && !!e.classId && !e._unhydrated;
+    if (!awakeElsewhere) {
+      if (before.skills && !now.skills) removeClassSkills(name);
+      if (before.features && !now.features && hasFeatures) clearDormantClassFields(name);
+      // An ordinary class's table can carry creature numbers, applied per entry as its
+      // monster-class extensions: Dragon Shaman's natural armor (7th+), Dragonfire Adept's
+      // scales. They are class features, so they go with the features and come back with
+      // them, from nothing (the record is dropped, so the re-apply adds the whole amount
+      // once). (Dragon Disciple's natural armor and ability boosts are not among them: its
+      // DB entry has no structured column or bonus for either, so the sheet applies neither.)
+      if (before.features && !now.features && e.monsterExt) {
+        removeMonsterClassExtensions(e);
+        delete e.monsterExt;
+      }
+      if (!before.features && now.features && hasFeatures) applyMonsterClassExtensions(e, null, null);
+    }
+    if (!before.skills && now.skills) applyClassSkills(name);
+    reconcileCurrentClassSkills();
+    syncClassStamps();
+    applyAggregatesToSheet();
+    // Features back (recalled or awake), or a class on both sides whose class level just
+    // moved: its rows, fields and Spells sub-tab at its level, rows updated where they stand.
+    if ((!before.features && now.features && hasFeatures) || awakeElsewhere) resyncClassLevel(name);
+    refreshAllSpellTabs();
+    renderClassList();
+    if (typeof window.recalcAll === 'function') {
+      try { window.recalcAll(); } catch (err) { /* non-fatal */ }
+    }
+    // The Build Timeline (auto-built from getState) and the companion panels listen here.
+    try {
+      document.dispatchEvent(new CustomEvent('classes-changed', {
+        detail: { state: countedEntries(pickedClasses).slice() },
+      }));
+    } catch (err) { /* non-fatal */ }
+  }
+
+  // ============================================================
   // Creature-as-race racial Hit Dice (synthetic class rows)
   //
   // A creature picked as a playable race (via creature-race-picker.js)
@@ -3560,6 +3805,10 @@
       custom:       e.custom || undefined,
       hitDie:       e.custom ? e.hitDie : undefined,
       classSkills:  e.custom ? e.classSkills : undefined,
+      // Dormant classes (see sideArray). Written only when set, so a class that never
+      // slept saves exactly as before; `recalled` means nothing without `dormant`.
+      dormant:      e.dormant ? true : undefined,
+      recalled:     (e.dormant && e.recalled) ? true : undefined,
     };
     // A row this build could not resolve writes back what it was loaded from, so a
     // field it does not know is kept for the build that does: a newer build's custom
@@ -3568,6 +3817,9 @@
     if (e._unhydrated && e._savedStub && typeof e._savedStub === 'object') {
       const out = Object.assign({}, e._savedStub);
       for (const [k, v] of Object.entries(stub)) if (v !== undefined) out[k] = v;
+      // The dormancy flags are this build's own and the player's latest word: a class woken
+      // while unresolved must not sleep again because the stub it came from said so.
+      for (const k of ['dormant', 'recalled']) if (stub[k] === undefined) delete out[k];
       return out;
     }
     return stub;
@@ -3592,6 +3844,16 @@
             ? Object.assign({}, s, { targets: s.targets.map(cleanTargetName) }) : s);
       }
     }
+    // A dormant class (see sideArray) comes back dormant down every branch but racial Hit
+    // Dice, which a creature cannot set aside. Set only when saved, so an entry from a
+    // save without the flags is the object it always was.
+    const dormancy = (o) => {
+      if (stub.dormant) {
+        o.dormant = true;
+        if (stub.recalled) o.recalled = true;
+      }
+      return o;
+    };
     // Synthetic racial-HD rows (creature-as-race) carry their own prog and
     // have no DB class — reconstruct directly, before any DB lookup.
     if (stub.racialHD) {
@@ -3614,7 +3876,7 @@
     if (stub.custom) {
       const p = stub.prog || {};
       const hd = Number(stub.hitDie);
-      return {
+      return dormancy({
         className: stub.className,
         level: stub.level,
         custom: true,
@@ -3623,14 +3885,14 @@
         hitDie: CUSTOM_HIT_DICE.includes(hd) ? hd : null,
         classSkills: Array.isArray(stub.classSkills)
           ? stub.classSkills.filter(s => typeof s === 'string') : [],
-      };
+      });
     }
     // Resolve by name+source FIRST (entry.id renumbers on DB rebuild).
     const cls = resolveMulticlassStub(stub);
     if (!cls) {
       // Preserve the stub so save doesn't drop it. While one of these is on
       // the sheet, applyAggregatesToSheet leaves the saved BAB and saves alone.
-      return {
+      return dormancy({
         className: stub.className,
         level: stub.level,
         classId: stub.classId,
@@ -3664,9 +3926,9 @@
         meldshapingSlots:           stub.meldshapingSlots           || undefined,
         monsterExt: stub.monsterExt || undefined,
         monsterRacial: stub.monsterRacial || undefined,
-      };
+      });
     }
-    return {
+    return dormancy({
       className: cls.class || stub.className,
       level: stub.level,
       classId: cls.class_id,
@@ -3702,7 +3964,7 @@
       meldshapingSlots:           stub.meldshapingSlots           || undefined,
       monsterExt: stub.monsterExt || undefined,
       monsterRacial: stub.monsterRacial || undefined,
-    };
+    });
   }
 
   function installPersistenceHooks() {
@@ -3811,8 +4073,9 @@
       // both sides contribute class skills (the union), so re-tag from A∪B.
       if (pickedClasses.length || pickedClassesB.length) {
         setTimeout(() => {
-          for (const e of pickedClasses) applyClassSkills(e.className);
-          if (gestalt) for (const e of pickedClassesB) applyClassSkills(e.className);
+          // A dormant class gives no class skills (see sideArray).
+          for (const e of countedEntries(pickedClasses)) applyClassSkills(e.className);
+          if (gestalt) for (const e of countedEntries(pickedClassesB)) applyClassSkills(e.className);
           reconcileCurrentClassSkills();
         }, 0);
       }
@@ -5006,9 +5269,13 @@
     // still be of a type this advancer takes: a hand-added panel can be
     // re-typed (its Casting Type select), and a divine advancer must then let
     // go of a panel now marked arcane.
+    // A target that is dormant is kept too: the player chose it, and it is theirs again when
+    // the class wakes. Its levels advance nothing meanwhile (it is not in the pool).
     const stillEligible = (name, types) => advanceTargetPool().some(e =>
       e.className.toLowerCase() === name.toLowerCase()
-      && types.some(want => advanceTypeMatches(entry, want, targetTypes(e) || [])));
+      && types.some(want => advanceTypeMatches(entry, want, targetTypes(e) || [])))
+      || dormantHeld().some(e => e.className.toLowerCase() === name.toLowerCase()
+        && types.some(want => advanceTypeMatches(entry, want, targetTypes(e) || [])));
     if (entry.perLevelChoice) {
       for (const slot of (entry.advancementSlots || [])) {
         const had = (slot.targets || []).length;
@@ -5765,8 +6032,9 @@
 
   function refreshInvocationAdvanceTarget(entry) {
     if (!entry.invocationAdvancesLevels) return;
+    // A dormant target still exists: the choice is kept for when it wakes (refreshAdvanceTargets).
     const stillExists = (name) =>
-      classPool().some(e => e.className.toLowerCase() === name.toLowerCase());
+      classPool().concat(dormantHeld()).some(e => e.className.toLowerCase() === name.toLowerCase());
     if (entry.invocationAdvancesTarget &&
         stillExists(entry.invocationAdvancesTarget)) return;
     const tgt = pickInvocationAdvanceTarget(entry);
@@ -5823,8 +6091,9 @@
 
   function refreshMysteryAdvanceTarget(entry) {
     if (!entry.mysteryAdvancesLevels) return;
+    // A dormant target still exists: the choice is kept for when it wakes (refreshAdvanceTargets).
     const stillExists = (name) =>
-      classPool().some(e => e.className.toLowerCase() === name.toLowerCase());
+      classPool().concat(dormantHeld()).some(e => e.className.toLowerCase() === name.toLowerCase());
     if (entry.mysteryAdvancesTarget &&
         stillExists(entry.mysteryAdvancesTarget)) return;
     const tgt = pickMysteryAdvanceTarget(entry);
@@ -5995,8 +6264,9 @@
     const inc = (entry.meldshapingAdvancesLevels || meldshaperLevelOnlyLevels(entry))
       ? null : meldshapingIncrementsOf(entry);
     if (inc && !inc.soulmelds && !inc.chakra_binds) return;
+    // A dormant target still exists: the choice is kept for when it wakes (refreshAdvanceTargets).
     const stillExists = (name) =>
-      classPool().some(e => e.className.toLowerCase() === name.toLowerCase());
+      classPool().concat(dormantHeld()).some(e => e.className.toLowerCase() === name.toLowerCase());
     if (entry.meldshapingAdvancesTarget &&
         stillExists(entry.meldshapingAdvancesTarget)) return;
     const tgt = pickMeldshapingAdvanceTarget(entry);
@@ -7452,6 +7722,13 @@
     const prevMonsterRacial = prev ? prev.monsterRacial : null;
     // A casts-as choice (Drider's cleric / sorcerer / wizard) is made once, at 1st level.
     if (prev && prev.castsAsChoice && !entry.castsAsChoice) entry.castsAsChoice = prev.castsAsChoice;
+    // A dormant class stays dormant at its new level (a correction, or levels it had): only
+    // its chip wakes it. Its features and skills below are then held back like its numbers.
+    if (prev && prev.dormant) {
+      entry.dormant = true;
+      if (prev.recalled) entry.recalled = true;
+    }
+    const featuresLive = !entry.dormant || !!entry.recalled;
     // Placed BEFORE its advancement is stamped, so a class on both gestalt sides is
     // stamped at its class level: the levels this side holds plus the other side's.
     if (existingIdx >= 0) arr[existingIdx] = entry;
@@ -7483,7 +7760,9 @@
     // the new levels. No-op for non-monster classes. A monster class on both
     // gestalt sides is carried by one entry at its class level (see
     // getMonsterClassExtensions), so the other side's entry is re-owned too.
-    applyMonsterClassExtensions(entry, prevMonsterExt, prevLevel);
+    // Not for a dormant class with its features set aside: its table's creature numbers
+    // are features (afterDormancyChange took them back and dropped the record).
+    if (featuresLive) applyMonsterClassExtensions(entry, prevMonsterExt, prevLevel);
     syncSplitMonsterExtensions();
     // And the STARTING racial package (creature type, racial ability
     // adjustments, movement modes, languages) — level-independent, so it
@@ -7506,14 +7785,15 @@
     populateSpecialAbilities(cls.class, cumulative);
 
     // Tick class-skill checkboxes (idempotent on re-apply), then point the
-    // checkbox at the current class + stamp prior-class markers.
-    applyClassSkills(cls.class);
+    // checkbox at the current class + stamp prior-class markers. A dormant class gives
+    // no class skills (recalled or not: class skills are not class features).
+    if (!entry.dormant) applyClassSkills(cls.class);
     reconcileCurrentClassSkills();
 
     // Auto-populate the Class Features tab (turn-undead, rage, etc.) for
     // classes whose features map onto existing UI fields. Only fills
     // empty fields, so user customizations on re-apply survive.
-    populateClassFeaturesTab(cls.class, classLevel, cls.class_id);
+    if (featuresLive) populateClassFeaturesTab(cls.class, classLevel, cls.class_id);
 
     // If the class has spellcasting at this level (paladin L4+, wizard L1+,
     // etc.), or uses a spell-adjacent subsystem with its own Spells sub-tab
@@ -7523,13 +7803,15 @@
     // populated. No tab is created when the class doesn't grant spell access
     // at this level (e.g. paladin L1-3) — per the user's "0 or more, not
     // none" rule.
-    const casterPanel = ensureCasterTab(cls.class, classLevel, cls.class_id);
+    // A dormant class's tab is kept as it stands (syncDormantMarks), and one it never had
+    // is not made.
+    const casterPanel = featuresLive ? ensureCasterTab(cls.class, classLevel, cls.class_id) : null;
 
     // Incarnum meldshapers (Totemist/Incarnate/Soulborn) have no Spells
     // sub-tab — their soulmelds live on the Equipment tab — so copy the
     // class_table's per-level soulmeld / essentia / chakra-bind counts
     // into the Equipment tab's soulmeld counter fields.
-    if (INCARNUM_CLASSES.has(cls.class)) {
+    if (featuresLive && INCARNUM_CLASSES.has(cls.class)) {
       populateIncarnumCounts(cls.class, classLevel, cls.class_id);
     }
 
@@ -7543,7 +7825,7 @@
     // class-spell-additions.js for the catalog. Routes to the first
     // advancement target when the class is an advancer, or to the
     // class's own panel when it's a native caster. At the class level.
-    applyClassSpellAdditions(asClass);
+    if (featuresLive) applyClassSpellAdditions(asClass);
 
     // Trigger the orchestrator's recalc if available.
     if (typeof window.recalcAll === 'function') {
@@ -8950,7 +9232,9 @@
       }
     } catch (e) { /* fall through to picker order */ }
     if (userCurated && timelineLast) return timelineLast;
-    if (pickedClasses.length) return pickedClasses[pickedClasses.length - 1].className;
+    // A dormant class is nobody's current class.
+    const counted = countedEntries(pickedClasses);
+    if (counted.length) return counted[counted.length - 1].className;
     return timelineLast;
   }
 
@@ -8972,7 +9256,7 @@
       // Take the last picked class on BOTH sides. getCurrentClassName only
       // ever looks at Side A (or a curated timeline, which records one class
       // per level and so can only name one side).
-      for (const side of [pickedClasses, pickedClassesB]) {
+      for (const side of [countedEntries(pickedClasses), countedEntries(pickedClassesB)]) {
         if (side.length) out.add(side[side.length - 1].className);
       }
     }
@@ -8986,8 +9270,9 @@
     const want = String(name || '').toLowerCase();
     if (!want) return 0;
     let lvl = 0;
-    for (const side of [pickedClasses, pickedClassesB]) {
-      for (const e of (side || [])) {
+    // Its readers want features, so a dormant class counts only once recalled.
+    for (const side of [featureEntries(pickedClasses), featureEntries(pickedClassesB)]) {
+      for (const e of side) {
         // Its readers want a DB class's features (monk damage, totem chakra); a
         // custom class of the name has none.
         if (e.custom) continue;
@@ -9876,7 +10161,14 @@
 
   // Expose for testing + integration with future Character module wrappers.
   window.ClassPicker = {
-    getState: () => pickedClasses.slice(),
+    // The classes whose levels count (a dormant one is left out, see sideArray): what the
+    // Build Timeline, its hit points and the audit's history checks are built from.
+    // getHeld has every entry, dormant ones included.
+    getState: () => countedEntries(pickedClasses).slice(),
+    getHeld: apiGetHeld,
+    setDormant: setClassDormant,
+    setRecalled: setClassRecalled,
+    whyNotDormant: apiWhyNotDormant,
     classForCasterPanel,
     // Race-picker calls it after spawning or removing a racial "powers" panel, so
     // a race pick alone fills the panel's level and counts (round 7: they stayed
@@ -9901,7 +10193,7 @@
     getTotemChakraCapacityBonus, getNecrocarnumCapacityBonus,
     getTouchACFeatures,
     getFollowableClasses, fillPanelFromClass,
-    getStateB: () => pickedClassesB.slice(),
+    getStateB: () => countedEntries(pickedClassesB).slice(),
     // The creature's natural armor, from its sources (race + classes +
     // templates), never off #ac-natural. The one implementation; the template
     // picker's use-higher rule calls it too.

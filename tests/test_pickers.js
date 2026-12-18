@@ -7232,6 +7232,7 @@ function loadMeldshaping(rows, pool, index = {}, opts = {}) {
     // Records the COUNT rows read (a row carrying count columns). The totals
     // writer also reads non-count rows (Totem Rager's, Soulcaster's) to find which
     // classes are count sources; those are not "the counts row".
+    'const dormantHeld = () => [];   // no class here is dormant',
     'const __rowCalls = []; const __rowAt = classTableRowAt;',
     'classTableRowAt = function (id, lvl) { const r = __rowAt(id, lvl);',
     '  if (r && r.columns) __rowCalls.push([id, lvl]); return r; };',
@@ -7729,6 +7730,8 @@ function loadAdvancement(specs, pool, opts = {}) {
     // The non-class casting sources (virtualCasters) read the DOM; this harness
     // stands them in as plain members (opts.virtualPool), after the classes.
     'const advanceTargetPool = () => classPool().concat(virtualPool);',
+    // No class here is dormant (dormant classes have their own tests).
+    'const dormantHeld = () => [];',
     // Racial / monster casting that stacks into a class reads the DOM too.
     'const stackedCasterLevels = () => 0;',
     'return { getAdvancementSpec, detectSpellAdvancement,',
@@ -13736,7 +13739,7 @@ function liftClassPicker(names, consts) {
 function loadClassPool() {
   const code = liftClassPicker(
     ['classPool', 'entryPool', 'classKeyOf', 'classSpansOf', 'currentSpans',
-     'classLevelOf', 'classView', 'poolMember'],
+     'classLevelOf', 'classView', 'poolMember', 'countedEntries', 'featureEntries'],
     [/const _classViews = new WeakMap\(\);/]);
   return new Function(
     'let gestalt = false, pickedClasses = [], pickedClassesB = [];\n' + code +
@@ -13794,7 +13797,8 @@ function loadGestaltMath(db) {
     ['classKeyOf', 'classSpansOf', 'babCategory', 'saveCategory', 'progFor',
      'fractionalDieReplaced', 'monsterPool', 'ordinaryOffset', 'printedOffsets',
      'epicSplit', 'racialClassStandingOf', 'levelGroups', 'totalsFromGroups',
-     'aggregateTotals', 'expandTrack', 'betterCat', 'gestaltTotals', 'fetchClassTable'],
+     'aggregateTotals', 'expandTrack', 'betterCat', 'gestaltTotals', 'fetchClassTable',
+     'countedEntries'],
     [/const monsterPoolCache = new Map\(\);/, /const classTableCache = new Map\(\);/,
      /const EPIC_AFTER = \d+;/, /const BAB_RANK\s*=\s*\{[^}]*\};/, /const SAVE_RANK\s*=\s*\{[^}]*\};/]);
   return new Function('DB', 'DND35',
@@ -13839,6 +13843,188 @@ test('gestalt: a monster class on both sides gains its Hit Dice by CLASS level',
     [classRow(db, 'Ogre', SS, 3), classRow(db, 'Rogue', PHB, 3)]);
   assertEq(`${swapped.bab}/${swapped.fort}/${swapped.ref}/${swapped.will}`, '4/4/4/4',
     'Wizard 3 / Ogre 3 // Ogre 3 / Rogue 3');
+});
+
+// ---- tests: dormant classes (report r-ss-recall-cf; Ryan's ruling 2026-12-18) ----
+//
+// Savage Species, Emancipated Spawn (savage_species_playing_monstrous_characters.txt
+// L7922-8024). A freed spawn "can now adventure like a character with an ECL equivalent
+// to the creator's" and keeps its former class levels, which count for nothing until:
+//   Recall Class Features (2nd, L7975-7990): "can use all the class features of one
+//     former class, as a character of that former class's level";
+//   Rediscovery (3rd, L7991-8010): "regains her former base attack bonus, base saving
+//     throw bonuses gained from class levels, hit points, and all other class benefits",
+//     and the ECL becomes "monster ECL + its three levels of emancipated spawn + the
+//     character's former class levels" (Yvine: 5 + 3 + 10 = 18, L8011-8024).
+// The sheet's model, general rather than the prestige class's: a class entry can be
+// `dormant` (its levels count for nothing: ECL, BAB, saves, Hit Dice, skills, features)
+// and, while dormant, `recalled` (its class features are live, at its own level; its
+// levels still count for nothing else). Rediscovery is the class no longer dormant.
+
+// The level math with the sheet's sides as state, so the character-level readers run too.
+function loadDormantMath(db) {
+  const DND35 = new Function(readSource('data.js') + '\nreturn DND35;')();
+  const DB = {
+    queryOne: (sql, params) => execOne(db, sql, params),
+    query: (sql, params) => execAll(db, sql, params),
+  };
+  const code = liftClassPicker(
+    ['countedEntries', 'featureEntries', 'classKeyOf', 'classSpansOf', 'babCategory',
+     'saveCategory', 'progFor', 'fractionalDieReplaced', 'monsterPool', 'ordinaryOffset',
+     'printedOffsets', 'epicSplit', 'racialClassStandingOf', 'levelGroups', 'totalsFromGroups',
+     'aggregateTotals', 'expandTrack', 'betterCat', 'gestaltTotals', 'fetchClassTable',
+     'totalCharacterLevel', 'levelsWithoutHitDice'],
+    [/const monsterPoolCache = new Map\(\);/, /const classTableCache = new Map\(\);/,
+     /const EPIC_AFTER = \d+;/, /const BAB_RANK\s*=\s*\{[^}]*\};/, /const SAVE_RANK\s*=\s*\{[^}]*\};/]);
+  return new Function('DB', 'DND35',
+    'const useFractional = false; let gestalt = false, pickedClasses = [], pickedClassesB = [];\n' +
+    code + '\nreturn { set(g, a, b) { gestalt = g; pickedClasses = a; pickedClassesB = b || []; },' +
+    ' gestaltTotals, aggregateTotals, totalCharacterLevel };')(DB, DND35);
+}
+const nums = (t) => `${t.bab}/${t.fort}/${t.ref}/${t.will} lvl ${t.lvl}`;
+
+test('dormant: a dormant class adds nothing to BAB, saves or character level (Yvine)', (db) => {
+  const M = loadDormantMath(db);
+  const PHB = "Player's Handbook (Premium Edition)", SS = 'Savage Species';
+  const spawn = () => classRow(db, 'Emancipated Spawn', SS, 3);
+  const fighter = (flags) => Object.assign(classRow(db, 'Fighter', PHB, 10), flags || {});
+  // Rediscovery: Fighter 10 / Emancipated Spawn 3, every level counted. Pooled: BAB 10 good
+  // + 3 average = 10 + 2; Fort 10 good + 3 poor = 7 + 1; Ref 13 poor = 4; Will 10 poor + 3
+  // good = 3 + 3.
+  assertEq(nums(M.aggregateTotals([fighter(), spawn()])), '12/8/4/6 lvl 13',
+    'awake (Rediscovery): the fighter levels count again');
+  // Before Rediscovery the fighter levels are kept and count for nothing.
+  const alone = nums(M.aggregateTotals([spawn()]));
+  assertEq(alone, '2/1/1/3 lvl 3', 'Emancipated Spawn 3 alone');
+  assertEq(nums(M.aggregateTotals([fighter({ dormant: true }), spawn()])), alone,
+    'a dormant Fighter 10 adds no BAB, saves or levels');
+  // Recall Class Features gives back the features, not the numbers.
+  assertEq(nums(M.aggregateTotals([fighter({ dormant: true, recalled: true }), spawn()])), alone,
+    'a recalled Fighter 10 still adds no BAB, saves or levels');
+  // Character level, the Hit Dice that count (XP, max ranks, Rest).
+  M.set(false, [fighter({ dormant: true }), spawn()]);
+  assertEq(M.totalCharacterLevel(), 3, 'character level leaves the dormant levels out');
+  M.set(false, [fighter(), spawn()]);
+  assertEq(M.totalCharacterLevel(), 13, 'and counts them once awake');
+  // Gestalt: a dormant class on Side B is not a side at all.
+  const rogue = () => classRow(db, 'Rogue', PHB, 3);
+  const g = M.gestaltTotals([rogue()], [Object.assign(classRow(db, 'Fighter', PHB, 3), { dormant: true })]);
+  assertEq(nums(g), nums(M.gestaltTotals([rogue()], [])), 'gestalt: a dormant Side B adds nothing');
+  assertEq(g.lenB, 0, 'gestalt: the dormant side holds no character levels');
+  M.set(true, [rogue()], [Object.assign(classRow(db, 'Fighter', PHB, 3), { dormant: true })]);
+  assertEq(M.totalCharacterLevel(), 3, 'gestalt: character level is the live side');
+});
+
+// classPool (the classes whose features are live) and its readers.
+function loadDormantPool() {
+  const code = liftClassPicker(
+    ['countedEntries', 'featureEntries', 'classPool', 'entryPool', 'classKeyOf',
+     'classSpansOf', 'currentSpans', 'classLevelOf', 'classView', 'poolMember',
+     'featureClasses', 'getClassLevel'],
+    [/const _classViews = new WeakMap\(\);/]);
+  return new Function(
+    'let gestalt = false, pickedClasses = [], pickedClassesB = [];\n' + code +
+    '\nreturn { set(g, a, b) { gestalt = g; pickedClasses = a; pickedClassesB = b || []; },' +
+    ' classPool, featureClasses, getClassLevel, spansOf: (a, b) => classSpansOf(a, b) };')();
+}
+
+test('dormant: with no dormant class the readers get the very same arrays (old saves run the old code)', () => {
+  // The save-stability argument rests on this: a character with no dormant class (every
+  // save written before the flag existed) hands each reader the array it always had, so
+  // no total, pool or span can differ. The library census measures the same thing end to
+  // end; this pins the mechanism.
+  const H = new Function(liftClassPicker(['countedEntries', 'featureEntries']) +
+    '\nreturn { countedEntries, featureEntries };')();
+  const arr = [{ className: 'Fighter', level: 3 }, { className: 'Wizard', level: 2, recalled: true }];
+  assert(H.countedEntries(arr) === arr, 'countedEntries: the same array when nothing is dormant');
+  assert(H.featureEntries(arr) === arr, 'featureEntries: the same array when nothing is dormant');
+  assertEq(H.countedEntries(null).length, 0, 'countedEntries tolerates a missing side');
+  const sleeping = arr.concat([{ className: 'Rogue', level: 4, dormant: true }]);
+  assertEq(H.countedEntries(sleeping).length, 2, 'a dormant entry is filtered from the numbers');
+  assertEq(H.featureEntries(sleeping).length, 2, 'and from the features unless recalled');
+});
+
+test('dormant: the class pool leaves a dormant class out and keeps a recalled one at its own level', () => {
+  const P = loadDormantPool();
+  const spawn = { className: 'Emancipated Spawn', level: 2 };
+  const wiz = { className: 'Wizard', level: 10, dormant: true };
+  P.set(false, [wiz, spawn]);
+  const names = () => P.classPool().map(e => `${e.className} ${e.level}`).join(',');
+  assertEq(names(), 'Emancipated Spawn 2', 'dormant: no features, no casting, no advancement');
+  assertEq(P.featureClasses().map(e => e.className).join(','), 'Emancipated Spawn',
+    'dormant: the class-feature readers (bonus feats, feature bonuses) leave it out');
+  assertEq(P.getClassLevel('Wizard'), 0, 'dormant: "your wizard level" for a feature is 0');
+  // Recall Class Features: "as a character of that former class's level".
+  wiz.recalled = true;
+  assertEq(names(), 'Wizard 10,Emancipated Spawn 2', 'recalled: its features are live at its own level');
+  assertEq(P.getClassLevel('Wizard'), 10, 'recalled: a feature reads wizard level 10');
+  // Rediscovery.
+  delete wiz.dormant; delete wiz.recalled;
+  assertEq(names(), 'Wizard 10,Emancipated Spawn 2', 'awake');
+  // Gestalt: a dormant entry holds no character levels, so it neither merges with the
+  // other side's entry of its class nor moves that entry's class levels.
+  const wizA = { className: 'Wizard', level: 3 }, wizB = { className: 'Wizard', level: 3, dormant: true };
+  P.set(true, [wizA], [{ className: 'Rogue', level: 3 }, wizB]);
+  assertEq(names(), 'Wizard 3,Rogue 3', 'gestalt: the dormant Side B wizard levels are not class levels');
+  const spans = P.spansOf([wizA], [{ className: 'Rogue', level: 3 }, wizB]);
+  assert(!spans.has(wizB), 'gestalt: the dormant entry has no span');
+  assertEq(spans.get(wizA).total, 3, 'gestalt: Side A\'s wizard is Wizard 3, not 6');
+});
+
+test('dormant: the save stub carries the flags only when set, and a class that never slept saves as before', () => {
+  const code = liftClassPicker(['mapEntryToStub', 'hydrateStub', 'resolveMulticlassStub', 'cleanTargetName'],
+    [/const CUSTOM_HIT_DICE = \[[^\]]*\];/]);
+  // No DB in scope: resolveMulticlassStub returns null, so a DB class hydrates down the
+  // unresolved branch, the one that writes its saved stub back.
+  const S = new Function(code + '\nreturn { mapEntryToStub, hydrateStub };')();
+  const plain = { className: 'Fighter', level: 10, classId: 5, version: '3.5',
+    source: "Player's Handbook (Premium Edition)",
+    prog: { bab: 'good', fort: 'good', ref: 'poor', will: 'poor' } };
+  const saved = (e) => JSON.parse(JSON.stringify(S.mapEntryToStub(e)));
+  const keys = (o) => Object.keys(o).sort().join(',');
+  assertEq(keys(saved(plain)), 'classId,className,level,source,version',
+    'a class that was never dormant: the same stub keys as before');
+  const asleep = saved(Object.assign({}, plain, { dormant: true }));
+  assertEq(asleep.dormant, true, 'dormant is saved');
+  assert(!('recalled' in asleep), 'recalled is absent until set');
+  const recalled = saved(Object.assign({}, plain, { dormant: true, recalled: true }));
+  assertEq(`${recalled.dormant}/${recalled.recalled}`, 'true/true', 'recalled is saved with dormant');
+  assert(!('recalled' in saved(Object.assign({}, plain, { recalled: true }))),
+    'recalled without dormant means nothing and is not saved');
+  // Load: every branch keeps the flags.
+  const back = S.hydrateStub(recalled);
+  assert(back._unhydrated, 'test premise: no DB, so the unresolved branch');
+  assertEq(`${back.dormant}/${back.recalled}`, 'true/true', 'an unresolved class keeps its flags');
+  const cust = S.hydrateStub({ className: 'Mystic Blade', level: 3, custom: true, hitDie: 8,
+    classSkills: [], prog: { bab: 'average', fort: 'poor', ref: 'good', will: 'good' }, dormant: true });
+  assertEq(cust.dormant, true, 'a custom class keeps its flag');
+  // Woken while unresolved: the stub it was loaded from must not put the flags back.
+  delete back.dormant; delete back.recalled;
+  const resaved = saved(back);
+  assert(!('dormant' in resaved) && !('recalled' in resaved),
+    `a class woken while unresolved saves awake (got ${JSON.stringify(resaved)})`);
+});
+
+test('dormant: Recall Class Features\' familiar is the former class\'s, at that class\'s level', (db) => {
+  // L7988-7990: "If the character had a familiar, the empathic link between her and the
+  // familiar is reestablished." The familiar is the former class's feature, so it comes
+  // from that class (recalled, at its own level), and the prestige class adds no level of
+  // its own: its DB block says so (stacking custom "former-class-level").
+  const src = readSource('companion.js');
+  const compute = new Function('window', 'DB', 'ClassPicker',
+    extractFunctionSource(src, 'computeCompanionLevels') + '\nreturn computeCompanionLevels;');
+  const DB = { isLoaded: () => true, queryOne: (sql, params) => execOne(db, sql, params) };
+  const run = (classes) => {
+    const CP = { getState: () => classes, getClasses: () => classes };
+    return compute({ ClassPicker: CP, DB }, DB, CP)().familiar;
+  };
+  const spawn = { className: 'Emancipated Spawn', level: 2 };
+  const spawnOnly = run([spawn]);
+  assertEq(spawnOnly.effectiveLevel, 0, 'Emancipated Spawn 2 alone: no familiar of its own');
+  assert(spawnOnly.notes.some(n => /Emancipated Spawn/.test(n) && /former class/i.test(n)),
+    `the spawn's row says where the familiar comes from (notes: ${JSON.stringify(spawnOnly.notes)})`);
+  const withWizard = run([{ className: 'Wizard', level: 5 }, spawn]);
+  assertEq(withWizard.effectiveLevel, 5, 'with the Wizard 5 recalled: a 5th-level wizard\'s familiar');
 });
 
 test('feat-prereqs: a class on both gestalt sides counts all its levels', () => {
@@ -13971,7 +14157,7 @@ test('monster class: taking it fills an empty Race with its "(Monster Class)" ra
 });
 
 test('gestalt: the same class on both sides at the same level warns; a split does not', () => {
-  const code = liftClassPicker(['classKeyOf', 'gestaltOverlaps']);
+  const code = liftClassPicker(['classKeyOf', 'gestaltOverlaps', 'countedEntries']);
   const G = new Function('variantBaseOf',
     'const pickedClasses = [], pickedClassesB = [];\n' + code +
     '\nreturn typeof gestaltOverlaps === "function" ? gestaltOverlaps : null;')(
@@ -15862,9 +16048,10 @@ test('custom class: a hand-added panel named for it stays an advancement target'
   const code = liftClassPicker(['virtualCasters', 'stacksIntoRealClass']);
   const p = { id: 'caster-4', dataset: { casterType: 'spellcasting' } };
   const run = (pool) => new Function('stubs', 'document',
-    'const { classPool, castingSources, findExistingCasterPanel, casterTabName, handAddedPanelTypes } = stubs;\n' +
+    'const { classPool, castingSources, findExistingCasterPanel, casterTabName, handAddedPanelTypes, dormantHeld } = stubs;\n' +
     code + '\nreturn virtualCasters();')({
     classPool: () => pool,
+    dormantHeld: () => [],
     castingSources: () => [],
     findExistingCasterPanel: (t, n) => (t === 'spellcasting' && n === 'Mystic Blade' ? p : null),
     casterTabName: () => 'Mystic Blade',
@@ -15882,12 +16069,12 @@ test('custom class: the name-keyed readers skip it', () => {
   // incarnate capacity), getClassLevel (monk damage, totem chakra), getClassSkills,
   // classSkillsWithVariants: a DB that later gains the name must not reach the row.
   const fc = new Function('stubs', 'let gestalt = true, pickedClassesB = [];\n' +
-    'const { classPool } = stubs;\n' + liftClassPicker(['featureClasses', 'classKeyOf']) +
+    'const { classPool } = stubs;\n' + liftClassPicker(['featureClasses', 'classKeyOf', 'featureEntries']) +
     '\nreturn featureClasses();')({ classPool: () => [
       { className: 'Monk', level: 5, custom: true }, { className: 'Barbarian', level: 2, classId: 4 }] });
   assertEq(fc.map(e => e.className).join(','), 'Barbarian', 'featureClasses leaves the custom row out');
   const lvl = new Function('A', 'let pickedClasses = A, pickedClassesB = [];\n' +
-    liftClassPicker(['getClassLevel']) + '\nreturn getClassLevel("Monk");');
+    liftClassPicker(['getClassLevel', 'featureEntries']) + '\nreturn getClassLevel("Monk");');
   assertEq(lvl([{ className: 'Monk', level: 5, custom: true }]), 0, 'getClassLevel: a custom "Monk" is no monk');
   assertEq(lvl([{ className: 'Monk', level: 5, classId: 8 }]), 5, 'the DB Monk is (control)');
   const S = new Function('A',
@@ -16871,7 +17058,8 @@ function loadHitDiceCount(db) {
   const DB = { queryOne: (s, p) => execOne(db, s, p), query: (s, p) => execAll(db, s, p) };
   const code = liftClassPicker(
     ['classKeyOf', 'classSpansOf', 'currentSpans', 'classLevelOf', 'fractionalDieReplaced',
-     'monsterPool', 'fetchClassTable', 'monsterHitDice', 'racialHitDice', 'classHitDice'],
+     'monsterPool', 'fetchClassTable', 'monsterHitDice', 'racialHitDice', 'classHitDice',
+     'countedEntries'],
     [/const monsterPoolCache = new Map\(\);/, /const classTableCache = new Map\(\);/]);
   return new Function('DB', 'DND35',
     'let gestalt = false, pickedClasses = [], pickedClassesB = [];\n' + code +

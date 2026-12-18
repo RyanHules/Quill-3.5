@@ -11052,6 +11052,176 @@
     await newCharacter();
   });
 
+  // ---- Dormant classes (report r-ss-recall-cf; Ryan's ruling 2026-12-18) -----------
+  // Savage Species' freed spawn keeps its former class levels, and they count for nothing
+  // until Recall Class Features (one former class's features, "as a character of that
+  // former class's level") and Rediscovery (everything back). The sheet's model: a class
+  // chip's ☾ makes the class dormant, "recall features" brings its features back, and
+  // waking it brings everything back (class-picker.js, at sideArray).
+  function dormChip(name) {
+    return $$('#mc-classes-list .mc-class-chip, #mc-classes-list-b .mc-class-chip')
+      .find(c => (c.dataset.class || '').toLowerCase() === name.toLowerCase()) || null;
+  }
+  function dormTag(name, cls) {
+    const chip = dormChip(name);
+    return chip ? chip.querySelector(`.${cls}`) : null;
+  }
+  async function dormClick(name, cls, label) {
+    const t = dormTag(name, cls);
+    if (!t) fail(`${label}: no .${cls} on the ${name} chip`);
+    t.click();
+    await wait(600);
+  }
+  const dormRows = (name) => $$('#special-abilities-container .special-ability-entry')
+    .filter(ta => ta.dataset.fromClass === name).map(ta => ta.closest('.feat-row'));
+  const dormSources = (skill) => (ccSkillBox(skill)?.dataset.classSkillSources || '');
+  // What the player sees: refreshProgressionPanel HIDES the panel when no type has a level
+  // and leaves its last status text in place, so the text alone can be stale.
+  const dormFamiliar = () => {
+    const wrap = $('#companion-0 .comp-progression-panel');
+    if (!wrap || wrap.style.display === 'none') return '';
+    return ($('#companion-0 .comp-progression-status')?.textContent || '').trim();
+  };
+
+  regression('DORM1: a dormant class keeps its levels and counts for nothing; recall and wake bring it back', async () => {
+    await newCharacter();
+    await waitForDb();
+    await applyClass('Wizard', 5);
+    const panel = scPanelNamed('Wizard');
+    expect(!!panel, true, 'DORM1: the Wizard tab');
+    // Into the 1st-level list (addKnownSpell takes the LIST; handed the panel, the row lands
+    // outside every list and is never saved).
+    Spells.addKnownSpell(panel.querySelector('.sc-known-list[data-lvl="1"]'), 1, 'Magic Missile');
+    await applyClass('Emancipated Spawn', 2);
+    // Awake: Wizard 5 / Emancipated Spawn 2, pooled. BAB 5 poor + 2 average = 2 + 1;
+    // Fort and Ref 7 poor = 2; Will 7 good = 2 + 3.
+    expectValue('#bab-1', '3', 'DORM1: awake BAB');
+    expectValue('#will-base', '5', 'DORM1: awake Will');
+    expectValue('#char-level', '7', 'DORM1: awake character level');
+    const rowsAwake = dormRows('Wizard').length;
+    expect(rowsAwake > 0, true, 'DORM1: the Wizard has Special Abilities rows');
+    expectIncludes(dormSources('Spellcraft'), 'Wizard', 'DORM1: Spellcraft is a Wizard class skill');
+    expect(!!dormTag('Emancipated Spawn', 'mc-chip-dormancy'), true, 'DORM1: every class chip offers ☾');
+
+    // Dormant: the numbers are Emancipated Spawn 2's alone.
+    await dormClick('Wizard', 'mc-chip-dormancy', 'DORM1');
+    expectValue('#bab-1', '1', 'DORM1: dormant BAB (ES 2 average)');
+    expectValue('#fort-base', '0', 'DORM1: dormant Fort');
+    expectValue('#ref-base', '0', 'DORM1: dormant Ref');
+    expectValue('#will-base', '3', 'DORM1: dormant Will (ES 2 good)');
+    expectValue('#char-level', '2', 'DORM1: dormant character level');
+    expectValue('#char-class', 'Wizard 5 (dormant) / Emancipated Spawn 2', 'DORM1: the Class & Level box');
+    expect(ClassPicker.getClasses().map(e => e.className).join(','), 'Emancipated Spawn',
+      'DORM1: getClasses (features) leaves the Wizard out');
+    expect(ClassPicker.getState().map(e => e.className).join(','), 'Emancipated Spawn',
+      'DORM1: getState (numbers) leaves it out');
+    expect(CharacterHistory.get().length, 2, 'DORM1: the auto Build Timeline holds 2 levels');
+    expect(dormSources('Spellcraft').includes('Wizard'), false, 'DORM1: no Wizard class skills');
+    // What the player made is kept.
+    expect(dormRows('Wizard').length, rowsAwake, 'DORM1: the Wizard rows are kept');
+    expect(dormRows('Wizard').every(r => r.classList.contains('sa-dormant')), true,
+      'DORM1: and shown as dormant');
+    expect(panel.isConnected && scPanelNamed('Wizard') === panel, true, 'DORM1: the Wizard tab is kept');
+    expect([...panel.querySelectorAll('.sc-known-name')].some(i => i.value === 'Magic Missile'), true,
+      'DORM1: with the spell typed in it');
+    expect(panel.classList.contains('caster-dormant') && !!panel.querySelector('.caster-dormant-note'), true,
+      'DORM1: the tab says it is dormant');
+    expect(panel.querySelector('.sc-casting-type-field')?.hidden !== false, true,
+      'DORM1: the tab is not taken for a hand-added one');
+    expect(!!dormTag('Wizard', 'mc-chip-recall'), true, 'DORM1: a dormant chip offers recall');
+    document.querySelector('.tab[data-tab="tab-companion"]')?.click();
+    await wait(250);
+    expect(/level \d/.test(dormFamiliar()), false,
+      `DORM1: no familiar while the Wizard is dormant (status "${dormFamiliar()}")`);
+
+    // Recall Class Features: the features at Wizard 5, the numbers still the spawn's.
+    await dormClick('Wizard', 'mc-chip-recall', 'DORM1');
+    expectValue('#bab-1', '1', 'DORM1: recalled BAB unchanged');
+    expectValue('#char-level', '2', 'DORM1: recalled character level unchanged');
+    expectValue('#char-class', 'Wizard 5 (recalled) / Emancipated Spawn 2', 'DORM1: recalled in the box');
+    expect(ClassPicker.getClasses().some(e => e.className === 'Wizard' && e.level === 5), true,
+      'DORM1: getClasses has the Wizard at its own level');
+    expect(panel.classList.contains('caster-dormant'), false, 'DORM1: the tab is live again');
+    expect(dormRows('Wizard').some(r => r.classList.contains('sa-dormant')), false, 'DORM1: the rows are live');
+    expect(dormSources('Spellcraft').includes('Wizard'), false, 'DORM1: still no Wizard class skills');
+    await wait(250);
+    expectIncludes(dormFamiliar(), 'level 5', 'DORM1: a 5th-level wizard\'s familiar, not 7th');
+
+    // Save and load. Read as the file is written: a stub's unset keys are `undefined` on
+    // the live object, and JSON drops them.
+    const blob = JSON.parse(JSON.stringify(appCollect()));
+    const stub = (blob._multiclass || []).find(s => s.className === 'Wizard');
+    expect(stub && `${stub.dormant}/${stub.recalled}`, 'true/true', 'DORM1: the Wizard stub saves both flags');
+    expect(JSON.stringify(blob.casters || []).includes('Magic Missile'), true, 'DORM1: the typed spell is in the save');
+    const es = (blob._multiclass || []).find(s => s.className === 'Emancipated Spawn');
+    expect(es && ('dormant' in es || 'recalled' in es), false, 'DORM1: the spawn stub saves neither');
+    await newCharacter();
+    appLoad(blob);
+    await wait(800);
+    expectValue('#bab-1', '1', 'DORM1: reloaded BAB');
+    expectValue('#char-level', '2', 'DORM1: reloaded character level');
+    expect(!!dormTag('Wizard', 'mc-chip-recalled'), true, 'DORM1: reloaded chip says recalled');
+    const reloaded = scPanelNamed('Wizard');
+    expect(!!reloaded && !reloaded.classList.contains('caster-dormant'), true, 'DORM1: reloaded tab is live');
+
+    // Set the features aside again, then Rediscovery.
+    await dormClick('Wizard', 'mc-chip-recalled', 'DORM1');
+    expect(reloaded.classList.contains('caster-dormant'), true, 'DORM1: un-recalled tab is dormant again');
+    await dormClick('Wizard', 'mc-chip-dormant-tag', 'DORM1');
+    expectValue('#bab-1', '3', 'DORM1: awake again, BAB');
+    expectValue('#will-base', '5', 'DORM1: awake again, Will');
+    expectValue('#char-level', '7', 'DORM1: awake again, character level');
+    expectValue('#char-class', 'Wizard 5 / Emancipated Spawn 2', 'DORM1: awake in the box');
+    expect(CharacterHistory.get().length, 7, 'DORM1: the auto Build Timeline holds 7 levels again');
+    expectIncludes(dormSources('Spellcraft'), 'Wizard', 'DORM1: the Wizard class skills are back');
+    expect(dormRows('Wizard').length, rowsAwake, 'DORM1: the same Wizard rows, where they stood');
+    expect([...reloaded.querySelectorAll('.sc-known-name')].some(i => i.value === 'Magic Missile'), true,
+      'DORM1: and the spell typed into the tab');
+    await newCharacter();
+  });
+
+  regression('DORM2: an advancer keeps its dormant target; a creature\'s Hit Dice cannot sleep', async () => {
+    await newCharacter();
+    await waitForDb();
+    await applyClass('Wizard', 5);
+    await applyClass('Fighter', 1);
+    await applyClass('Eldritch Knight', 2);
+    const panel = scPanelNamed('Wizard');
+    expect(Spells.effectiveCasterLevel(panel), 6, 'DORM2: Eldritch Knight 2 advances the Wizard (5 + 1)');
+    const ek = () => ClassPicker.getHeld().A.find(e => e.className === 'Eldritch Knight');
+    expect((ek().advancesTargets || []).join(','), 'Wizard', 'DORM2: the Eldritch Knight targets the Wizard');
+    expect(ClassPicker.setDormant('Wizard', true).ok, true, 'DORM2: the Wizard sleeps');
+    await wait(600);
+    expect((ek().advancesTargets || []).join(','), 'Wizard', 'DORM2: the choice is kept while it sleeps');
+    expect(ClassPicker.setDormant('Wizard', false).ok, true, 'DORM2: and wakes');
+    await wait(600);
+    expect(Spells.effectiveCasterLevel(panel), 6, 'DORM2: advanced again on waking');
+    // A class table's creature numbers are features: Dragon Shaman 7 (PH2 table, natural
+    // armor +1 from 7th, applied as its class extension) gives it back while dormant and
+    // takes it once on waking.
+    const na = () => parseInt($('#ac-natural')?.value, 10) || 0;
+    const na0 = na();
+    await applyClass('Dragon Shaman', 7);
+    expect(na() - na0, 1, 'DORM2: Dragon Shaman 7 adds natural armor +1');
+    expect(ClassPicker.setDormant('Dragon Shaman', true).ok, true, 'DORM2: the Dragon Shaman sleeps');
+    await wait(600);
+    expect(na() - na0, 0, 'DORM2: its natural armor is taken back');
+    expect(ClassPicker.setRecalled('Dragon Shaman', true).ok, true, 'DORM2: recalled');
+    await wait(600);
+    expect(na() - na0, 1, 'DORM2: recalled features give it once');
+    expect(ClassPicker.setDormant('Dragon Shaman', false).ok, true, 'DORM2: woken');
+    await wait(600);
+    expect(na() - na0, 1, 'DORM2: waking a recalled class adds nothing twice');
+    // No ☾ on a creature's Hit Dice, and the model refuses one.
+    await applyClass('Ogre', 2);
+    expect(!!dormTag('Ogre', 'mc-chip-dormancy'), false, 'DORM2: a monster class chip has no ☾');
+    expect(ClassPicker.setDormant('Ogre', true).ok, false, 'DORM2: and the model refuses it');
+    // A character that never had a dormant class saves no flag anywhere.
+    expect(/"dormant"|"recalled"/.test(JSON.stringify(appCollect()._multiclass)), false,
+      'DORM2: no flag in a save without a dormant class');
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

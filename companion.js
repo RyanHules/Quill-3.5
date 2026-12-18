@@ -732,6 +732,19 @@ const Companion = (function () {
                 `companion's advancement.`);
               continue;
             }
+            // Emancipated Spawn's Recall Class Features (Savage Species L7975-7990): the
+            // companion is the FORMER class's, "as a character of that former class's
+            // level". That class, dormant with its features recalled, is in getClasses at
+            // its own level and grants it through its own feature, so this row adds no
+            // level of its own (it did: Wizard 5 / Emancipated Spawn 2 had a 7th-level
+            // familiar).
+            if (s.custom === 'former-class-level') {
+              bucket.notes.push(
+                `${className}: the ${c.type.replace(/_/g, ' ')} is a former class's, at ` +
+                `that class's level — mark the former class dormant on its chip and ` +
+                `recall its features.`);
+              continue;
+            }
             effective = classLevel;
             bucket.notes.push(
               `${className}: custom progression (${s.custom}) — ` +
