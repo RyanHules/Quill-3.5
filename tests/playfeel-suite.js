@@ -11222,6 +11222,45 @@
     await newCharacter();
   });
 
+  regression('RQ116: the Inherent column is a permanent bonus; a manual competes and only the best applies', async () => {
+    // Report rmxoeykzi-avce. PHB wish: "inherent bonuses to a particular ability
+    // score do not stack, so only the best one applies"; DMG: at most +5.
+    await newCharacter();
+    await showTab('tab-character');
+    setAbilities({ STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 });
+    const tot = () => $('#str-total').textContent.trim();
+    const settle = async () => { window.recalcAll(); await wait(200); };
+    set('str-inherent', '3');
+    await settle();
+    expect(tot(), '13', 'RQ116: +3 inherent reaches the Strength total');
+    expect($('#str-misc').textContent.trim(), '', 'RQ116: and is not counted again in Misc');
+    await addNamedItem('Manual of Gainful Exercise +2');
+    await settle();
+    expect(tot(), '13', 'RQ116: a manual +2 in Possessions does not stack with the column +3');
+    set('str-inherent', '1');
+    await settle();
+    expect(tot(), '12', 'RQ116: with the column at +1, the manual +2 applies instead');
+    expect($('#str-inherent').classList.contains('is-suppressed'), true, 'RQ116: and the column shows it does not count');
+    set('str-inherent', '9');
+    await settle();
+    expect(tot(), '15', 'RQ116: a value over +5 counts as +5');
+    const blob = appCollect();
+    expect(blob['str-inherent'], '9', 'RQ116: it is saved');
+    await newCharacter();
+    expect($('#str-inherent').value, '', 'RQ116: New Character clears it');
+    appLoad(blob);
+    await wait(400);
+    expect($('#str-inherent').value, '9', 'RQ116: and a load brings it back');
+    expect(tot(), '15', 'RQ116: with the same total');
+    const old = Object.assign({}, blob);
+    DND35.abilities.forEach((ab) => { delete old[`${ab.toLowerCase()}-inherent`]; });
+    await newCharacter();
+    appLoad(old);
+    await wait(400);
+    expect($('#str-inherent').value, '', 'RQ116: a save from before the column loads it blank');
+    await newCharacter();
+  });
+
   regression('RQ8: power resistance and the reflective-SR tick round-trip', async () => {
     // Reports rmwleyifk-2qib and rmwlf06pb-7x7s.
     await newCharacter();

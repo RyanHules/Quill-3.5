@@ -631,6 +631,8 @@ textarea {
 /* The Race column while it holds the picked race's adjustments (report
    rmx5gn0ix-2xma): the calc look, like an auto-filled attack bonus. */
 .ability-table input.race-locked { background: var(--calc-bg); color: var(--calc-text); cursor: default; }
+/* An Inherent-column value a larger inherent bonus (a manual in Possessions) outranks. */
+.ability-table input.ability-inherent.is-suppressed { opacity: 0.55; text-decoration: line-through; }
 .race-mods-unlock {
   margin-left: 0.25rem; padding: 0 0.3rem; font-size: 0.85em; line-height: 1.2;
   background: transparent; border: 1px solid transparent; border-radius: 3px;

@@ -276,7 +276,10 @@
     'Wizard': 'prepared',
     'Wu Jen': 'prepared',
     'Death Master': 'prepared',
-    'Assassin': 'prepared',
+    // Assassin is SPONTANEOUS: "An assassin casts spells just as a bard does" (DMG
+    // p.181). It sat here as prepared until 2026-12-18; the DB's _class_metadata
+    // said the same, and both moved together (entry flag fmx5ha382-dpd6).
+    'Assassin': 'spontaneous',
     'Magewright': 'prepared',   // Eberron CS NPC class — prepares spells as a wizard (no spellbook)
     // Arcane spontaneous (incl. "fixed list" spontaneous casters)
     'Sorcerer': 'spontaneous',

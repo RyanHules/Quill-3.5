@@ -2599,6 +2599,68 @@ function loadLookupReqRenderer(db) {
 // tolerance as defense-in-depth (homebrew / post-build entries can
 // still be strings). This test verifies BOTH: every DB requirements
 // renders, AND the renderer still tolerates a synthetic string input.
+test('lookup: an inherited description says whose text it is (flag fmx5w8y4u-1owr)', (db) => {
+  const L = loadLookupWithRichText(db);
+  // The shape DB step 9b ships for a Secrets of Sarlona Common Power (2026-12-18).
+  const d = { name: 'Alarm, Psionic', source: 'Secrets of Sarlona', type: 'power',
+    description: 'You sound a mental alarm or audible alarm each time a creature enters the warded area.',
+    inherited_fields: { description: 'Alarm', range: 'Alarm' }, inherited_from: 'Alarm',
+    inherited_from_source: "Player's Handbook (Premium Edition)" };
+  const html = L.renderDetailHtml(d, 'power');
+  assert(/lookup-inherited-desc[\s\S]*Alarm's text \(Player's Handbook \(Premium Edition\)\), inherited/.test(
+    html.replace(/&#39;|&apos;/g, "'")), 'the description is labelled as the parent spell\'s, with its book');
+  const own = Object.assign({}, d, { inherited_fields: { range: 'Alarm' } });
+  assert(!/lookup-inherited-desc/.test(L.renderDetailHtml(own, 'power')),
+    'a printed description gets no label (an inherited range alone is not a description)');
+});
+
+test('lookup: a UA bloodline shows the book\'s level x tier table (flag fmwzmz8ek-fhey)', (db) => {
+  const L = loadLookupReqRenderer(db);
+  const row = execOne(db, "SELECT data FROM entry WHERE type = 'bloodline' AND name = 'Water Elemental' "
+    + "AND source = 'Unearthed Arcana'");
+  const t = L.bloodlineTable(JSON.parse(row.data));
+  assertEq(t.caption, 'Water Elemental Bloodline Traits', 'the book\'s caption');
+  assertEq(t.columns.join('|'), 'Character Level|Minor|Intermediate', 'the book\'s columns (it prints no Major)');
+  // Read off the page: unearthed_arcana_oef.txt L3040-3054.
+  const book = [
+    ['2nd', '—', '+2 on Swim checks'], ['4th', '+2 on Swim checks', 'Power Attack'],
+    ['6th', '—', 'Strength +1'], ['8th', 'Power Attack', 'Fog cloud 1/day (Sp)'],
+    ['10th', '—', 'Water elemental affinity +2'], ['12th', 'Strength +1', '+1 to natural armor'],
+    ['14th', '—', '+2 on Spot checks'], ['16th', 'Fog cloud 1/day (Sp)', 'Swim 30 ft.'],
+    ['18th', '—', 'Constitution +1'], ['20th', 'Water elemental affinity +2', 'Improved Bull Rush'],
+  ];
+  assertEq(JSON.stringify(t.rows), JSON.stringify(book), 'every cell as printed');
+  // Census: every trait of every bloodline lands in its own tier's cell at its level.
+  const lost = [];
+  for (const r of execAll(db, "SELECT name, source, data FROM entry WHERE type = 'bloodline'")) {
+    const d = JSON.parse(r.data);
+    const tb = L.bloodlineTable(d);
+    if (!tb) { lost.push(`${r.name}: no table`); continue; }
+    for (const [k, label] of [['minor', 'Minor'], ['intermediate', 'Intermediate'], ['major', 'Major']]) {
+      for (const tr of ((d.strengths || {})[k] || {}).traits || []) {
+        const ci = tb.columns.indexOf(label);
+        const hit = tb.rows.find((rw) => parseInt(rw[0], 10) === tr.level);
+        if (ci < 0 || !hit || !hit[ci].split('; ').includes(tr.name)) lost.push(`${r.name} ${k} ${tr.level} ${tr.name}`);
+      }
+    }
+  }
+  assertEq(lost.length, 0, `traits missing from their cell: ${lost.slice(0, 5).join(' / ')}`);
+  // Table 1-2's bloodline levels (the probe the field-visibility test cannot make):
+  // every tier's levels appear as ordinals in a note.
+  const ord = (n) => `${n}${(n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th')}`;
+  const noLevels = [];
+  for (const r of execAll(db, "SELECT name, data FROM entry WHERE type = 'bloodline'")) {
+    const d = JSON.parse(r.data);
+    const notes = (L.bloodlineTable(d).notes || []).join(' ');
+    for (const k of ['minor', 'intermediate', 'major']) {
+      for (const lv of ((d.strengths || {})[k] || {}).bloodline_levels_required || []) {
+        if (!new RegExp(`\\b${ord(lv)} character level|\\b${ord(lv)}(,| and)`).test(notes)) noLevels.push(`${r.name} ${k} ${lv}`);
+      }
+    }
+  }
+  assertEq(noLevels.length, 0, `bloodline levels not shown: ${noLevels.slice(0, 5).join(' / ')}`);
+});
+
 test('lookup: renderEntryRequirements renders every shape', (db) => {
   const L = loadLookupReqRenderer(db);
   assert(typeof L.renderEntryRequirements === 'function',
@@ -4928,6 +4990,25 @@ function loadItemBonuses(db) {
     src + '\nreturn ItemBonuses;');
   return factory({}, stubDB);
 }
+
+test('ItemBonuses: the DMG\'s six manuals and tomes fill their own ability (named indirectly)', (db) => {
+  const IB = loadItemBonuses(db);
+  // dungeon_masters_guide_oef.txt: each page names its score.
+  const want = {
+    'Manual of Bodily Health': 'CON', 'Manual of Gainful Exercise': 'STR',
+    'Manual of Quickness of Action': 'DEX', 'Tome of Clear Thought': 'INT',
+    'Tome of Leadership and Influence': 'CHA', 'Tome of Understanding': 'WIS',
+  };
+  for (const [name, ab] of Object.entries(want)) {
+    assert(execOne(db, "SELECT 1 AS x FROM entry WHERE type = 'item' AND name = ? "
+      + "AND source = 'Dungeon Master''s Guide'", [name]), `${name} is a DMG item (the map names real items)`);
+    const s = IB.forItem(`${name} +3`);
+    assert(s && s.abilities, `${name} +3 fills an ability`);
+    assertEq(Object.keys(s.abilities).join(','), ab, `${name}: its own score only`);
+    assertEq(s.abilities[ab], 3, `${name}: the name's +3`);
+  }
+  assertEq(IB.forItem('Manual of Gainful Exercise'), null, 'no +N, nothing to fill (the manual comes in +1 to +5)');
+});
 
 test('ItemBonuses: name-scaled families fill the right boxes', () => {
   const IB = loadItemBonuses();
@@ -12264,9 +12345,14 @@ test('save: coins stored in containers round-trip through Equipment, and New cle
 // such power, and Hardening, which three books print, must open Spell Compendium's.
 test('lookup: every declared Common Power shows its base spell, in the right printing', (db) => {
   const L = loadLookupReqRenderer(db);
+  // Selected by the note DB step 9b writes on every DECLARED power (2026-12-18).
+  // This used to select on the section's shared sentence in `description`; since
+  // DB 20261218-abacc338 that sentence is gone (each power inherits its spell's
+  // text, flag fmx5w8y4u-1owr), so the old selector found 0 and failed the deploy.
   const rows = execAll(db,
-    "SELECT name, data FROM entry WHERE type = 'power' AND source = 'Secrets of Sarlona' " +
-    "AND json_extract(data, '$.description') LIKE '%identical to the spell it is based on%'");
+    "SELECT e.name, e.data FROM entry e, json_each(json_extract(e.data, '$.extraction_notes')) n " +
+    "WHERE e.type = 'power' AND e.source = 'Secrets of Sarlona' " +
+    "AND n.value LIKE 'description: the section''s governing paragraph%'");
   assert(rows.length === 31, `expected 31 declared powers, found ${rows.length}`);
   const bad = [];
   for (const r of rows) {
@@ -12280,6 +12366,17 @@ test('lookup: every declared Common Power shows its base spell, in the right pri
     else if (/Inherited from source/i.test(html)) bad.push(`${r.name}: bookkeeping row shown`);
   }
   assert(!bad.length, `declared powers without the right base block: ${bad.slice(0, 5).join('; ')}`);
+  // The description: 29 take their spell's text under the inherited label; the two
+  // that incorporate a second spell ship none and refuse it.
+  let labelled = 0, refused = 0;
+  for (const r of rows) {
+    const d = JSON.parse(r.data);
+    if ((d.inheritance_skipped || []).includes('description')) {
+      assert(!d.description, `${r.name}: a refused description ships empty`);
+      refused++;
+    } else if (/lookup-inherited-desc/.test(L.renderDetailHtml(d, 'power'))) labelled++;
+  }
+  assertEq(`${labelled}/${refused}`, '29/2', 'inherited descriptions labelled / refused');
   const h = rows.find(r => r.name === 'Hardening, Psionic');
   assert(h && JSON.parse(h.data).inherited_from_source === 'Spell Compendium',
     'Hardening, Psionic must name Spell Compendium\'s printing, as the book says');
@@ -12598,6 +12695,11 @@ const LOOKUP_PROBE_LIMITS = {
   // and pinned by playfeel RQ36 / RQ43.
   'npc.rule_links': 'Inherited rules block (linked text, not the tags)',
   'creature.rule_links': 'Inherited rules block (linked text, not the tags)',
+  // Pivoted into the book's level x tier table (flag fmwzmz8ek-fhey, 2026-12-18):
+  // levels print as ordinals ("3rd"), so the first leaf, a bare level number, is
+  // not a usable probe. "lookup: a UA bloodline shows the book's level x tier
+  // table" checks every trait of all 40 bloodlines in its own cell instead.
+  'bloodline.strengths': 'the level x tier table (every cell checked by its own test)',
 };
 
 function lookupNorm(s) {
@@ -14265,6 +14367,63 @@ test('ability-linked rows: app.js sets the layer before any collector resolves a
   assert(reset >= 0 && reset < bloodline, 'the layer is cleared at the top of collectActiveBonuses');
   assert(set > bloodline, 'the layer is set after the last ability source (bloodline)');
   assert(firstResolver > set, 'and before the first collector that resolves ability-linked rows');
+});
+
+test('inherent column: six inputs, saved and loaded, one typed row that is not a buff (rmxoeykzi-avce)', () => {
+  const html = readSource('index.html');
+  for (const ab of ['str', 'dex', 'con', 'int', 'wis', 'cha']) {
+    const m = html.match(new RegExp(`<input[^>]*id="${ab}-inherent"[^>]*>`));
+    assert(m, `#${ab}-inherent exists`);
+    assert(/min="0"/.test(m[0]) && /max="5"/.test(m[0]), `#${ab}-inherent is bounded 0..5 (DMG: at most +5)`);
+  }
+  assert(/<th class="ability-col-inherent"[^>]*>Inherent<\/th>/.test(html), 'the column has its header');
+  const ch = readSource('character.js');
+  assert(ch.includes('data[`${lower}-inherent`] = $(`#${lower}-inherent`)'), 'collectData saves it');
+  assert(/if \(data\[`\$\{lower\}-inherent`\] !== undefined\)/.test(ch), 'loadData restores it');
+  const app = readSource('app.js');
+  const body = app.slice(app.indexOf('function collectActiveBonuses()'));
+  const push = body.indexOf('abilityRows.push(...Character.getInherentRows())');
+  const stack = body.indexOf('[bonuses.abilities, bonuses.abilityStacks] = stackAbility(abilityRows)');
+  assert(push > 0 && push < stack, 'the column rows join abilityRows before the stack runs');
+  const fn = extractFunctionBody(ch, 'getInherentRows');
+  assert(/bonus_category: "inherent"/.test(fn) && /origin: "inherent-column"/.test(fn) && !/origin: "buff"/.test(fn),
+    'typed inherent, and not a buff row, so abilitiesNoBuffs (bonus spells, the soulmeld Con cap) keeps it');
+  assert(/Math\.min\(v, 5\)/.test(fn), 'the column is capped at +5');
+});
+
+test('inherent column: collectActiveBonuses takes the best inherent, and abilitiesNoBuffs keeps it', () => {
+  const { Buffs, DND35 } = loadBuffs(null);
+  const body = extractFunctionBody(readSource('app.js'), 'collectActiveBonuses');
+  const names = ['ClassFeatures', 'Equipment', 'Conditions', 'Bloodline', 'Buffs', 'DND35', 'Character'];
+  const collect = new Function(...names, body);
+  const noCf = { getActiveBonuses: () => ({ abilities: {}, saveBonuses: [], ac: 0 }) };
+  const manual = { getActiveBonuses: () => ({ abilities: { STR: 2 }, abilityRows: [
+    { ability: 'STR', amount: 2, bonus_category: 'inherent', source: 'Manual of Gainful Exercise +2' }] }) };
+  const column = (v) => ({ getInherentRows: () => (v ? [{ ability: 'STR', amount: v, bonus_category: 'inherent',
+    source: 'Inherent column', origin: 'inherent-column' }] : []) });
+  Buffs.loadData({ _buffs: [] });
+  let b = collect(noCf, manual, undefined, undefined, Buffs, DND35, column(3));
+  assertEq(b.abilities.STR, 3, 'column +3 over a manual +2: +3, not +5');
+  assertEq(b.abilitiesNoBuffs.STR, 3, 'and the no-buff stack (bonus spells, soulmeld cap) has it too');
+  b = collect(noCf, manual, undefined, undefined, Buffs, DND35, column(1));
+  assertEq(b.abilities.STR, 2, 'column +1 under a manual +2: the manual applies');
+  assert(b.abilityStacks.STR.suppressed.some((r) => r.origin === 'inherent-column'), 'the column row is the suppressed one');
+  b = collect(noCf, manual, undefined, undefined, Buffs, DND35, column(0));
+  assertEq(b.abilities.STR, 2, 'an empty column changes nothing');
+});
+
+test('inherent column: inherent bonuses never stack, the best applies (PHB wish; a manual vs the column)', () => {
+  const D = loadDnd35WithSheet({});
+  const col = (n) => ({ amount: n, bonus_category: 'inherent', source: 'Inherent column', origin: 'inherent-column' });
+  const manual = (n) => ({ amount: n, bonus_category: 'inherent', source: 'Manual of Gainful Exercise' });
+  const belt = (n) => ({ amount: n, bonus_category: 'enhancement', source: 'Belt of Giant Strength' });
+  let st = D.stackBonuses([col(3), manual(2)]);
+  assertEq(st.total, 3, 'column +3 beats a manual +2');
+  assertEq(st.suppressed.map((b) => b.source).join('|'), 'Manual of Gainful Exercise', 'the manual is the one suppressed');
+  st = D.stackBonuses([col(2), manual(4)]);
+  assertEq(st.total, 4, 'a manual +4 beats the column +2');
+  assert(st.suppressed.some((b) => b.origin === 'inherent-column'), 'and the column row is the suppressed one');
+  assertEq(D.stackBonuses([col(3), belt(4)]).total, 7, 'inherent adds to an enhancement belt (different types)');
 });
 
 test('power PP: derived per class from level over every power (rmx5yirhw: Mind Blank, Personal)', (db) => {

@@ -232,8 +232,26 @@ const ItemBonuses = (function () {
              skills: [], attack: 0, notes: '' };
   }
 
+  // The DMG's six manuals and tomes name their ability INDIRECTLY, so the
+  // ability-word test above found only "bodily health" (2026-12-18, found while
+  // building the Inherent column, report rmxoeykzi-avce). Each page names it
+  // ("he gains an inherent bonus of from +1 to +5 (depending on the type of
+  // manual) to his <Ability> score"; dungeon_masters_guide_oef.txt): Bodily
+  // Health L33851-33856, Gainful Exercise L33870-33875, Quickness of Action
+  // L33882-33887, Clear Thought L34719-34724, Leadership and Influence
+  // L34734-34739, Understanding L34747-34752. The +N is the name's, as for a
+  // belt; equipment.js itemAbilityType types the box inherent.
+  const MANUAL_ABILITY = [
+    [/^manual of bodily health$/i, 'CON'],
+    [/^manual of gainful exercise$/i, 'STR'],
+    [/^manual of quickness of action$/i, 'DEX'],
+    [/^tome of clear thought$/i, 'INT'],
+    [/^tome of leadership and influence$/i, 'CHA'],
+    [/^tome of understanding$/i, 'WIS'],
+  ];
+
   function abilitySpec(base, amount, lowerName) {
-    for (const [rx, ab] of ABILITY_WORDS) {
+    for (const [rx, ab] of MANUAL_ABILITY.concat(ABILITY_WORDS)) {
       if (rx.test(lowerName)) {
         const abilities = {}; abilities[ab] = amount;
         return { label: `${base} +${amount}`, saves: null, abilities,

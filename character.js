@@ -506,7 +506,24 @@ const Character = (function () {
       const lower = ab.toLowerCase();
       const bonus = abilityBonuses[ab] || 0;             // merged active bonus
       const bloodlineBonus = bloodlineBonuses[ab] || 0;  // bloodline portion
-      const miscBonus = bonus - bloodlineBonus;          // items/rage/conditions
+      // What the typed stack counted, and what it did not (two enhancement
+      // bonuses: the better one). app.js's abilityStacks.
+      const st = (bonuses.abilityStacks || {})[ab];
+      // The Inherent column is its own input, so the share of the stack it
+      // supplied stays out of Misc. When a manual's larger inherent bonus wins
+      // instead, the column's row is the suppressed one, and the input says so.
+      const isColumn = (b) => b.origin === "inherent-column";
+      const inhApplied = st ? st.applied.filter(isColumn).reduce((s, b) => s + b.amount, 0) : 0;
+      const inhEl = $(`#${lower}-inherent`);
+      if (inhEl) {
+        const lost = st && st.suppressed.some(isColumn);
+        const winner = lost ? st.applied.find((b) => b.category === "inherent") : null;
+        inhEl.classList.toggle("is-suppressed", !!lost);
+        inhEl.title = lost
+          ? `Does not stack: ${winner ? `${fmt(winner.amount)} inherent from ${winner.source || "another source"}` : "a larger inherent bonus"} applies (only the best inherent bonus counts).`
+          : "Inherent bonus: a wish, or a manual or tome once read. Permanent, at most +5; only the best inherent bonus applies.";
+      }
+      const miscBonus = bonus - bloodlineBonus - inhApplied; // items/rage/conditions
       const rawScore = int($(`#${lower}-score`).value);
       const raceMod = int($(`#${lower}-race`)?.value);   // racial adjustment
       const tplMod  = int($(`#${lower}-template`)?.value); // template (hidden backing input)
@@ -520,9 +537,6 @@ const Character = (function () {
       // Misc column — non-bloodline active bonuses; hides when empty.
       const miscEl = $(`#${lower}-misc`);
       if (miscEl) miscEl.textContent = miscBonus ? fmt(miscBonus) : "";
-      // What the typed stack counted, and what it did not (two enhancement
-      // bonuses: the better one). app.js's abilityStacks.
-      const st = (bonuses.abilityStacks || {})[ab];
       if (miscEl) miscEl.title = st ? st.applied.map((b) => `${fmt(b.amount)} ${b.category} (${b.source || "?"})`)
         .concat(st.suppressed.map((b) => `${fmt(b.amount)} ${b.category} (${b.source || "?"}): does not stack`)).join("\n") : "";
       if (miscBonus !== 0) anyMisc = true;
@@ -1697,6 +1711,8 @@ const Character = (function () {
       data[`${lower}-race`] = $(`#${lower}-race`)?.value || "";
       data[`${lower}-template`] = $(`#${lower}-template`)?.value || "";
       data[`${lower}-temp-adj`] = $(`#${lower}-temp`)?.value || "";
+      // Inherent column (2026-12-18). Absent in older saves, which load blank.
+      data[`${lower}-inherent`] = $(`#${lower}-inherent`)?.value || "";
       // Nonability flag (2026-09-01). Persisted as a BOOLEAN because the
       // score field is `type=number` and physically cannot hold the dash the
       // books print — see app.js getAbilityMod. The modifier fields are saved
@@ -1864,6 +1880,10 @@ const Character = (function () {
       if (data[`${lower}-temp-adj`] !== undefined) {
         const el = $(`#${lower}-temp`);
         if (el) el.value = data[`${lower}-temp-adj`];
+      }
+      if (data[`${lower}-inherent`] !== undefined) {
+        const el = $(`#${lower}-inherent`);
+        if (el) el.value = data[`${lower}-inherent`];
       }
       const naEl = $(`#${lower}-nonability`);
       if (naEl) {
@@ -2061,11 +2081,31 @@ const Character = (function () {
     }
   })();
 
+  // The Inherent column (report rmxoeykzi-avce, 2026-12-18) as typed ability
+  // rows, one per ability with a value: a wish's or a read manual's permanent
+  // bonus. app.js puts them in the ability stack, where a manual still listed
+  // in Possessions (typed inherent by equipment.js) meets them and only the
+  // better applies: "inherent bonuses to a particular ability score do not
+  // stack, so only the best one applies" (PHB wish, players_handbook_oef.txt
+  // L45718-45722). Capped at +5: "limited to a total inherent bonus of +5"
+  // (DMG, dungeon_masters_guide_oef.txt L2397-2399). `origin` marks the rows so
+  // the Misc column can leave them out (recalc, above). Not a buff, so bonus
+  // spells and the soulmeld Constitution cap count them.
+  function getInherentRows() {
+    const rows = [];
+    DND35.abilities.forEach((ab) => {
+      const v = parseInt($(`#${ab.toLowerCase()}-inherent`)?.value, 10);
+      if (v > 0) rows.push({ ability: ab, amount: Math.min(v, 5), bonus_category: "inherent",
+                             source: "Inherent column", origin: "inherent-column" });
+    });
+    return rows;
+  }
+
   // ============================================================
   // Public API
   // ============================================================
   return { recalc, addAttack, upsertClassAttack, addAbilityAcRow, collectData,
-           loadData, resetAttacks, restEightHours,
+           loadData, resetAttacks, restEightHours, getInherentRows,
            // the grapple ability-term widget, shared with companion panels
            grappleTermsHtml, grappleTermsRead, grappleTermsWire, grappleTermsTotal,
            // the save ability-term widgets ({fort, ref, will}), shared with

@@ -943,6 +943,17 @@
     // embedded panel (another tab's ⓘ), which is not where a search ends.
     if (!embedded) bits.push(renderOtherPrintingsRow(d));
     if (d.description) {
+      // An INHERITED description says whose words it is (DB step 9b, 2026-12-18:
+      // Secrets of Sarlona's Common Powers print no text of their own and take
+      // their spell's, entry flag fmx5w8y4u-1owr). Without this it would read as
+      // the entry's own print.
+      const descFrom = shippedFrom(d, 'description');
+      if (descFrom) {
+        bits.push(`<div class="lookup-detail-extra lookup-inherited-desc"><i>Description: ` +
+          `${escapeHtml(descFrom)}'s text` +
+          (d.inherited_from_source ? ` (${escapeHtml(d.inherited_from_source)})` : '') +
+          `, inherited. This entry's own differences are its other fields.</i></div>`);
+      }
       bits.push(renderDescription(t, type));
     }
     // "As X, except…" — the base entry this one is a delta against, inline.
@@ -1169,6 +1180,7 @@
     for (const f of XREF_PROSE_FIELDS) {
       const v = d[f];
       if (typeof v !== 'string' || v.length < 20) continue;
+      if (shippedFrom(d, f)) continue;   // the parent's text: see resolveBaseReferenceScan
       const m = XREF_MULTI.exec(v.replace(/\s+/g, ' ').slice(0, 700));
       if (!m) continue;
       const found = [];
@@ -1226,6 +1238,11 @@
     for (const f of XREF_PROSE_FIELDS) {
       const v = d[f];
       if (typeof v !== 'string' || v.length < 20) continue;
+      // An INHERITED prose field is the parent's text, so a reference in it is the
+      // parent's, not this entry's: Psionic Make Whole inherits Make Whole's "This
+      // spell functions like mending" (DB 20261218-abacc338) and showed Mending as
+      // its base. The pipeline's resolved parent (declaredBase) answers instead.
+      if (shippedFrom(d, f)) continue;
       const text = v.replace(/\s+/g, ' ').slice(0, 700);
       for (const re of XREF_RES.concat(ownSubject)) {
         m = re.exec(text);
@@ -2152,6 +2169,7 @@
     if (type === 'utterance')   return renderUtteranceExtra(d);
     if (type === 'touchstone_site') return renderTouchstoneExtra(d);
     if (type === 'magical_location') return renderMagicalLocationExtra(d);
+    if (type === 'bloodline')   return renderBloodlineExtra(d);
     if (type === 'power'        && d.augment)
       return `<div class="lookup-detail-extra"><b>Augment:</b> ${escapeHtml(d.augment)}</div>`;
     if (type === 'class' || type === 'prc') return renderClassExtra(d);
@@ -2173,6 +2191,64 @@
       return renderBenefitExtra(d);
     }
     return '';
+  }
+
+  // A UA bloodline as the book prints it (entry flag fmwzmz8ek-fhey, 2026-12-18:
+  // "bloodline entries should be restructured back into the tables from the
+  // book"). The book prints ONE table, Character Level x Minor / Intermediate /
+  // Major ("Water Elemental Bloodline Traits", unearthed_arcana_oef.txt
+  // L3036-3054); the DB keeps a per-tier trait list, every trait with its level
+  // (40 of 40 bloodlines). This pivots the lists back into the grid, so nothing
+  // is lost and no schema changes. A trait's own description (a table
+  // footnote the extraction attached to it) and the tier's bloodline levels
+  // follow the table as notes.
+  const BLOODLINE_TIERS = [['minor', 'Minor'], ['intermediate', 'Intermediate'], ['major', 'Major']];
+  function ordinalLevel(n) {
+    const v = n % 100;
+    const suf = (v >= 11 && v <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th');
+    return `${n}${suf}`;
+  }
+  function bloodlineTable(d) {
+    const st = d && d.strengths;
+    if (!st || typeof st !== 'object') return null;
+    const tiers = BLOODLINE_TIERS.filter(([k]) => st[k] && Array.isArray(st[k].traits));
+    if (!tiers.length) return null;
+    const byLevel = new Map();   // level -> { tierKey: [names] }
+    const notes = [];
+    for (const [k, label] of tiers) {
+      for (const tr of st[k].traits) {
+        if (!tr || tr.level == null) continue;
+        const cell = byLevel.get(tr.level) || {};
+        (cell[k] = cell[k] || []).push(tr.name || '');
+        byLevel.set(tr.level, cell);
+        if (tr.description) {
+          const line = `${tr.name}: ${tr.description}`;
+          if (!notes.includes(line)) notes.push(line);
+        }
+      }
+      // Table 1-2: Bloodline Levels (unearthed_arcana_oef.txt L2339-2344): the
+      // character level BEFORE which each bloodline level must be taken.
+      const req = st[k].bloodline_levels_required;
+      if (Array.isArray(req) && req.length) {
+        const lv = req.map(ordinalLevel);
+        const list = lv.length > 1 ? `${lv.slice(0, -1).join(', ')} and ${lv[lv.length - 1]}` : lv[0];
+        notes.push(`${label} bloodline: take ${req.length > 1 ? 'a bloodline level before each of' : 'a bloodline level before'} ${list} character level (Table 1-2).`);
+      }
+    }
+    const levels = [...byLevel.keys()].sort((a, b) => a - b);
+    return {
+      caption: `${d.name || ''} Bloodline Traits`.trim(),
+      columns: ['Character Level', ...tiers.map(([, label]) => label)],
+      rows: levels.map((lv) => [ordinalLevel(lv),
+        ...tiers.map(([k]) => (byLevel.get(lv)[k] || []).join('; ') || '—')]),
+      notes,
+    };
+  }
+  function renderBloodlineExtra(d) {
+    const t = bloodlineTable(d);
+    if (!t) return '';
+    const html = renderRuleTable(t);
+    return html ? `<div class="lookup-detail-extra lookup-entry-tables">${html}</div>` : '';
   }
 
   // Weapons of Legacy subsystem: the unbonded baseline, omen, wielder
@@ -6586,6 +6662,8 @@
     // info panel and for tests; resolveSeeAlsoEntry with its optional context.
     renderDeityExtra,
     renderRegionExtra,
+    // A UA bloodline's per-tier traits as the book's level x tier table.
+    bloodlineTable,
     // A mantle's panel, and which of its deities a later book granted (the
     // mantle picker marks those too, so it reads the same parser).
     renderMantleExtra,

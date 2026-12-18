@@ -200,6 +200,14 @@
       else pushAbilities(eq.abilities, "enhancement", "worn item");
     }
 
+    // Inherent: the Character tab's Inherent column (report rmxoeykzi-avce,
+    // 2026-12-18), typed inherent, so it meets a manual above and only the
+    // better applies (Character.getInherentRows has the rule and the cap). Not
+    // a buff row, so abilitiesNoBuffs (bonus spells, the soulmeld cap) keeps it.
+    if (typeof Character !== "undefined" && typeof Character.getInherentRows === "function") {
+      abilityRows.push(...Character.getInherentRows());
+    }
+
     // Conditions: penalties from active conditions (Fatigued/Exhausted
     // hit Str/Dex; Blinded/Cowering/etc. hit AC; Shaken/etc. hit saves
     // and attack rolls; Sickened weapon damage). Attack and damage arrive
