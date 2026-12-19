@@ -3210,6 +3210,7 @@
     initiative_modifier: 'Init Mod',             // Percipient, Mind's Eye: The Percipient (printed header, L169-170)
     graft_reserve: 'Graft Reserve',              // Fleshwarper, Lords of Madness Table 9-6
     inspiration_points: 'Inspiration Points',    // Factotum, Dungeonscape Table 1-1
+    shadow_points: 'Shadow Points',              // Shadow Sentinel, Races of Destiny Table 5-7
     max_spell_level: 'Spell Level',              // Factotum, ibid. (the book prints "Spell Level")
     masks_known: 'Masks Known',                  // Master of Masks, Complete Scoundrel Table 2-11
     title: 'Title',                              // Spinemeld Warrior, Magic of Incarnum Table 6-7

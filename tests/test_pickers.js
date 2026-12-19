@@ -321,16 +321,19 @@ test('race-picker: list query (init)', (db) => {
     `race rows missing book metadata: ${[...missingSet].slice(0, 5)}`);
 });
 
-test('race-picker: Aasimar tiebreak prefers Planar Handbook (2004) over FRCS (2001)', (db) => {
+// Was "prefers Planar Handbook (2004) over FRCS (2001)" until Races of Destiny shipped (2026-12-19): its
+// Aasimar is the newest 3.5 printing (December 2004, against Planar Handbook's August), so the same rule
+// now picks it. The whole order is asserted, so the 3.5-over-3.0 half is still tested.
+test('race-picker: Aasimar tiebreak takes the newest 3.5 printing, and 3.0 last', (db) => {
   const rows = execAll(db,
     "SELECT e.id, e.source, b.publication_date "
     + "FROM entry e LEFT JOIN book b ON b.name = e.source "
     + "WHERE e.type = 'race' AND e.name = 'Aasimar' "
     + "ORDER BY CASE e.version WHEN '3.5' THEN 0 ELSE 1 END, "
     + "         b.publication_date DESC");
-  if (rows.length < 2) return; // skip if only one Aasimar
-  assert(rows[0].source.includes('Planar'),
-    `expected Planar Handbook first, got ${rows[0].source}`);
+  const order = rows.map(r => r.source).join(' > ');
+  assert(order === 'Races of Destiny > Planar Handbook > Monster Manual > Forgotten Realms Campaign Setting',
+    `Aasimar printings order: ${order}`);
 });
 
 test('book table: every entry.source has a matching book row', (db) => {
@@ -8856,6 +8859,8 @@ test('monster-class: every Hit Dice table reads as the ordinary formulas counted
     ['Ghoul/Ghast 6 bab', 1],   // libris_mortis L3814: BAB +2 at 3d12
     ['Ghoul/Ghast 7 bab', 1],   // libris_mortis L3815
     ['Mohrg 11 bab', -1],       // libris_mortis L3911: BAB +3 at 8d12
+    ['Doppelganger 3 fort', 1], // races_of_destiny_oef_fitz L9685: Fort +1 at 2d8 (PDF p.95)
+    ['Doppelganger 4 fort', 1], // races_of_destiny_oef_fitz L9694
   ]);
   const rows = execAll(db,
     "SELECT name, source, json_extract(data, '$.creature_type') AS creatureType, "
