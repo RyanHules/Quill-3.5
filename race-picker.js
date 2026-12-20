@@ -1199,6 +1199,11 @@
         return { amount: null, from,
                  why: `${sr} — a racial class's class levels aren't in the DB yet` };
       }
+      // The creature's own monster class grants its SR level by level ("10 + its class level",
+      // savage_species L19912-19913), so "25 + class levels" would count that class's levels again.
+      if (CP && CP.hasMonsterClassFor && CP.hasMonsterClassFor(row.name)) {
+        return { amount: null, from, why: `${sr} — the ${row.name} class grants it by level` };
+      }
       const racialHD = state.filter(e => e.racialHD)
         .reduce((n, e) => n + (Number(e.level) || 0), 0);
       return { amount: rule.base + Math.max(0, charLevel - racialHD), from: `${from} (${sr})` };

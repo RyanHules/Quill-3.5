@@ -17641,6 +17641,36 @@ test('class-picker: a printed PP pointer cell ("*see text") is never on a base p
     'the PrC preview no longer prints the PP cell as printed');
 });
 
+// A race's "N + class levels" SR and the creature's own monster class (2026-12-20). Savage
+// Species' Mind Flayer class grants SR "equal to 10 + its class level" from 6th (L19912-19913),
+// 25 at 15th; the MM race prints "25 + class levels" (L21906-21907). Counting the monster class's
+// levels as class levels made 40.
+test('race SR: the creature\'s own monster class is not counted as class levels', () => {
+  const rp = readSource('race-picker.js').replace(/\r\n/g, '\n');
+  const a = rp.indexOf('function racialResistance(kind)');
+  const body = rp.slice(a, rp.indexOf('// Ownership helpers for SHARED fields', a));
+  const sr = (race, formula, state, opts) => {
+    const CP = { getState: () => state, totalCharacterLevel: () => state.reduce((n, e) => n + e.level, 0),
+      racialClassStanding: () => (opts && opts.standing) || null,
+      hasMonsterClassFor: (n) => state.some(e => !e.racialHD && e.className === n) };
+    const DB = { isLoaded: () => true,
+      queryOne: () => ({ name: race, data: JSON.stringify({ spell_resistance: formula }) }) };
+    const f = new Function('document', 'window', 'DB', 'raceIndex', 'resolveVariantBase', 'DND35',
+      `${body}; return racialResistance('spell');`);
+    const r = f({ getElementById: () => ({ value: race }) }, { DB, ClassPicker: CP }, DB,
+      new Map([[race.toLowerCase(), 1]]), () => null, loadDnd35WithSheet({}));
+    return r && r.amount;
+  };
+  assertEq(sr('Mind Flayer', '25 + class levels', [{ racialHD: true, level: 8 }, { className: 'Wizard', level: 4 }]),
+    29, 'Mind Flayer race, 8 racial HD, Wizard 4: 25 + 4');
+  // drow_of_the_underdark L23921-23922: racial 4th is class level 2, "11 + class level"
+  assertEq(sr('Drow', '11 + class level', [{ className: 'Drow', level: 4 }], { standing:
+    { name: 'Drow Racial Class', racialLevel: 4, classLevel: 2, spellResistanceAt: 4 } }),
+  13, 'a racial class keeps its own rule');
+  assertEq(sr('Mind Flayer', '25 + class levels', [{ className: 'Mind Flayer', level: 15 }]),
+    null, 'Mind Flayer race + Mind Flayer class 15: the class table supplies it');
+});
+
 (async function main() {
   let db;
   try {
