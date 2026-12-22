@@ -1190,7 +1190,8 @@
       // -- D&D 3.5 database (sql.js + dnd35.db). Purely additive:
       // failing to load these leaves the sheet operating in manual-
       // entry mode.
-      'vendor/sql-wasm.js', 'database.js',
+      // typography.js first: database.js's query folds bound names through it.
+      'vendor/sql-wasm.js', 'typography.js', 'database.js',
       // staff-use.js — the Possessions "Staffs" panel. Reads DB at run time
       // only, and the Spells tab's DC cells, so any slot after database.js works.
       'staff-use.js',

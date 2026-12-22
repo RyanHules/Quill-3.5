@@ -23,7 +23,7 @@
   // DB project's deploy_to_charsheet.py (= <build-date>-<sha256[:8]> of the
   // blob). Do NOT hand-edit — re-run that script to deploy a new DB. (This
   // removes the multi-instance "whose turn to increment" race.)
-  const DB_VERSION = '20261221-412f8141';
+  const DB_VERSION = '20261222-fee0a360';
   const DB_PATH = BASE + 'data/dnd35.db?v=' + DB_VERSION;
   const SQLJS_WASM_PATH = BASE + 'vendor/sql-wasm.wasm';
 
@@ -44,11 +44,7 @@
     return rows;
   }
 
-  function query(sql, params) {
-    if (!db) {
-      console.warn('DB not ready; query ignored:', sql);
-      return [];
-    }
+  function runQuery(sql, params) {
     const stmt = db.prepare(sql);
     try {
       if (params) stmt.bind(params);
@@ -56,6 +52,18 @@
     } finally {
       stmt.free();
     }
+  }
+
+  // Every bound string is folded to the DB's typography canon first (typography.js), so a save
+  // holding "Lolth’s Boon" still binds to the canon "Lolth's Boon". Without typography.js the
+  // query runs as given (the sheet keeps working, as before the canon).
+  function query(sql, params) {
+    if (!db) {
+      console.warn('DB not ready; query ignored:', sql);
+      return [];
+    }
+    const T = window.Typography;
+    return T ? T.foldQuery(runQuery, sql, params) : runQuery(sql, params);
   }
 
   function queryOne(sql, params) {

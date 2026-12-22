@@ -79,6 +79,62 @@ function execOne(db, sql, params) {
   return r.length ? r[0] : null;
 }
 
+// ---- tests: the typography canon's sheet half (2026-12-21) -----------------
+// The DB folds en dashes / minus signs to a hyphen and curly quotes to straight ones, names
+// included. DB.query folds every bound string (typography.js), so an older save's "Lolth’s Boon"
+// still binds, and against an older blob it falls back to the string as given.
+
+const Typography = require(path.join(ROOT, 'typography.js'));
+
+test('typography: the sheet mirror equals the DB canon', () => {
+  const candidates = [process.env.DND_DB_MANUAL,
+    path.resolve(ROOT, '..', 'D&D 3.5 Database', 'databases', 'manual')].filter(Boolean);
+  const dir = candidates.find((d) => fs.existsSync(path.join(d, 'canonical_fields.py')));
+  if (!dir) return;   // a clone of the sheet alone (Ryan's DM) has no DB project beside it
+  const src = fs.readFileSync(path.join(dir, 'canonical_fields.py'), 'utf8');
+  const block = src.split('TYPOGRAPHY_CANON = {')[1].split('}')[0];
+  const canon = {};
+  for (const m of block.matchAll(/"\\u([0-9a-fA-F]{4})":\s*(['"])(.)\2/g)) {
+    canon[String.fromCharCode(parseInt(m[1], 16))] = m[3];
+  }
+  assertEq(Object.keys(canon).length, 17, 'parsed the canon (a control: an empty parse must not pass)');
+  assertEq(JSON.stringify(Object.entries(canon).sort()),
+    JSON.stringify(Object.entries(Typography.TABLE).sort()), 'typography.js mirrors TYPOGRAPHY_CANON');
+});
+
+test('typography: a curly-name save binds, on a canon blob and an older one', async (db) => {
+  const curly = 'Lolth\u2019s Boon';
+  assertEq(Typography.fold(curly), "Lolth's Boon", 'fold');
+  assertEq(Typography.fold('4\u20136 HD, Grp \u22125, \u201cword\u201d, 10/\u2014'), '4-6 HD, Grp -5, "word", 10/\u2014',
+    'the em dash stays');
+  const sql = "SELECT name FROM entry WHERE type = 'feat' AND name = ? COLLATE NOCASE";
+  const run = (s, p) => execAll(db, s, p);
+  // The live blob: printed ("Lolth’s Boon", Drow of the Underdark) before the canon, canon after it.
+  assertEq(Typography.foldQuery(run, sql, [curly]).length, 1, 'a curly save binds against data/dnd35.db');
+  assertEq(Typography.foldQuery(run, sql.replace('?', ':n'), { ':n': curly }).length, 1, 'named params too');
+  // Planted: a blob holding only the canon name. The fold is what binds the old save.
+  const initSqlJs = require(SQL_JS_PATH);
+  const SQL = await initSqlJs({ locateFile: () => WASM_PATH });
+  for (const [label, stored, want] of [['canon blob', "Lolth's Boon", 1], ['older blob', curly, 1]]) {
+    const mem = new SQL.Database();
+    mem.run("CREATE TABLE entry (type TEXT, name TEXT)");
+    mem.run("INSERT INTO entry VALUES ('feat', ?)", [stored]);
+    const r = (s, p) => execAll(mem, s, p);
+    assertEq(Typography.foldQuery(r, sql, [curly]).length, want, label + ': the curly save binds');
+    if (label === 'canon blob') assertEq(r(sql, [curly]).length, 0, 'control: unfolded, it would not bind');
+    assertEq(Typography.foldQuery(r, sql, ['Lolth\u2019s Curse']).length, 0, label + ': no false match');
+    mem.close();
+  }
+});
+
+test('typography: database.js queries through the fold', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'database.js'), 'utf8');
+  assert(/T\.foldQuery\(runQuery, sql, params\)/.test(src), 'DB.query folds bound strings');
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const a = html.indexOf("'typography.js'"), b = html.indexOf("'database.js'");
+  assert(a > 0 && b > a, 'typography.js loads before database.js');
+});
+
 // ---- tests: database.js load-time queries ---------------------------------
 
 test('count of races > 80', (db) => {
@@ -5584,13 +5640,13 @@ test('FeatPrereqs: every DB "selected/chosen" prereq parses without inventing a 
     'Efficient Item Creation: Item creation feat to be selected',  // "any item creation feat"
     'Weapon Supremacy: Weapon Mastery with damage type of selected weapon',  // a damage TYPE, not the weapon
     'Chosen Weapon Specialization: Weapon Focus with deity’s chosen weapon', // the DEITY's weapon
-  ]);
+  ].map(Typography.fold));   // the DB's typography canon: matched on either blob, printed or canon
   const bad = [];
   const walk = (atoms, feat) => {
     for (const a of atoms) {
       if (a.kind === 'anyOf') { walk(a.options, feat); continue; }
       if (a.kind === 'feat' && /\b(selected|chosen)\b/i.test(a.name) &&
-          !/specialist wizard/i.test(a.name) && !KNOWN.has(`${feat}: ${a.name}`)) {
+          !/specialist wizard/i.test(a.name) && !KNOWN.has(Typography.fold(`${feat}: ${a.name}`))) {
         bad.push(`${feat}: ${a.name}`);
       }
     }
